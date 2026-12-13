@@ -76,7 +76,10 @@ def main():
         command("systemctl", "is-active", "--quiet", service + ".service")
     # Bluetooth skips itself on a machine without an adapter, so check the choice.
     command("systemctl", "is-enabled", "--quiet", "bluetooth.service")
-    assert command("systemctl", "get-default") == "multi-user.target", "Baseline must start in a terminal"
+    definition = Path("/usr/lib/baseline/distro.json")
+    start = json.loads(definition.read_text()).get("start", "terminal") if definition.is_file() else "terminal"
+    target = {"terminal": "multi-user.target", "graphical": "graphical.target"}[start]
+    assert command("systemctl", "get-default") == target, f"this system must start {start}"
     if args.expect_no_network:
         interfaces = sorted(path.name for path in Path("/sys/class/net").iterdir())
         routes = command("ip", "-o", "route", "show").splitlines()
