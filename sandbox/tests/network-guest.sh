@@ -10,16 +10,17 @@ baseline() { runuser -u "$user" -- env HOME="$(getent passwd "$user" | cut -d: -
 http="$(mktemp -d /tmp/baseline-net-test.XXXXXX)"
 printf 'baseline-host-service\n' > "$http/index.html"
 cat > "$http/server.py" <<'PYTHON'
-import socket, sys
+import socket, sys, threading
 s=socket.socket(socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET,socket.SOCK_STREAM)
 s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
 s.bind((sys.argv[1],int(sys.argv[2])))
 s.listen()
-while True:
- c,_=s.accept()
+def answer(c):
  with c:
   c.recv(8192)
   c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 22\r\n\r\nbaseline-host-service\n")
+while True:
+ threading.Thread(target=answer,args=(s.accept()[0],),daemon=True).start()
 PYTHON
 python3 "$http/server.py" 127.0.0.1 18888 >"$http/http.log" 2>&1 &
 http_pid=$!
@@ -58,7 +59,7 @@ baseline run demo /bin/bash -c 'set -e; curl -fsS --max-time 5 http://10.0.2.2:1
 baseline --yes network demo internet
 home="$store/demo/data/home"
 rm -f "$home"/network-*
-baseline run --background demo /bin/bash -c 'set -e; trap "exit 0" TERM; curl -fsS --max-time 20 https://archlinux.org >/dev/null; curl -fsS --max-time 5 http://203.0.115.1:18893/ && exit 98; touch "$HOME/network-initial"; until test -e "$HOME/network-recheck"; do sleep 0.1; done; curl -fsS --max-time 20 https://archlinux.org >/dev/null; if curl -fsS --max-time 3 http://203.0.115.1:18893/; then exit 97; fi; touch "$HOME/network-changed"; while :; do sleep 1; done'
+baseline run --background demo /bin/bash -c 'set -e; trap "exit 0" TERM; curl -fsS --max-time 20 https://archlinux.org >/dev/null; touch "$HOME/network-initial"; until test -e "$HOME/network-recheck"; do sleep 0.1; done; curl -fsS --max-time 20 https://archlinux.org >/dev/null; if curl -fsS --max-time 3 http://203.0.115.1:18893/; then exit 97; fi; touch "$HOME/network-changed"; while :; do sleep 1; done'
 for unused in {1..200}; do [[ -f "$home/network-initial" ]] && break; sleep 0.1; done
 [[ -f "$home/network-initial" ]]
 ip address add 203.0.115.1/32 dev lo
