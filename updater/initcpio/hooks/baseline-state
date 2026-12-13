@@ -27,7 +27,7 @@ baseline_mount_state() {
     mount --bind "${baseline_state}/cores/${baseline_state_id}/var" "${baseline_root}/var" || return 1
     mount --bind "${baseline_root}/baseline/home" "${baseline_root}/home" || return 1
     mount --bind "${baseline_root}/baseline/srv" "${baseline_root}/srv" || return 1
-    for baseline_shared in lib/iwd lib/bluetooth lib/systemd/rfkill log; do
+    for baseline_shared in lib/iwd lib/bluetooth lib/systemd/rfkill lib/system-config log; do
         mount --bind "${baseline_state}/shared/var/${baseline_shared}" "${baseline_root}/var/${baseline_shared}" || return 1
     done
     # These directories are owned by the immutable root. Runtime content is tmpfs.

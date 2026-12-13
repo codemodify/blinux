@@ -415,7 +415,7 @@ func copySparse(dst io.WriteSeeker, src io.Reader) error {
 
 func fixtureState(s Store, d Deployment, data string) error {
 	state := filepath.Join(data, "state")
-	for _, p := range []string{"etc-overrides", "etc-work", "shared/var/lib/iwd", "shared/var/lib/bluetooth", "shared/var/lib/systemd/rfkill", "shared/var/log", "cores/" + d.StateOrCore() + "/var"} {
+	for _, p := range []string{"etc-overrides", "etc-work", "shared/var/lib/iwd", "shared/var/lib/bluetooth", "shared/var/lib/systemd/rfkill", "shared/var/lib/system-config", "shared/var/log", "cores/" + d.StateOrCore() + "/var"} {
 		if err := os.MkdirAll(filepath.Join(state, p), 0755); err != nil {
 			return err
 		}
@@ -436,7 +436,7 @@ func fixtureState(s Store, d Deployment, data string) error {
 	}
 	varSrc := filepath.Join(Data, "state/cores", d.StateOrCore(), "var")
 	varDst := filepath.Join(state, "cores", d.StateOrCore(), "var")
-	if err = run("rsync", "-aHAX", "--numeric-ids", "--exclude=/cache/", "--exclude=/log/", "--exclude=/tmp/", "--exclude=/lib/iwd/", "--exclude=/lib/bluetooth/", "--exclude=/lib/systemd/rfkill/", varSrc+"/", varDst+"/"); err != nil {
+	if err = run("rsync", "-aHAX", "--numeric-ids", "--exclude=/cache/", "--exclude=/log/", "--exclude=/tmp/", "--exclude=/lib/iwd/", "--exclude=/lib/bluetooth/", "--exclude=/lib/systemd/rfkill/", "--exclude=/lib/system-config/", varSrc+"/", varDst+"/"); err != nil {
 		return err
 	}
 	if err = copyTree(filepath.Join(Data, "state/cores", d.StateOrCore(), "accounts"), filepath.Join(state, "cores", d.StateOrCore(), "accounts")); err != nil {
@@ -445,7 +445,7 @@ func fixtureState(s Store, d Deployment, data string) error {
 	if err = copyTree(filepath.Join(Data, "state/cores", d.StateOrCore(), "account-additions"), filepath.Join(state, "cores", d.StateOrCore(), "account-additions")); err != nil {
 		return err
 	}
-	for _, p := range []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "log", "cache", "tmp"} {
+	for _, p := range []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "log", "cache", "tmp"} {
 		if err = os.MkdirAll(filepath.Join(varDst, p), 0755); err != nil {
 			return err
 		}

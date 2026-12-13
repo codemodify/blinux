@@ -1,0 +1,16 @@
+[Unit]
+Description=Machine settings
+Documentation=https://github.com/codemodify/baselinelinux
+After=dbus.service polkit.service
+
+[Service]
+ExecStart=/usr/bin/system-configd
+RuntimeDirectory=system-config
+StateDirectory=system-config
+StateDirectoryMode=0700
+Restart=on-failure
+# A system update runs inside this service and may need a lot.
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target

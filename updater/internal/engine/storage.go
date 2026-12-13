@@ -298,7 +298,7 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 			return err
 		}
 	}
-	for _, p := range []string{"baseline", "home", "srv", "var", "tmp", "boot", "etc/baseline", "var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/rfkill", "var/lib/dbus", "var/log"} {
+	for _, p := range []string{"baseline", "home", "srv", "var", "tmp", "boot", "etc/baseline", "var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/rfkill", "var/lib/system-config", "var/lib/dbus", "var/log"} {
 		if err := os.MkdirAll(filepath.Join(root, p), 0755); err != nil {
 			return err
 		}

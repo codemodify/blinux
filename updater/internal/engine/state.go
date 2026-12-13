@@ -23,7 +23,7 @@ const Schema = 1
 const Data = "/baseline"
 const Metadata = Data + "/update"
 
-var sharedVarPaths = []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "log"}
+var sharedVarPaths = []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "log"}
 
 type Installation struct {
 	Schema   int               `json:"schema"`

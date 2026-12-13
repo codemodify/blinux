@@ -3,6 +3,7 @@ package engine
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -63,7 +64,7 @@ func cmdline() map[string]string {
 
 func Main(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		fmt.Println("Usage: baseline-update [status|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n\nThe running system and sandboxed apps are never modified.")
+		fmt.Println("Usage: baseline-update [status [--json]|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n\nThe running system and sandboxed apps are never modified.")
 		return nil
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "internal-") {
@@ -94,9 +95,11 @@ func Main(args []string) error {
 			return errors.New("unknown internal command")
 		}
 	}
-	intent := "system"
+	intent, asJSON := "system", false
 	for _, arg := range args {
 		switch arg {
+		case "--json":
+			asJSON = true
 		case "--yes":
 			assumeYes = true
 		case "status":
@@ -113,6 +116,9 @@ func Main(args []string) error {
 			return errors.New("expected status, back or --yes")
 		}
 	}
+	if asJSON && intent != "status" {
+		return errors.New("--json is for status")
+	}
 	if intent == "status" && assumeYes {
 		return errors.New("--yes has no meaning for status")
 	}
@@ -120,6 +126,9 @@ func Main(args []string) error {
 	st, err := s.state()
 	if err != nil {
 		return err
+	}
+	if intent == "status" && asJSON {
+		return statusJSON(s, st)
 	}
 	if intent == "status" {
 		return status(s, st)
@@ -172,6 +181,50 @@ func status(s Store, st State) error {
 		fmt.Println("  Ready for your next reboot; successful boot health checks confirm it automatically.")
 	}
 	return nil
+}
+
+type systemInfo struct {
+	Kernel  string    `json:"kernel"`
+	Created time.Time `json:"created"`
+}
+
+// statusJSON is the status for other programs, such as system-config.
+func statusJSON(s Store, st State) error {
+	var out struct {
+		Running  *systemInfo `json:"running,omitempty"`
+		Next     *systemInfo `json:"next,omitempty"`
+		Previous *systemInfo `json:"previous,omitempty"`
+		Working  bool        `json:"working"`
+		Phase    string      `json:"phase,omitempty"`
+		Error    string      `json:"error,omitempty"`
+	}
+	runningID := cmdline()["baseline.deployment"]
+	info := func(id string) (*systemInfo, error) {
+		if id == "" {
+			return nil, nil
+		}
+		d, err := s.deployment(id)
+		return &systemInfo{d.Kernel, d.Created}, err
+	}
+	var err error
+	if out.Running, err = info(runningID); err != nil {
+		return err
+	}
+	if out.Next, err = info(st.Pending); err != nil {
+		return err
+	}
+	// Only a system that "back" would accept is offered as the previous one.
+	if previous, backErr := previousSystem(s, st, runningID); backErr == nil {
+		out.Previous = &systemInfo{previous.Kernel, previous.Created}
+	}
+	if op := st.Operation; op != nil {
+		out.Phase, out.Error = op.Phase, op.Error
+		switch op.Phase {
+		case "preparing", "writing inactive core", "verifying in local QEMU":
+			out.Working = true
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
 func running(s Store) (Deployment, error) {

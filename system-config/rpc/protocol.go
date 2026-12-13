@@ -1,0 +1,50 @@
+// Package rpc connects interfaces to the settings engines: the machine's, which
+// runs as root behind a Unix socket, and the user's own, in the same process.
+//
+// A connection carries one request, a line of JSON, and its replies, lines of
+// JSON: any number with Output, then one without.
+package rpc
+
+import (
+	"context"
+
+	"github.com/codemodify/baselinelinux/system-config/engine"
+	"github.com/codemodify/baselinelinux/system-config/settings"
+)
+
+// Socket is where the machine's settings service listens.
+const Socket = "/run/system-config/socket"
+
+const maxRequest = 1 << 20
+
+type request struct {
+	Op      string            `json:"op"` // areas, read, apply, keep, undo, history
+	Area    string            `json:"area,omitempty"`
+	Change  *settings.Request `json:"change,omitempty"`
+	ID      int               `json:"id,omitempty"`
+	Replace bool              `json:"replace,omitempty"`
+}
+
+type reply struct {
+	Output  string          `json:"output,omitempty"`
+	Error   *settings.Error `json:"error,omitempty"`
+	Areas   []settings.Area `json:"areas,omitempty"`
+	History []engine.Entry  `json:"history,omitempty"`
+	Pending *engine.Pending `json:"pending,omitempty"`
+}
+
+// Service is what an interface needs to show and change settings.
+type Service interface {
+	// Areas lists the areas, without their sections.
+	Areas(ctx context.Context) ([]settings.Area, error)
+	Read(ctx context.Context, area string) (settings.Area, error)
+	// Apply makes a change. progress, which may be nil, gets the output of long
+	// actions. A pending result must be kept in time or it is reversed.
+	Apply(ctx context.Context, change settings.Request, progress func(string)) (*engine.Pending, error)
+	Keep(ctx context.Context) error
+	// Undo reverses the change with this ID, or the newest one for 0.
+	Undo(ctx context.Context, id int, replace bool) error
+	// History returns the changes, the newest first, and the one waiting to be
+	// kept, if any.
+	History(ctx context.Context) ([]engine.Entry, *engine.Pending, error)
+}
