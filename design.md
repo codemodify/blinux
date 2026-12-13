@@ -1,7 +1,11 @@
 # Baseline Linux design
 
-Approved by the owner as the starting point, 2026-12-13. Step 1 is in progress. The
-code comes from a prototype in the sibling repository `codalinux`.
+Approved by the owner as the starting point, 2026-12-13. The code comes from a
+prototype in the sibling repository `codalinux`.
+
+**State:** step 1 works in a virtual machine: install without a network, update, reject
+a bad update, go back. It has not run on a physical machine yet. The definition file,
+the terminal installer UI, disk encryption and Secure Boot are not built.
 
 ## Goals
 
@@ -43,13 +47,13 @@ read-only. An update:
 If Arch is broken on a given day, the machine stays on its working system.
 
 A machine without virtualization skips step 3, with a notice. Steps 4 and 5 still
-protect it. The prototype refuses to update in that case.
+protect it.
 
 ### Going back
 
 Automatic checks catch a system that does not start properly. They miss faults such
 as broken suspend or unreliable Wi-Fi. The user needs one command to return to the
-previous system after an update was accepted. The prototype has none.
+previous system after an update was accepted: `baseline-update back`.
 
 - Going back keeps homes, apps and machine settings.
 - The rejected set of package versions is not offered again until something in it
@@ -61,7 +65,7 @@ previous system after an update was accepted. The prototype has none.
 ### Extra system software
 
 Some software cannot run in a sandbox: graphics drivers, VPNs, printer drivers. The
-user keeps a list of extra Arch packages. Each update builds them into the new
+user keeps a list of extra Arch packages in `/etc/baseline/extra-packages.txt`. Each update builds them into the new
 system, with the same checks and the same way back.
 
 ### Our own software
@@ -83,12 +87,12 @@ break them. The sandbox tool links to pacman's library today and should stop.
 
 The layout is designed for encryption of the data part, Secure Boot and disk limits
 for sandboxes. These may ship later, but they are hard to add to an installed
-machine. Two prototype details must change for them:
+machine. Already in place for them:
 
-- Account files, including password hashes, are written into the system copies.
-  Encrypting the data part would leave them readable. They must live only in data.
-- Trial state is passed on the kernel command line. Secure Boot needs that line to
-  be fixed and signed.
+- Password hashes live only in the data part, never in the system copies.
+- A trial start uses the same kernel command line as an accepted system, because
+  Secure Boot needs that line to be fixed and signed.
+- The data part is formatted for per-sandbox disk limits.
 
 ## Sandboxed apps
 

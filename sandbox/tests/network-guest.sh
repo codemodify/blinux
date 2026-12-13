@@ -19,26 +19,26 @@ while True:
  c,_=s.accept()
  with c:
   c.recv(8192)
-  c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 18\r\n\r\nbaseline-host-service\n")
+  c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 22\r\n\r\nbaseline-host-service\n")
 PYTHON
 python3 "$http/server.py" 127.0.0.1 18888 >"$http/http.log" 2>&1 &
 http_pid=$!
 python3 "$http/server.py" ::1 18890 >"$http/http6.log" 2>&1 &
 http6_pid=$!
-trap 'kill "$http_pid" "$http6_pid" 2>/dev/null || true; rm -rf "$http"; for pid in $(ip netns pids baseline-e2e-lan 2>/dev/null); do kill "$pid" 2>/dev/null || true; done; ip netns del baseline-e2e-lan 2>/dev/null || true; ip link del baseline-e2e-host 2>/dev/null || true; ip address del 203.0.115.1/32 dev lo 2>/dev/null || true' EXIT
+trap 'kill "$http_pid" "$http6_pid" 2>/dev/null || true; rm -rf "$http"; for pid in $(ip netns pids baseline-e2e-lan 2>/dev/null); do kill "$pid" 2>/dev/null || true; done; ip netns del baseline-e2e-lan 2>/dev/null || true; ip link del bl-e2e-host 2>/dev/null || true; ip address del 203.0.115.1/32 dev lo 2>/dev/null || true' EXIT
 # A real separately addressed LAN peer distinguishes local permission from host.
 ip netns add baseline-e2e-lan
-ip link add baseline-e2e-host type veth peer name baseline-e2e-peer
-ip link set baseline-e2e-peer netns baseline-e2e-lan
-ip address add 10.77.0.1/24 dev baseline-e2e-host
-ip address add 203.0.114.1/24 dev baseline-e2e-host
-ip -6 address add fd77::1/64 dev baseline-e2e-host nodad
-ip link set baseline-e2e-host up
-ip -n baseline-e2e-lan address add 10.77.0.2/24 dev baseline-e2e-peer
-ip -n baseline-e2e-lan address add 203.0.114.2/24 dev baseline-e2e-peer
-ip -n baseline-e2e-lan -6 address add fd77::2/64 dev baseline-e2e-peer nodad
+ip link add bl-e2e-host type veth peer name bl-e2e-peer
+ip link set bl-e2e-peer netns baseline-e2e-lan
+ip address add 10.77.0.1/24 dev bl-e2e-host
+ip address add 203.0.114.1/24 dev bl-e2e-host
+ip -6 address add fd77::1/64 dev bl-e2e-host nodad
+ip link set bl-e2e-host up
+ip -n baseline-e2e-lan address add 10.77.0.2/24 dev bl-e2e-peer
+ip -n baseline-e2e-lan address add 203.0.114.2/24 dev bl-e2e-peer
+ip -n baseline-e2e-lan -6 address add fd77::2/64 dev bl-e2e-peer nodad
 ip -n baseline-e2e-lan link set lo up
-ip -n baseline-e2e-lan link set baseline-e2e-peer up
+ip -n baseline-e2e-lan link set bl-e2e-peer up
 ip netns exec baseline-e2e-lan python3 "$http/server.py" 10.77.0.2 18889 >"$http/lan.log" 2>&1 &
 ip netns exec baseline-e2e-lan python3 "$http/server.py" 203.0.114.2 18891 >"$http/lan-public.log" 2>&1 &
 ip netns exec baseline-e2e-lan python3 "$http/server.py" fd77::2 18892 >"$http/lan6.log" 2>&1 &

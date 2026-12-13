@@ -14,7 +14,9 @@ baseline run demo /bin/bash -c 'exit 42'
 rc=$?
 set -e
 [[ $rc == 42 ]]
-reject baseline run --background demo /command-does-not-exist
+for unused in {1..5}; do reject baseline run --background demo /command-does-not-exist; done
+set +e; baseline run demo /command-does-not-exist; rc=$?; set -e
+[[ $rc == 127 ]]
 # Missing mandatory setup protection cannot start the target command.
 init=/usr/lib/baseline/baseline-sandbox-init
 mv "$init" "$init.e2e-disabled"

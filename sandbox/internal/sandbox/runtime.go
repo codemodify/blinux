@@ -196,6 +196,12 @@ func (m *Manager) run(name string, args []string, background bool) error {
 		if b, e := os.ReadFile(filepath.Join(control, "result.json")); e == nil {
 			var result runResult
 			if json.Unmarshal(b, &result) == nil && result.Error != "" {
+				if !background {
+					// The unit reports the program's own exit status.
+					if err = <-done; err != nil {
+						return err
+					}
+				}
 				return errors.New(result.Error)
 			}
 		}
@@ -434,6 +440,11 @@ func runtimeMain(path string) (retErr error) {
 		}
 		if string(contents) == "ready\n" {
 			break
+		}
+		if string(contents) == "missing\n" {
+			err = c.Wait()
+			complete = true
+			return fmt.Errorf("command not found in this sandbox: %s: %w", r.Args[0], err)
 		}
 		if time.Now().After(deadline) {
 			return errors.New("sandbox namespace setup did not finish")

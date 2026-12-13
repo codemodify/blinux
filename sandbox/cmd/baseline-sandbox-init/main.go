@@ -16,9 +16,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sandbox init: missing command")
 		os.Exit(125)
 	}
-	if err := os.WriteFile("/run/baseline-namespace-ready", []byte("ready\n"), 0600); err != nil {
+	// Look the program up before reporting ready, so that starting a missing one
+	// always fails instead of appearing to have started.
+	program, lookErr := exec.LookPath(os.Args[1])
+	status := "ready\n"
+	if lookErr != nil {
+		status = "missing\n"
+	}
+	if err := os.WriteFile("/run/baseline-namespace-ready", []byte(status), 0600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(125)
+	}
+	if lookErr != nil {
+		fmt.Fprintln(os.Stderr, lookErr)
+		os.Exit(127)
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
@@ -32,12 +43,7 @@ func main() {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	program, err := exec.LookPath(os.Args[1])
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(127)
-	}
-	if err = syscall.Exec(program, os.Args[1:], os.Environ()); err != nil {
+	if err := syscall.Exec(program, os.Args[1:], os.Environ()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(126)
 	}

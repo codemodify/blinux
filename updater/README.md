@@ -4,7 +4,7 @@
 It fetches official Arch packages and
 builds on the installed machine. It never upgrades the running root with pacman.
 
-Commands are `baseline-update` and `baseline-update status`. The update builds one complete
+Commands are `baseline-update`, `baseline-update back` and `baseline-update status`. The update builds one complete
 system slot. `--yes` accepts the displayed change plan
 for automation; it never bypasses compatibility, local QEMU or physical health.
 Activation waits for a user-initiated reboot. Manual slot writes and promotion
@@ -47,7 +47,8 @@ integration fixtures.
 
 ## Verification
 
-The runtime verifier requires local KVM and OVMF. It creates a sparse UEFI fixture
+The verifier needs KVM; a machine without it skips this step with a notice and relies on
+the trial start. It creates a sparse UEFI fixture
 from an exact byte copy of the immutable candidate and isolated state copies. Copied production PARTUUIDs
 are never registered as host loop partitions. QEMU runs as the dedicated verifier
 account inside private namespaces, with only fixture images, virtual networking
@@ -63,12 +64,9 @@ If an Arch ABI changes underneath a bundled native Baseline component, linker ch
 or QEMU verification must reject the update. Neither check establishes support
 for untested physical hardware.
 
-Baseline-authored helper and native desktop delivery remains limited: builds retain
-the explicitly installed Baseline helpers, while the candidate updater is copied from
-the executable conducting the transaction. There is no signed Baseline helper release
-download/build channel yet. A helper ABI incompatibility must fail verification;
-it does not authorize silently substituting an untracked binary. Matching native
-desktop rebuilds are likewise a remaining release-engineering requirement.
+Baseline's own programs are signed packages from `/baseline/repository`, a local folder
+until they have a download address. Never publish different contents under a version
+that was already used: machines keep the old file and refuse the new one.
 
 Run `go test -race ./...` here.
 The root QEMU harness records integration evidence separately; passing unit tests

@@ -5,7 +5,7 @@ describe implemented quotas or completed disk-exhaustion tests.
 
 ## Current boundary
 
-Core slots are separate from persistent data, but home, sandbox stores, desktop
+Core slots are separate from persistent data, but home, sandbox stores,
 generations, shared machine state, package caches and update work share the data
 filesystem. Sandbox launches have CPU, memory and process limits, and their
 supervised background logs are bounded. They do not yet have persistent byte or
@@ -72,7 +72,7 @@ concurrent consumers; only enforced budgets or reservations provide that protect
 
 Every write must still handle `ENOSPC` and `EDQUOT`. A rejected update must leave
 the confirmed deployment and its boot assets intact, preserve any earlier
-pending desktop selection, and avoid publishing a candidate with incomplete
+pending system selection, and avoid publishing a candidate with incomplete
 files or metadata. Reconciliation and fallback must remain possible when the
 data partition cannot accept writes. Cleanup must target owned temporary
 artifacts only. Exhaustion fault evidence remains required;
