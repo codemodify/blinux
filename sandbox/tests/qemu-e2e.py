@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and test signed Arch sandboxes in a new disposable local QEMU guest.
 
-Requires an existing Baseline ISO with QGA enabled. The only formatted disk is the
+Requires an installer image from scripts/build-iso.sh. The guest uses the network. The only formatted disk is the
 new qcow2 created by qemu-test.py; no host directory or block device is shared.
 """
 import argparse
@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 import time
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("baseline_qemu", REPO / "scripts/qemu-test.py")
 qemu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qemu)
@@ -20,7 +20,7 @@ spec.loader.exec_module(qemu)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso", required=True)
-    parser.add_argument("--out", default=str(REPO / "out" / time.strftime("sandbox-e2e-%Y%m%d-%H%M%S")))
+    parser.add_argument("--out", default=str(REPO / "build" / time.strftime("sandbox-e2e-%Y%m%d-%H%M%S")))
     parser.add_argument("--keep-running", action="store_true")
     args = parser.parse_args()
     vm = qemu.VM(args.out)
@@ -28,7 +28,10 @@ def main():
     try:
         vm.wait()
         toolroot = vm.out / "toolroot"
-        subprocess.run([str(REPO / "scripts/install-sandbox.sh"), str(toolroot)], check=True)
+        toolroot.mkdir()
+        subprocess.run([str(REPO / "scripts/build-packages.sh")], check=True)
+        package = next((REPO / "build/repository").glob("baseline-sandbox-*.pkg.tar.zst"))
+        subprocess.run(["bsdtar", "-xf", str(package), "-C", str(toolroot)], check=True)
 
         def run(phase, argv, timeout=600):
             print(phase, flush=True)
@@ -48,7 +51,7 @@ def main():
             loginctl enable-linger sandbox-test
             systemctl start user@$(id -u sandbox-test).service
             # This is dependency provisioning in the disposable live test image.
-            pacman -Sy --noconfirm --needed slirp4netns xdg-dbus-proxy nftables python-gobject
+            pacman -Sy --noconfirm --needed bubblewrap libseccomp slirp4netns xdg-dbus-proxy nftables python-gobject
             install -d /usr/lib/baseline
         """])
         hashes = {name: hashlib.sha256((toolroot / "usr/lib/baseline" / name).read_bytes()).hexdigest() for name in ("baseline-sandbox", "baseline-sandbox-init")}

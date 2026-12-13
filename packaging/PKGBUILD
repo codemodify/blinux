@@ -1,0 +1,61 @@
+# Baseline's own software. Run scripts/build-packages.sh, which sets BASELINE_SOURCE,
+# BASELINE_VERSION and the signing key.
+pkgbase=baseline
+pkgname=(baseline baseline-update baseline-sandbox baseline-keyring)
+pkgver=${BASELINE_VERSION:?}
+pkgrel=1
+arch=(x86_64)
+url=https://github.com/codemodify/baselinelinux
+license=(custom)
+makedepends=(go pacman libseccomp)
+options=(!debug)
+
+build() {
+  export GOPROXY=off GOFLAGS=-trimpath GOTOOLCHAIN=local GOWORK=off
+  (cd "$BASELINE_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/baseline-update" ./cmd/baseline-update)
+  (cd "$BASELINE_SOURCE/sandbox" && CGO_ENABLED=1 go build -o "$srcdir/baseline-sandbox" ./cmd/baseline-sandbox)
+  (cd "$BASELINE_SOURCE/sandbox" && CGO_ENABLED=0 go build -o "$srcdir/baseline-sandbox-init" ./cmd/baseline-sandbox-init)
+}
+
+package_baseline() {
+  pkgdesc="The complete Baseline Linux base system"
+  arch=(any)
+  mapfile -t depends < <(sed 's/#.*//' "$BASELINE_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
+  depends+=(baseline-update baseline-sandbox baseline-keyring)
+}
+
+package_baseline-update() {
+  pkgdesc="Installs, updates and restores Baseline Linux systems"
+  depends=(bubblewrap dosfstools e2fsprogs gptfdisk libarchive mkinitcpio pacman parted python rsync systemd util-linux)
+  local from="$BASELINE_SOURCE"
+  install -Dm755 "$srcdir/baseline-update" "$pkgdir/usr/bin/baseline-update"
+  install -Dm755 "$from/installer/baseline-install" "$pkgdir/usr/bin/baseline-install"
+  install -Dm755 "$from/installer/baseline-install-layout.py" "$pkgdir/usr/lib/baseline/baseline-install-layout.py"
+  install -Dm755 "$from/updater/initcpio/hooks/baseline-state" "$pkgdir/usr/lib/initcpio/hooks/baseline-state"
+  install -Dm755 "$from/updater/initcpio/install/baseline-state" "$pkgdir/usr/lib/initcpio/install/baseline-state"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/updater/systemd/*.service "$from"/updater/systemd/*.timer
+  install -Dm644 "$from/updater/systemd/60-baseline-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-baseline-watchdog.conf"
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/baseline-update.conf" <<<'u baseline-verify - "Baseline update verifier" / /usr/bin/nologin'
+  install -dm755 "$pkgdir/usr/lib/baseline/health.d"
+  # Only the VM test sets this, to prove that a failing check stops an update.
+  if [[ -n "${BASELINE_TEST_BROKEN_HEALTH:-}" ]]; then
+    install -Dm755 /dev/stdin "$pkgdir/usr/lib/baseline/health.d/50-test-failure" <<<$'#!/bin/sh\necho "deliberate test failure"\nexit 1'
+  fi
+}
+
+package_baseline-sandbox() {
+  pkgdesc="Sandboxed applications from Arch packages"
+  depends=(bubblewrap libseccomp nftables pacman slirp4netns systemd xdg-dbus-proxy)
+  install -Dm755 -t "$pkgdir/usr/lib/baseline" "$srcdir/baseline-sandbox" "$srcdir/baseline-sandbox-init"
+  install -d "$pkgdir/usr/bin"
+  # The program finds its start gate next to its real location.
+  ln -s ../lib/baseline/baseline-sandbox "$pkgdir/usr/bin/baseline-sandbox"
+}
+
+package_baseline-keyring() {
+  pkgdesc="Keys that sign Baseline Linux packages"
+  arch=(any)
+  depends=(pacman)
+  install=baseline-keyring.install
+  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" "$BASELINE_KEYRING/baseline.gpg" "$BASELINE_KEYRING/baseline-trusted"
+}

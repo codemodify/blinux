@@ -2,3 +2,4 @@
 __pycache__/
 /go.work
 /go.work.sum
+/.dev-key/

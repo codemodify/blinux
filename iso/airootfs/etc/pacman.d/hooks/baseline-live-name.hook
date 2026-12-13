@@ -1,0 +1,10 @@
+# remove from airootfs!
+[Trigger]
+Operation = Install
+Type = Package
+Target = filesystem
+
+[Action]
+Description = Naming the installer image...
+When = PostTransaction
+Exec = /bin/sh -c "printf 'NAME=\"Baseline Linux\"\nID=baselinelinux\nID_LIKE=arch\nPRETTY_NAME=\"Baseline Linux installer\"\n' > /usr/lib/os-release; printf 'Baseline Linux installer\n\n' > /etc/issue"

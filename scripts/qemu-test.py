@@ -115,7 +115,7 @@ class VM:
         if not Path(drive_path).is_file():
             raise RuntimeError("test disk must be a regular file")
         args = ["qemu-system-x86_64", "-name", "baseline-generation-test", "-machine", "q35,accel=kvm",
-                "-cpu", "host", "-smp", str(cfg["cpus"]), "-m", cfg["ram"],
+                "-cpu", cfg.get("cpu", "host"), "-smp", str(cfg["cpus"]), "-m", cfg["ram"],
                 "-drive", f"if=pflash,format=raw,readonly=on,file={cfg['firmware']}",
                 "-drive", f"if=pflash,format=raw,file={self.out / 'OVMF_VARS.fd'}",
                 "-drive", f"if=virtio,format=qcow2,cache=writeback,file={drive_path}",

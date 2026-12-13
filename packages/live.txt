@@ -1,0 +1,18 @@
+# The installer image. It does not contain the installed system's packages as
+# programs; those are carried as signed files for installing without a network.
+base
+linux
+linux-firmware
+amd-ucode
+intel-ucode
+mkinitcpio
+mkinitcpio-archiso
+iwd
+systemd-resolvconf
+iptables
+nano
+less
+python
+qemu-guest-agent
+baseline-update
+baseline-keyring

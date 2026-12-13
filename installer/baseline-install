@@ -60,6 +60,10 @@ if [[ "$confirm" -ne 1 ]]; then
   [[ "$answer" == YES ]] || exit 1
 fi
 engine="${BASELINE_UPDATE_ENGINE:-/usr/bin/baseline-update}"
+# The installer image creates its package keys at startup; wait until they exist.
+if [[ -e /etc/systemd/system/pacman-init.service ]]; then
+  systemctl start pacman-init.service
+fi
 if [[ "$password_stdin" -eq 1 ]]; then
   exec "$engine" internal-install --disk "$disk" --user "$user_name" --yes --password-stdin
 fi

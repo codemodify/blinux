@@ -145,6 +145,8 @@ class Harness:
         self.phase = "setup"
         self.marker = secrets.token_hex(16)
         self.password = secrets.token_urlsafe(32)
+        count = subprocess.run(["git", "-C", str(ROOT), "rev-list", "--count", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        self.version = "0.1." + count
 
     def note(self, phase):
         self.phase = phase
@@ -245,9 +247,40 @@ except (OSError,ValueError,KeyError): sys.exit(1)
         self.write_json(name, result)
         return result
 
+    def own_version(self, step):
+        return self.version + "." + step
+
+    def publish_own_packages(self, step, broken=False):
+        """Put a newer set of Baseline's packages in the guest's local source."""
+        env = dict(os.environ, BASELINE_TEST_BROKEN_HEALTH="1") if broken else None
+        with (self.out / ("packages-" + step + ".log")).open("wb") as log:
+            subprocess.run([str(ROOT / "scripts/build-packages.sh"), self.own_version(step)], cwd=ROOT, check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
+        archive = self.out / ("packages-" + step + ".tar")
+        with tarfile.open(archive, "w") as tar:
+            for path in sorted((ROOT / "build/repository").iterdir()):
+                tar.add(path, arcname=path.name)
+        self.vm.upload(archive, "/tmp/baseline-e2e-packages.tar")
+        self.guest(["/bin/bash", "-c", "rm -f /baseline/repository/* && tar --no-same-owner -C /baseline/repository -xf /tmp/baseline-e2e-packages.tar && rm /tmp/baseline-e2e-packages.tar"])
+
+    def check_slot_secrets(self, slot):
+        """The read-only system copy must not contain any password hash."""
+        self.python(r'''
+import subprocess,sys
+from pathlib import Path
+disk='/dev/disk/by-partlabel/baseline-'+sys.argv[1]
+mount=Path('/run/baseline-e2e-slot');mount.mkdir(exist_ok=True)
+subprocess.run(['mount','-o','ro',disk,str(mount)],check=True)
+try:
+    for name in ('shadow','gshadow'):
+        for line in (mount/'etc'/name).read_text().splitlines():
+            assert line.split(':')[1]=='!*','a credential is stored in the system slot: '+name
+    assert not (mount/'etc/shadow-').exists()
+finally: subprocess.run(['umount',str(mount)],check=True)
+''', slot)
+
     def artifacts(self):
         try:
-            self.guest(["/bin/bash", "-c", "journalctl -b --no-pager -u baseline-update-health.service -u baseline-update-watchdog.service -u system-config-apply.service >/tmp/baseline-e2e-services.log"], timeout=30)
+            self.guest(["/bin/bash", "-c", "journalctl -b --no-pager -u baseline-update-health.service -u baseline-update-watchdog.service >/tmp/baseline-e2e-services.log"], timeout=30)
             self.download("/tmp/baseline-e2e-services.log", "services-" + self.phase + ".log", optional=True)
             self.download("/baseline/update/state.json", "final-state.json", optional=True)
         except (OSError, RuntimeError):
@@ -263,29 +296,11 @@ except (OSError,ValueError,KeyError): sys.exit(1)
         self.write_json("fixtures.json", {"baseline": str(self.args.baseline_date), "update": str(self.args.update_date),
                                          "user": self.args.user, "iso": str(self.args.iso), "iso_sha256": sha256(self.args.iso)})
         self.vm.wait(self.args.boot_timeout)
-        self.python("import pathlib,subprocess; assert 'ID=baselinelinux' in pathlib.Path('/etc/os-release').read_text(); assert subprocess.check_output(['systemd-detect-virt','--vm'],text=True).strip() in ('qemu','kvm'); assert subprocess.check_output(['lsblk','-dn','-o','TYPE','/dev/vda'],text=True).strip()=='disk'; assert pathlib.Path('/dev/kvm').exists(), 'nested KVM is required for local update verification'")
-
-        self.note("stage-core-payload")
-        payload = self.out / "payload"
-        with (self.out / "payload-build.log").open("wb") as log:
-            subprocess.run([str(ROOT / "scripts/stage-core-payload.sh"), str(payload)], cwd=ROOT, check=True, stdout=log, stderr=subprocess.STDOUT)
-        archive = self.out / "payload.tar.gz"
-        def root_owned(info):
-            info.uid = info.gid = 0
-            info.uname = info.gname = "root"
-            return info
-        with tarfile.open(archive, "w:gz", dereference=False) as tar:
-            # Do not include '.' metadata: extracting must not alter guest /.
-            for path in sorted(payload.iterdir()):
-                tar.add(path, arcname=path.name, filter=root_owned)
-        self.write_json("payload.json", {"sha256": sha256(archive)})
-        self.vm.upload(archive, "/tmp/baseline-e2e-payload.tar.gz")
-        self.guest(["/bin/bash", "-se"], data=b"systemctl stop greetd.service system-config-apply.service || true\ntar --no-same-owner -C / -xzf /tmp/baseline-e2e-payload.tar.gz\nsystemctl daemon-reload\n")
-        self.mirror(self.args.baseline_date)
+        self.python("import pathlib,subprocess; assert 'ID=baselinelinux' in pathlib.Path('/etc/os-release').read_text(); assert subprocess.check_output(['systemd-detect-virt','--vm'],text=True).strip() in ('qemu','kvm'); assert subprocess.check_output(['lsblk','-dn','-o','TYPE','/dev/vda'],text=True).strip()=='disk'")
 
         self.note("fresh-arch-install")
         self.logged(["/usr/bin/baseline-install", "--disk", "/dev/vda", "--user", self.args.user,
-                     "--yes", "--from-arch", "--password-stdin"], "install.log",
+                     "--yes", "--password-stdin"], "install.log",
                     stdin=(self.password + "\n").encode(), timeout=self.args.install_timeout)
         self.write_json("retained-cache.json", json.loads(self.python(COPY_CACHE, timeout=300)))
 
@@ -293,10 +308,11 @@ except (OSError,ValueError,KeyError): sys.exit(1)
         self.boot_disk("installer")
         baseline = self.check("a", "first-boot.json")
         self.check_password()
-        self.vm.upload(ROOT / "core/system-config/scripts/guest-auth-check.py", "/tmp/baseline-guest-auth-check.py")
-        self.logged(["/usr/bin/python3", "/tmp/baseline-guest-auth-check.py", "--guest"], "installed-auth.log", timeout=240)
+        self.check_slot_secrets("a")
+        self.guest(["/bin/bash", "-c", "test -c /dev/kvm || { grep -oEm1 'vmx|svm' /proc/cpuinfo; lsmod | grep kvm; modprobe -v kvm_intel || modprobe -v kvm_amd; } >&2; test -c /dev/kvm"])
         before = self.snapshot("seed", "before-update.json")
         self.mirror(self.args.update_date)
+        self.publish_own_packages("2")
 
         self.note("prepare-and-verify-slot-b")
         self.logged(["/usr/bin/baseline-update", "--yes"],
@@ -331,6 +347,8 @@ except (OSError,ValueError,KeyError): sys.exit(1)
         assert trial["deployment"] == pending and trial["kernel"] == candidate["kernel"], "booted a different candidate"
         assert retained["persistent"] == before["persistent"], "update lost credentials, ownership or persistent data"
         assert retained["state"].get("fallback") == baseline["deployment"], "confirmed update lost the previous fallback"
+        assert candidate["packages"]["baseline-update"] == self.own_version("2") + "-1", "update did not deliver Baseline's own new version"
+        self.check_slot_secrets("b")
 
         self.note("reboot-confirmed-default")
         self.boot_disk("slot-b-trial")
@@ -338,7 +356,45 @@ except (OSError,ValueError,KeyError): sys.exit(1)
         assert final["deployment"] == pending, "automatic confirmation did not persist across reboot"
         assert self.snapshot("check", "final-snapshot.json")["persistent"] == before["persistent"], "confirmed reboot lost persistent data"
 
+        self.note("nothing-to-update")
+        self.logged(["/usr/bin/baseline-update", "--yes"], "nothing-new.log", timeout=1800)
+        assert "already has the latest packages" in (self.out / "nothing-new.log").read_text()
+        assert not self.snapshot("check", "after-nothing-new.json")["state"].get("pending")
+
+        self.note("go-back-to-previous-system")
+        self.logged(["/usr/bin/baseline-update", "back", "--yes"], "back.log", timeout=300)
+        assert self.snapshot("check", "back-scheduled.json")["state"]["pending"] == baseline["deployment"]
+        self.boot_disk("before-going-back")
+        back = self.check("a", "went-back.json")
+        after_back = self.snapshot("check", "after-back.json")
+        assert back["deployment"] == baseline["deployment"] and back["kernel"] == baseline["kernel"], "did not return to the previous system"
+        assert after_back["persistent"] == before["persistent"], "going back changed persistent identity/data"
+        assert after_back["state"]["rejected"] == pending
+        self.check_password()
+
+        self.note("rejected-set-is-not-offered-again")
+        self.logged(["/usr/bin/baseline-update", "--yes"], "rejected.log", timeout=1800)
+        assert "the ones you went back from" in (self.out / "rejected.log").read_text()
+        assert not self.snapshot("check", "after-rejected.json")["state"].get("pending")
+
+        self.note("go-forward-again")
+        self.logged(["/usr/bin/baseline-update", "back", "--yes"], "forward.log", timeout=300)
+        self.boot_disk("before-going-forward")
+        final = self.check("b", "went-forward.json")
+        assert final["deployment"] == pending
+
+        self.note("bad-update-rejected-before-restart")
+        self.publish_own_packages("3", broken=True)
+        remote = "/tmp/baseline-e2e-bad-update.log"
+        code, _, _ = self.vm.execute(["/bin/bash", "-c", 'exec /usr/bin/baseline-update --yes >"$1" 2>&1', "e2e", remote], timeout=self.args.update_timeout)
+        self.download(remote, "bad-update.log")
+        bad = self.snapshot("check", "after-bad-update.json")
+        assert code != 0, "a system that fails its health check was accepted"
+        assert "local QEMU verification did not pass" in (self.out / "bad-update.log").read_text()
+        assert not bad["state"].get("pending") and bad["state"]["confirmed"] == pending and bad["running"]["deployment"] == pending
+
         self.note("prepare-deliberately-failed-trial")
+        self.publish_own_packages("4")
         self.logged(["/usr/bin/baseline-update", "--yes"],
                     "fallback-update.log", timeout=self.args.update_timeout)
         failed_scheduled = self.snapshot("check", "fallback-scheduled.json")
@@ -379,8 +435,8 @@ except (OSError,ValueError,KeyError): sys.exit(1)
         assert self.snapshot("check", "after-fallback-reboot.json")["persistent"] == before["persistent"]
         self.write_json("result.json", {"result": "passed", "baseline": baseline, "confirmed": final,
                                         "failed_candidate": failed_pending, "fallback": fallback_final,
-                                        "scope": "fresh complete graphical system, local QEMU update verification, automatic confirmation and fallback, persistent state and authentication"})
-        print("PASS: installed slot A, verified and confirmed an Arch update in slot B, rejected a broken trial in slot A, retained credentials/data.")
+                                        "scope": "offline install, update with VM check, automatic confirmation, going back and forward, bad update rejected in the VM, failed trial returned, persistent state"})
+        print("PASS: installed, updated, went back and forward, rejected a bad update in the VM, recovered from a failed trial, kept credentials and data.")
         print("Artifacts:", self.out)
 
 
@@ -417,11 +473,11 @@ def main(argv=None):
         print(json.dumps({"iso": str(args.iso), "out": str(args.out.resolve()), "guest_disk": "/dev/vda",
                           "baseline_mirror": archive_mirror(args.baseline_date).strip(),
                           "update_mirror": archive_mirror(args.update_date).strip(),
-                          "phases": ["stage Baseline tools", "fresh Arch complete-system install", "first boot and real authentication",
+                          "phases": ["offline install", "first boot and authentication",
                                      "verify inactive core in nested local QEMU", "refuse overwrite of pending core",
                                      "trial boot and automatic confirmation", "reboot confirmed default and check persistent state",
                                      "verify and deliberately break another inactive candidate", "automatic fallback",
-                                     "reboot protected default and recheck persistent state"]}, indent=2))
+                                     "go back and forward", "reject a bad update in the VM", "reboot protected default and recheck persistent state"]}, indent=2))
         return 0
     harness = Harness(args)
     def interrupted(signum, frame):
