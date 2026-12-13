@@ -55,6 +55,7 @@ package_baseline-sandbox() {
   pkgdesc="Sandboxed applications from Arch packages"
   depends=(bubblewrap libseccomp nftables pacman slirp4netns systemd xdg-dbus-proxy)
   install -Dm755 -t "$pkgdir/usr/lib/baseline" "$srcdir/baseline-sandbox" "$srcdir/baseline-sandbox-init"
+  install -Dm644 -t "$pkgdir/usr/share/baseline/apps.d" "$BASELINE_SOURCE"/sandbox/apps.d/*.json
   install -d "$pkgdir/usr/bin"
   # The program finds its start gate next to its real location.
   ln -s ../lib/baseline/baseline-sandbox "$pkgdir/usr/bin/baseline-sandbox"

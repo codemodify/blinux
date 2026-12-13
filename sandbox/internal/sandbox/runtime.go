@@ -25,6 +25,7 @@ type launchRequest struct {
 	Wayland     string      `json:"wayland"`
 	Term        string      `json:"term"`
 	Ready       string      `json:"ready"`
+	Own         []string    `json:"own,omitempty"`
 	Log         string      `json:"log,omitempty"`
 }
 
@@ -145,6 +146,16 @@ func (m *Manager) run(name string, args []string, background bool) error {
 		return err
 	}
 	req := launchRequest{Root: m.root(meta), Data: filepath.Join(m.dir(name), "data"), Permissions: meta.Permissions, Args: args, Runtime: os.Getenv("XDG_RUNTIME_DIR"), Wayland: os.Getenv("WAYLAND_DISPLAY"), Term: os.Getenv("TERM"), Ready: filepath.Join(control, "ready")}
+	if meta.App != nil {
+		req.Own = meta.App.Own
+	}
+	limits := defaultLimits
+	if meta.Limits != nil {
+		limits = *meta.Limits
+	}
+	if err = limits.valid(); err != nil {
+		return err
+	}
 	if background {
 		req.Log, err = m.prepareLog(name, id)
 		if err != nil {
@@ -163,7 +174,8 @@ func (m *Manager) run(name string, args []string, background bool) error {
 		return err
 	}
 	unit := m.unitPrefix(name) + id + ".service"
-	systemdArgs := []string{"--user", "--quiet", "--collect", "--service-type=exec", "--unit=" + unit, "--expand-environment=no", "--property=ExitType=cgroup", "--property=KillMode=control-group", "--property=SendSIGKILL=no", "--property=TimeoutStopSec=15s", "--property=MemoryMax=2G", "--property=TasksMax=512", "--property=CPUQuota=200%", "--property=UMask=0077"}
+	systemdArgs := []string{"--user", "--quiet", "--collect", "--service-type=exec", "--unit=" + unit, "--expand-environment=no", "--property=ExitType=cgroup", "--property=KillMode=control-group", "--property=SendSIGKILL=no", "--property=TimeoutStopSec=15s", "--property=UMask=0077"}
+	systemdArgs = append(systemdArgs, limits.properties()...)
 	if background {
 		systemdArgs = append(systemdArgs, "--no-block")
 	} else {
@@ -276,9 +288,15 @@ func runtimeMain(path string) (retErr error) {
 	}
 	defer filter.Close()
 	args := []string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL", "--ro-bind", r.Root, "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/baseline-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/baseline", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/baseline-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/baseline", "--perms", "0700", "--dir", "/run/user/1000", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3"}
-	args = append(args, "--tmpfs", "/mnt")
+	args = append(args, "--tmpfs", "/mnt", "--tmpfs", "/sys")
 	if r.Term != "" {
 		args = append(args, "--setenv", "TERM", r.Term)
+	}
+	// Its own system has no time zone file, and cannot be given one: it is read-only.
+	if zone, err := os.Readlink("/etc/localtime"); err == nil {
+		if _, name, ok := strings.Cut(zone, "/zoneinfo/"); ok {
+			args = append(args, "--setenv", "TZ", name)
+		}
 	}
 	var grantFiles []*os.File
 	defer func() {
@@ -301,8 +319,18 @@ func runtimeMain(path string) (retErr error) {
 		}
 		args = append(args, flag, strconv.Itoa(6+len(grantFiles)), grant.Target)
 	}
-	if r.Permissions.Notifications {
-		proxy, done, err := startProxy(r.Runtime, filepath.Join(filepath.Dir(path), "session-bus"))
+	if r.Permissions.Notifications || len(r.Own) > 0 {
+		var rules []string
+		if r.Permissions.Notifications {
+			rules = append(rules, "--talk=org.freedesktop.Notifications")
+		}
+		for _, name := range r.Own {
+			if !busPattern.MatchString(name) {
+				return fmt.Errorf("invalid bus name %q", name)
+			}
+			rules = append(rules, "--own="+name)
+		}
+		proxy, done, err := startProxy(r.Runtime, filepath.Join(filepath.Dir(path), "session-bus"), rules)
 		if err != nil {
 			return err
 		}
@@ -323,18 +351,20 @@ func runtimeMain(path string) (retErr error) {
 	if r.Permissions.Audio {
 		sock := filepath.Join(r.Runtime, "pulse/native")
 		st, err := os.Stat(sock)
-		if err != nil || st.Mode()&os.ModeSocket == 0 {
-			return errors.New("PulseAudio/PipeWire compatibility socket unavailable")
+		if err == nil && st.Mode()&os.ModeSocket != 0 {
+			args = append(args, "--ro-bind", sock, "/run/user/1000/pulse/native", "--setenv", "PULSE_SERVER", "unix:/run/user/1000/pulse/native")
+		} else {
+			fmt.Fprintln(os.Stderr, "baseline-sandbox: this session has no sound service; starting without sound")
 		}
-		args = append(args, "--ro-bind", sock, "/run/user/1000/pulse/native", "--setenv", "PULSE_SERVER", "unix:/run/user/1000/pulse/native")
 	}
 	if r.Permissions.GPU {
 		nodes, _ := filepath.Glob("/dev/dri/renderD*")
 		if len(nodes) == 0 {
-			return errors.New("GPU grant requires an accessible render node")
+			fmt.Fprintln(os.Stderr, "baseline-sandbox: this machine has no graphics acceleration; starting without it")
 		}
 		for _, node := range nodes {
 			args = append(args, "--dev-bind", node, node)
+			args = append(args, deviceDescription(node)...)
 		}
 	}
 	infoR, infoW, err := os.Pipe()
@@ -401,11 +431,15 @@ func runtimeMain(path string) (retErr error) {
 	}
 	infoW.Close()
 	blockR.Close()
+	finished := make(chan struct{})
+	var ended error
+	go func() { ended = c.Wait(); close(finished) }()
+	wait := func() error { <-finished; return ended }
 	complete := false
 	defer func() {
 		if !complete {
 			c.Process.Kill()
-			c.Wait()
+			wait()
 		}
 	}()
 	infoR.SetReadDeadline(time.Now().Add(15 * time.Second))
@@ -442,9 +476,14 @@ func runtimeMain(path string) (retErr error) {
 			break
 		}
 		if string(contents) == "missing\n" {
-			err = c.Wait()
+			err = wait()
 			complete = true
 			return fmt.Errorf("command not found in this sandbox: %s: %w", r.Args[0], err)
+		}
+		select {
+		case <-finished:
+			return fmt.Errorf("the sandbox could not be set up, its log says why: %w", ended)
+		default:
 		}
 		if time.Now().After(deadline) {
 			return errors.New("sandbox namespace setup did not finish")
@@ -470,14 +509,35 @@ func runtimeMain(path string) (retErr error) {
 	if err = os.Chmod(startFile, 0400); err != nil {
 		return err
 	}
-	err = c.Wait()
+	err = wait()
 	complete = true
 	return err
 }
 
+// deviceDescription shares what graphics drivers read to learn which card this is: the
+// card's own folder in /sys and the link that leads to it, not the rest of /sys.
+func deviceDescription(node string) []string {
+	var st syscall.Stat_t
+	if syscall.Stat(node, &st) != nil {
+		return nil
+	}
+	link := fmt.Sprintf("/sys/dev/char/%d:%d", (st.Rdev>>8)&0xfff, st.Rdev&0xff|(st.Rdev>>12)&0xfff00)
+	target, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return nil
+	}
+	card, err := filepath.EvalSymlinks(filepath.Join(target, "device"))
+	if err != nil || !strings.HasPrefix(card, "/sys/devices/") {
+		return nil
+	}
+	return []string{"--ro-bind", card, card, "--symlink", target, link}
+}
+
 func validateGrant(g Grant) error {
-	if !filepath.IsAbs(g.Source) || filepath.Clean(g.Source) != g.Source || !strings.HasPrefix(g.Target, "/mnt/") || filepath.Clean(g.Target) != g.Target {
-		return errors.New("folder grant needs an absolute source and a clean /mnt/NAME destination")
+	home, inHome := strings.CutPrefix(g.Target, "/home/sandbox/")
+	inHome = inHome && home != "" && !strings.ContainsAny(home, "/") && !strings.HasPrefix(home, ".")
+	if !filepath.IsAbs(g.Source) || filepath.Clean(g.Source) != g.Source || !(strings.HasPrefix(g.Target, "/mnt/") || inHome) || filepath.Clean(g.Target) != g.Target {
+		return errors.New("folder grant needs an absolute source and a clean /mnt/NAME or /home/sandbox/NAME destination")
 	}
 	resolved, err := filepath.EvalSymlinks(g.Source)
 	if err != nil {

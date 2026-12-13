@@ -141,19 +141,23 @@ func startNetwork(pid int, policy string) (*networkHandle, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer netns.Close()
+	keepNamespace := false
+	defer func() {
+		if !keepNamespace {
+			netns.Close()
+		}
+	}()
 	owner, err := networkOwner(netns)
 	if err != nil {
 		return nil, err
 	}
-	defer owner.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	c := exec.CommandContext(ctx, "nsenter", "--user=/proc/self/fd/3", "--preserve-credentials", "--keep-caps", "--", "nsenter", "--net=/proc/self/fd/4", "--", "nft", "-f", "-")
-	c.ExtraFiles = []*os.File{owner, netns}
-	c.Stdin = strings.NewReader(rules)
-	if out, err := c.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("network policy setup failed closed: %w: %s", err, out)
+	defer func() {
+		if !keepNamespace {
+			owner.Close()
+		}
+	}()
+	if err = loadRules(owner, netns, rules); err != nil {
+		return nil, fmt.Errorf("network policy setup failed closed: %w", err)
 	}
 	readyR, readyW, err := os.Pipe()
 	if err != nil {
@@ -225,8 +229,8 @@ func startNetwork(pid int, policy string) (*networkHandle, error) {
 		helper.Wait()
 		return nil, errors.New("host addresses changed during network setup; retry launch")
 	}
-	handle := &networkHandle{cmd: helper, watch: watchFile, done: make(chan struct{})}
-	keepWatch = true
+	handle := &networkHandle{cmd: helper, watch: watchFile, owner: owner, netns: netns, done: make(chan struct{})}
+	keepWatch, keepNamespace = true, true
 	go handle.monitor(policy, rules)
 	return handle, nil
 }
@@ -234,16 +238,33 @@ func startNetwork(pid int, policy string) (*networkHandle, error) {
 type networkHandle struct {
 	cmd   *exec.Cmd
 	watch *os.File
-	done  chan struct{}
-	once  sync.Once
+	// The app's namespaces, to load rules again when the machine's addresses change.
+	owner, netns *os.File
+	done         chan struct{}
+	once         sync.Once
 }
 
 func (h *networkHandle) Close() {
 	h.once.Do(func() { close(h.done); h.watch.Close(); h.cmd.Process.Kill(); h.cmd.Wait() })
 }
-func (h *networkHandle) monitor(policy, initial string) {
-	// Subscribe before address collection so setup-time changes are queued too.
-	// Disconnect transport while preserving application state and unsaved work.
+
+// loadRules replaces the app's rules in one step, so that no packet meets a gap.
+func loadRules(owner, netns *os.File, rules string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, "nsenter", "--user=/proc/self/fd/3", "--preserve-credentials", "--keep-caps", "--", "nsenter", "--net=/proc/self/fd/4", "--", "nft", "-f", "-")
+	c.ExtraFiles = []*os.File{owner, netns}
+	c.Stdin = strings.NewReader("table inet baseline_sandbox\ndelete table inet baseline_sandbox\n" + rules)
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return nil
+}
+
+func (h *networkHandle) monitor(policy, current string) {
+	// Subscribed before the first rules were made, so changes during setup are queued too.
+	// The rules name this machine's addresses: a move to another network needs new ones.
+	// If they cannot be loaded, the app is disconnected and keeps its unsaved work.
 	b := make([]byte, 8192)
 	for {
 		_, err := h.watch.Read(b)
@@ -252,11 +273,22 @@ func (h *networkHandle) monitor(policy, initial string) {
 			return
 		default:
 		}
-		current, e := networkRules(policy)
-		if err != nil || e != nil || current != initial {
+		// A full queue only means that changes were missed; the addresses are read afresh.
+		if errors.Is(err, syscall.ENOBUFS) {
+			err = nil
+		}
+		var rules string
+		if err == nil {
+			rules, err = networkRules(policy)
+		}
+		if err == nil && rules != current {
+			err = loadRules(h.owner, h.netns, rules)
+		}
+		if err != nil {
 			h.cmd.Process.Kill()
-			fmt.Fprintln(os.Stderr, "baseline-sandbox: network addresses changed or monitoring failed; network transport disconnected. Restart the program to apply current network policy.")
+			fmt.Fprintln(os.Stderr, "baseline-sandbox: the network changed and its rules could not be loaded, so this app was disconnected. Restart it to connect again:", err)
 			return
 		}
+		current = rules
 	}
 }

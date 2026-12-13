@@ -12,6 +12,30 @@ rootless slirp4netns. See the selected [command contract](sandbox-command-contra
 This is a new implementation with bounded QEMU coverage, not a completed security
 certification or a guarantee that every Arch package works in confinement.
 
+## Apps
+
+```bash
+baseline-sandbox apps                  # apps with a ready-made profile
+baseline-sandbox add firefox           # shows its access, asks once, installs
+baseline-sandbox add gimp --access screen,graphics,pictures
+baseline-sandbox open firefox https://archlinux.org
+```
+
+`add` makes an environment with the app's name. A profile in
+`/usr/share/baseline/apps.d/NAME.json` (or `/etc/baseline/apps.d`, which wins) lists its
+packages, the access it needs, names it may own on the session bus, and its limits.
+Without a profile, an app with a window is offered the screen and graphics, and
+nothing else; `--access` chooses.
+
+Every environment that may use the screen has its apps in the desktop's launcher.
+The entries are written anew after each change and removed with the environment.
+They copy names, icons and file types from the package; every command in them runs in
+the sandbox. `open` passes on a file only when its folder is shared with the app, and
+reports a failed start as a notification.
+
+`limits NAME MEMORY [CPU TASKS]` changes what each start may use. Apps made with
+`add` may use 75% of the machine's memory unless their profile says otherwise.
+
 ## Start and manage software
 
 Run as your regular user in a login session with a systemd user manager:
@@ -107,9 +131,9 @@ Network permissions are independent and can be combined:
 DNS is available for networked modes through the confined transport's DNS
 forwarder. IPv4 and IPv6 filtering is installed **inside the application's
 network namespace** before its command is released. The host firewall is not
-modified. No sandbox service ports are automatically published. If host interface
-addresses change or monitoring fails, the transport is disconnected while the
-app remains alive; restart it to get a fresh policy. This is address-based
+modified. No sandbox service ports are automatically published. When host interface
+addresses change, the rules are replaced in one step and the app stays connected. If
+that fails, the transport is disconnected while the app remains alive. This is address-based
 network control, not remote identity verification: external proxies and router
 hairpin forwarding cannot be comprehensively classified by destination address.
 
@@ -125,10 +149,12 @@ programs in that named environment.
 
 Wayland grants only the selected session socket; X11 is not exposed. Audio grants
 the PulseAudio/PipeWire compatibility socket and includes recording/microphone
-access. GPU grants only render nodes, not primary/KMS device nodes. Notifications
+access. GPU grants only render nodes and the description of those cards in `/sys`, not
+primary/KMS device nodes. Notifications
 grants a filtered D-Bus proxy for `org.freedesktop.Notifications`, not an
-unrestricted session or system bus. Missing granted devices/sockets or required
-protection tools cause launch failure.
+unrestricted session or system bus. Without a sound service
+or a graphics card, the app starts without it and its log says so. A missing screen
+or protection tool stops the launch.
 
 Desktop portals, trusted portal application identity, file-picker grants,
 per-app sound permissions and worldR integration are not implemented. A Wayland
@@ -151,8 +177,8 @@ and reports immediate setup/command failures. It continues after the launching
 terminal closes; persistence across logout follows the systemd user manager's
 policy. It does not enable a boot service or change user lingering settings.
 
-A systemd cgroup tracks descendants with a 2 GiB memory limit, 512-task limit and
-200% CPU limit **per launch**. Background output is kept in private logs, bounded
+A systemd cgroup tracks descendants and limits each launch. The default is 2 GiB of
+memory, 512 tasks and 200% CPU; see `limits`. Background output is kept in private logs, bounded
 to 4 MiB per launch and the most recent 32 logs. Logs do not require access to the
 system journal. Multiple concurrent launches have separate resource limits;
 these are not an aggregate quota for an entire environment or user.

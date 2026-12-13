@@ -7,11 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
+  add APP [--access LIST]      Install an app in its own environment, with its access
+  apps                         List the apps with a ready-made profile
+  open NAME [FILE|URL...]      Start an app as the launcher does
   new NAME                     Create a minimal Arch environment
   list                         List environments
   install NAME PACKAGE...      Reviewed install plus coherent full upgrade
@@ -29,6 +33,10 @@ const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
   grant NAME wayland|audio|gpu|notifications
   revoke NAME folder /mnt/NAME | revoke NAME wayland|audio|gpu|notifications
   network NAME offline|internet[,local][,host]
+  limits NAME MEMORY [CPU TASKS]   Such as 4G or 50%, 200 (percent of one CPU), 512
+
+LIST for --access: internet,local,screen,graphics,sound,notifications,downloads,
+documents,pictures,music,videos, or none.
 
 Global --yes explicitly approves displayed mutation/stop plans. Clone additionally
 requires --copy-grants or --no-copy-grants in non-interactive mode (before clone).
@@ -100,6 +108,36 @@ func Main(args []string) error {
 		return nil
 	}
 	switch command {
+	case "add":
+		var access []string
+		if len(args) == 3 && args[1] == "--access" {
+			access = []string{}
+			if args[2] != "none" {
+				access = strings.Split(args[2], ",")
+			}
+		} else if len(args) != 1 {
+			return errors.New("add requires APP [--access LIST]")
+		}
+		return m.add(args[0], access)
+	case "apps":
+		for _, n := range profileNames() {
+			p, err := readProfile(n)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(m.Out, "%s\t%s\t%s\n", n, p.Title, describeAccess(p.Access))
+		}
+		return nil
+	case "open":
+		if len(args) == 0 {
+			return errors.New("open requires NAME")
+		}
+		return m.open(args[0], args[1:])
+	case "limits":
+		if len(args) != 2 && len(args) != 4 {
+			return errors.New("limits requires NAME MEMORY [CPU TASKS]")
+		}
+		return m.limits(args[0], args[1:])
 	case "new":
 		if err = require(1); err != nil {
 			return err
@@ -248,7 +286,8 @@ func (m *Manager) delete(name string) error {
 		return err
 	}
 	defer unlock(lock)
-	if _, err = m.read(name); err != nil {
+	meta, err := m.read(name)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(m.Out, "Delete %s: ALL software, internal files, settings and credentials under %s will be lost. External folders remain untouched.\n", name, m.dir(name))
@@ -256,6 +295,10 @@ func (m *Manager) delete(name string) error {
 		return err
 	}
 	if err = m.ensureIdle(name); err != nil {
+		return err
+	}
+	meta.Permissions.Wayland = false // no launchers
+	if err = m.publishLaunchers(&meta); err != nil {
 		return err
 	}
 	trash := filepath.Join(m.Store, ".work", "deleted-"+name+"-"+token())
@@ -328,6 +371,7 @@ func (m *Manager) clone(src, dst string) error {
 	meta.Created = time.Now().UTC()
 	meta.Generation = gen
 	meta.Previous = ""
+	meta.Launchers = nil
 	if !copyGrants {
 		meta.Permissions = freshPermissions()
 	}
@@ -343,7 +387,43 @@ func (m *Manager) clone(src, dst string) error {
 	if err = syncDirectory(m.Store); err != nil {
 		return err
 	}
+	if err = m.saveWithLaunchers(&meta); err != nil {
+		return err
+	}
 	fmt.Fprintln(m.Out, "Independently cloned software, configuration, credentials and data:", dst)
+	return nil
+}
+func (m *Manager) limits(name string, args []string) error {
+	lock, err := m.lock(name)
+	if err != nil {
+		return err
+	}
+	defer unlock(lock)
+	meta, err := m.read(name)
+	if err != nil {
+		return err
+	}
+	l := defaultLimits
+	if meta.Limits != nil {
+		l = *meta.Limits
+	}
+	l.Memory = args[0]
+	if len(args) == 3 {
+		if l.CPU, err = strconv.Atoi(args[1]); err != nil {
+			return err
+		}
+		if l.Tasks, err = strconv.Atoi(args[2]); err != nil {
+			return err
+		}
+	}
+	if err = l.valid(); err != nil {
+		return err
+	}
+	meta.Limits = &l
+	if err = m.save(meta); err != nil {
+		return err
+	}
+	fmt.Fprintln(m.Out, "Saved. The next start uses these limits.")
 	return nil
 }
 func within(path, base string) bool {
@@ -415,11 +495,11 @@ func (m *Manager) permission(name, op string, args []string) error {
 				meta.Permissions.Folders = append(meta.Permissions.Folders, g)
 			} else {
 				if len(args) != 2 {
-					return errors.New("revoke NAME folder /mnt/NAME")
+					return errors.New("revoke NAME folder SOURCE or /mnt/NAME")
 				}
 				var kept []Grant
 				for _, g := range meta.Permissions.Folders {
-					if g.Target != args[1] {
+					if g.Target != args[1] && g.Source != args[1] {
 						kept = append(kept, g)
 					}
 				}
@@ -432,7 +512,7 @@ func (m *Manager) permission(name, op string, args []string) error {
 	if err = m.ensureIdle(name); err != nil {
 		return err
 	}
-	if err = m.save(meta); err != nil {
+	if err = m.saveWithLaunchers(&meta); err != nil {
 		return err
 	}
 	fmt.Fprintln(m.Out, "Permission saved; no managed process retains the previous policy.")

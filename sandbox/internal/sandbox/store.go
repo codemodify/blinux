@@ -42,6 +42,10 @@ type Metadata struct {
 	Generation  string      `json:"generation"`
 	Previous    string      `json:"previous,omitempty"`
 	Permissions Permissions `json:"permissions"`
+	Limits      *Limits     `json:"limits,omitempty"`
+	App         *App        `json:"app,omitempty"`
+	// Launchers are the files written for the desktop, below XDG_DATA_HOME.
+	Launchers []string `json:"launchers,omitempty"`
 }
 type Manager struct {
 	Store      string

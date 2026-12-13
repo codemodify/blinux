@@ -139,6 +139,14 @@ func (m *Manager) showPlan(name string, p Plan) {
 }
 
 func (m *Manager) packageOperation(name, op string, pkgs []string) error {
+	return m.change(name, op, pkgs, func(plan Plan, _ *Metadata) (string, error) {
+		m.showPlan(name, plan)
+		return "Apply this complete package plan?", nil
+	})
+}
+
+// change makes a new software generation. review shows the plan and returns the question.
+func (m *Manager) change(name, op string, pkgs []string, review func(Plan, *Metadata) (string, error)) error {
 	lock, err := m.lock(name)
 	if err != nil {
 		return err
@@ -150,7 +158,7 @@ func (m *Manager) packageOperation(name, op string, pkgs []string) error {
 			return fmt.Errorf("sandbox %s already exists; refusing to overwrite", name)
 		}
 		meta = Metadata{Schema: schema, Name: name, Created: time.Now().UTC(), Permissions: freshPermissions()}
-		pkgs = append([]string(nil), essential...)
+		pkgs = append(append([]string(nil), essential...), pkgs...)
 	} else {
 		meta, err = m.read(name)
 		if err != nil {
@@ -197,12 +205,15 @@ func (m *Manager) packageOperation(name, op string, pkgs []string) error {
 	if err != nil {
 		return err
 	}
-	m.showPlan(name, plan)
+	question, err := review(plan, &meta)
+	if err != nil {
+		return err
+	}
 	if len(plan.Add) == 0 && len(plan.Remove) == 0 && len(plan.Explicit) == 0 {
 		fmt.Fprintln(m.Out, "Already up to date.")
 		return nil
 	}
-	if err = m.confirm("Apply this complete package plan?"); err != nil {
+	if err = m.confirm(question); err != nil {
 		return err
 	}
 	req.Expected = plan.Digest
@@ -262,6 +273,9 @@ func (m *Manager) packageOperation(name, op string, pkgs []string) error {
 		if err = syncDirectory(m.Store); err != nil {
 			return err
 		}
+	}
+	if err = m.saveWithLaunchers(&meta); err != nil {
+		fmt.Fprintln(m.Out, "The apps could not be added to the launcher:", err)
 	}
 	if err = m.collectGenerations(meta); err != nil {
 		fmt.Fprintln(m.Out, "Old software cleanup requires attention:", err)

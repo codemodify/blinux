@@ -1,0 +1,6 @@
+{
+  "title": "Firefox",
+  "packages": ["firefox", "mesa", "libnotify", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "hunspell-en_us"],
+  "access": ["internet", "screen", "graphics", "sound", "notifications", "downloads"],
+  "own": ["org.mozilla.firefox.*"]
+}

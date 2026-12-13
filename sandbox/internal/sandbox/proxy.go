@@ -9,12 +9,12 @@ import (
 	"time"
 )
 
-func startProxy(runtime, socket string) (*exec.Cmd, <-chan error, error) {
+func startProxy(runtime, socket string, rules []string) (*exec.Cmd, <-chan error, error) {
 	if runtime == "" || !filepath.IsAbs(runtime) {
-		return nil, nil, errors.New("notification permission requires an active user session")
+		return nil, nil, errors.New("notifications and single-window apps require an active user session")
 	}
 	address := "unix:path=" + filepath.Join(runtime, "bus")
-	c := exec.Command("xdg-dbus-proxy", address, socket, "--filter", "--talk=org.freedesktop.Notifications")
+	c := exec.Command("xdg-dbus-proxy", append([]string{address, socket, "--filter"}, rules...)...)
 	c.Stdout = os.Stderr
 	c.Stderr = os.Stderr
 	if err := c.Start(); err != nil {

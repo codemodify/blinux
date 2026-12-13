@@ -1,0 +1,336 @@
+package sandbox
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Profile is what Baseline knows about an app: its packages and the access it needs.
+// Profiles are root-owned files named APP.json; the first folder that has one wins.
+type Profile struct {
+	Title    string   `json:"title"`
+	Packages []string `json:"packages"`
+	Access   []string `json:"access"`
+	// Own lists names the app may take on the session bus, so that starting it
+	// again reaches the running copy.
+	Own    []string `json:"own,omitempty"`
+	Limits *Limits  `json:"limits,omitempty"`
+}
+
+// App says which profile an environment came from.
+type App struct {
+	Name  string   `json:"name"`
+	Title string   `json:"title"`
+	Own   []string `json:"own,omitempty"`
+}
+
+// Limits apply to each start. Zero CPU (percent of one processor) or Tasks is no limit.
+type Limits struct {
+	Memory string `json:"memory"`
+	CPU    int    `json:"cpu,omitempty"`
+	Tasks  int    `json:"tasks,omitempty"`
+}
+
+var defaultLimits = Limits{Memory: "2G", CPU: 200, Tasks: 512}
+
+// appLimits leave room for a browser. The machine keeps a quarter of its memory.
+var appLimits = Limits{Memory: "75%", Tasks: 8192}
+
+var memoryPattern = regexp.MustCompile(`^([1-9][0-9]{0,5}[MG]|[1-9][0-9]?%|100%)$`)
+var busPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+(\.\*)?$`)
+
+func (l Limits) valid() error {
+	if !memoryPattern.MatchString(l.Memory) || l.CPU < 0 || l.Tasks < 0 {
+		return errors.New("limits need memory such as 4G or 50%, and cpu and tasks of 0 (none) or more")
+	}
+	return nil
+}
+func (l Limits) properties() []string {
+	p := []string{"--property=MemoryMax=" + l.Memory}
+	if l.CPU > 0 {
+		p = append(p, fmt.Sprintf("--property=CPUQuota=%d%%", l.CPU))
+	}
+	if l.Tasks > 0 {
+		p = append(p, fmt.Sprintf("--property=TasksMax=%d", l.Tasks))
+	}
+	return p
+}
+
+var profileDirs = []string{"/etc/baseline/apps.d", "/usr/share/baseline/apps.d"}
+
+func readProfile(name string) (*Profile, error) {
+	if err := validName(name); err != nil {
+		return nil, err
+	}
+	for _, dir := range profileDirs {
+		b, err := os.ReadFile(filepath.Join(dir, name+".json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var p Profile
+		if err = json.Unmarshal(b, &p); err != nil {
+			return nil, fmt.Errorf("app profile %s: %w", name, err)
+		}
+		for _, n := range p.Own {
+			if !busPattern.MatchString(n) {
+				return nil, fmt.Errorf("app profile %s: invalid bus name %q", name, n)
+			}
+		}
+		if p.Limits != nil {
+			if err = p.Limits.valid(); err != nil {
+				return nil, fmt.Errorf("app profile %s: %w", name, err)
+			}
+		}
+		if p.Title == "" || len(p.Packages) == 0 {
+			return nil, fmt.Errorf("app profile %s needs a title and packages", name)
+		}
+		return &p, nil
+	}
+	return nil, nil
+}
+
+func profileNames() []string {
+	seen := map[string]bool{}
+	for _, dir := range profileDirs {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+		for _, f := range files {
+			seen[strings.TrimSuffix(filepath.Base(f), ".json")] = true
+		}
+	}
+	var names []string
+	for n := range seen {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// The words for access, in the order they are shown.
+var accessWords = []struct{ word, says string }{
+	{"internet", "the internet"},
+	{"local", "the local network"},
+	{"screen", "the screen"},
+	{"graphics", "graphics acceleration"},
+	{"sound", "sound and the microphone"},
+	{"notifications", "notifications"},
+	{"downloads", "your Downloads folder"},
+	{"documents", "your Documents folder"},
+	{"pictures", "your Pictures folder"},
+	{"music", "your Music folder"},
+	{"videos", "your Videos folder"},
+}
+
+func describeAccess(words []string) string {
+	var says []string
+	for _, a := range accessWords {
+		for _, w := range words {
+			if w == a.word {
+				says = append(says, a.says)
+			}
+		}
+	}
+	if len(says) == 0 {
+		return "nothing outside its sandbox"
+	}
+	return strings.Join(says, ", ")
+}
+
+// accessPermissions turns the words into permissions, creating missing folders.
+func accessPermissions(words []string) (Permissions, error) {
+	p := freshPermissions()
+	var network []string
+	for _, w := range words {
+		switch w {
+		case "internet", "local":
+			network = append(network, w)
+		case "screen":
+			p.Wayland = true
+		case "graphics":
+			p.GPU = true
+		case "sound":
+			p.Audio = true
+		case "notifications":
+			p.Notifications = true
+		case "downloads", "documents", "pictures", "music", "videos":
+			source, err := userFolder(w)
+			if err != nil {
+				return p, err
+			}
+			p.Folders = append(p.Folders, Grant{Source: source, Target: "/home/sandbox/" + strings.ToUpper(w[:1]) + w[1:], Write: true})
+		default:
+			return p, fmt.Errorf("unknown access %q", w)
+		}
+	}
+	if len(network) > 0 {
+		p.Network = strings.Join(network, ",")
+	}
+	if _, err := networkPolicy(p.Network); err != nil {
+		return p, err
+	}
+	return p, nil
+}
+
+// userFolder finds a well-known folder, which may have a name in the person's language.
+func userFolder(word string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	if home, err = filepath.EvalSymlinks(home); err != nil {
+		return "", err
+	}
+	key := map[string]string{"downloads": "DOWNLOAD", "documents": "DOCUMENTS", "pictures": "PICTURES", "music": "MUSIC", "videos": "VIDEOS"}[word]
+	path := filepath.Join(home, strings.ToUpper(word[:1])+word[1:])
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if config == "" {
+		config = filepath.Join(home, ".config")
+	}
+	b, _ := os.ReadFile(filepath.Join(config, "user-dirs.dirs"))
+	for _, line := range strings.Split(string(b), "\n") {
+		value, ok := strings.CutPrefix(strings.TrimSpace(line), "XDG_"+key+"_DIR=")
+		if !ok {
+			continue
+		}
+		value = strings.Trim(value, `"`)
+		if rest, ok := strings.CutPrefix(value, "$HOME/"); ok && rest != "" {
+			path = filepath.Join(home, rest)
+		} else if filepath.IsAbs(value) && filepath.Clean(value) != home {
+			path = filepath.Clean(value)
+		}
+	}
+	if err = os.MkdirAll(path, 0755); err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+// guessAccess proposes access for an app without a profile from what it brings along.
+func guessAccess(plan Plan) []string {
+	for _, c := range plan.Add {
+		switch c.Name {
+		case "gtk3", "gtk4", "qt5-base", "qt6-base", "sdl2-compat", "sdl3", "wayland":
+			return []string{"screen", "graphics"}
+		}
+	}
+	return nil
+}
+
+// add installs an app in an environment of its own, asking once.
+func (m *Manager) add(name string, access []string) error {
+	profile, err := readProfile(name)
+	if err != nil {
+		return err
+	}
+	guess := profile == nil && access == nil
+	if profile == nil {
+		profile = &Profile{Title: name, Packages: []string{name}}
+	}
+	if access == nil {
+		access = profile.Access
+	}
+	if _, err = accessPermissions(access); err != nil {
+		return err
+	}
+	limits := appLimits
+	if profile.Limits != nil {
+		limits = *profile.Limits
+	}
+	return m.change(name, "new", profile.Packages, func(plan Plan, meta *Metadata) (string, error) {
+		if guess {
+			access = guessAccess(plan)
+			fmt.Fprintf(m.Out, "Baseline has no profile for %s. This access is proposed from its packages; add more with --access.\n", name)
+		}
+		p, err := accessPermissions(access)
+		if err != nil {
+			return "", err
+		}
+		meta.Permissions, meta.Limits = p, &limits
+		meta.App = &App{Name: name, Title: profile.Title, Own: profile.Own}
+		fmt.Fprintf(m.Out, "%s: download %.0f MB, %.0f MB installed.\nIt may use: %s.\n", profile.Title, float64(plan.Download)/1e6, float64(plan.Installed)/1e6, describeAccess(access))
+		return "Install " + profile.Title + " with this access?", nil
+	})
+}
+
+// open starts an app in the background, as the desktop's launcher does.
+func (m *Manager) open(name string, args []string) error {
+	title := name
+	err := func() error {
+		meta, err := m.read(name)
+		if err != nil {
+			return err
+		}
+		if meta.App != nil {
+			title = meta.App.Title
+		}
+		var command []string
+		if len(args) > 0 && args[0] == "--" {
+			command, args = args[1:], nil
+			if len(command) > 1 {
+				command, args = command[:1], command[1:]
+			}
+		} else {
+			entries, err := desktopEntries(m.root(meta))
+			if err != nil {
+				return err
+			}
+			if len(entries) == 0 {
+				return fmt.Errorf("%s has no app with a window; use run", name)
+			}
+			command = entries[0].command()
+		}
+		if len(command) == 0 {
+			return errors.New("open requires a command after --")
+		}
+		for _, a := range args {
+			if a, err = sharedPath(a, meta.Permissions.Folders); err != nil {
+				return err
+			}
+			command = append(command, a)
+		}
+		return m.run(name, command, true)
+	}()
+	if err != nil && !hasTerminal() {
+		// Nobody sees the output of a program started from the launcher.
+		_ = exec.Command("notify-send", "--app-name="+title, title+" did not start", err.Error()).Run()
+	}
+	return err
+}
+
+// sharedPath translates a file of the user to where the app sees it.
+func sharedPath(arg string, grants []Grant) (string, error) {
+	path, isURL := arg, false
+	if u, err := url.Parse(arg); err == nil && u.Scheme == "file" {
+		path, isURL = u.Path, true
+	}
+	if !filepath.IsAbs(path) {
+		return arg, nil
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		if isURL {
+			return "", err
+		}
+		return arg, nil
+	}
+	for _, g := range grants {
+		if within(resolved, g.Source) {
+			inside := g.Target + strings.TrimPrefix(resolved, g.Source)
+			if isURL {
+				inside = (&url.URL{Scheme: "file", Path: inside}).String()
+			}
+			return inside, nil
+		}
+	}
+	return "", fmt.Errorf("%s is in a folder that this app cannot reach; move it to a shared folder or share its folder", path)
+}

@@ -16,6 +16,15 @@ func (apps) About() Area {
 	return Area{ID: "apps", Title: "App sandboxes", Help: "Separate places for apps, and what they can reach"}
 }
 
+// addApp begins the action that installs an app with a ready-made profile.
+const addApp = "add-"
+
+// access that is offered for an app without a profile, in the tool's words.
+var access = []struct{ word, title string }{
+	{"screen", "May use the screen"}, {"graphics", "May use graphics acceleration"}, {"internet", "May use the internet"},
+	{"sound", "May use sound and the microphone"}, {"notifications", "May show notifications"}, {"downloads", "May use the Downloads folder"},
+}
+
 const sandboxTool = "baseline-sandbox"
 
 // grants by field, as the tool names them.
@@ -36,7 +45,31 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		{ID: "running", Title: "Running", Kind: Switch, ReadOnly: true},
 		{ID: "network", Title: "Network", Kind: Choice, Required: true, Options: Titled("offline", "None", "internet", "Internet",
 			"internet,local", "Internet and the local network", "internet,local,host", "Everything, this machine included")}},
-		Actions: []Action{{ID: "new", Title: "Create a sandbox", Long: true, Fields: []Field{{ID: "name", Title: "Name", Kind: Text, Required: true}}}}}
+		Actions: []Action{{ID: "new", Title: "Create an empty sandbox", Long: true, Fields: []Field{{ID: "name", Title: "Name", Kind: Text, Required: true}}}}}
+	// The access an app needs is shown and approved once, here.
+	ready, err := p.h.Run(ctx, "", sandboxTool, "apps")
+	if err != nil {
+		return nil, err
+	}
+	present := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		name, _, _ := strings.Cut(line, " ")
+		present[name] = true
+	}
+	var offers []Action
+	for _, line := range strings.Split(ready, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) == 3 && !present[f[0]] {
+			offers = append(offers, Action{ID: addApp + f[0], Title: "Install " + f[1], Long: true,
+				Confirm: "Install " + f[1] + " from Arch? It may use: " + f[2] + ". You can change this later."})
+		}
+	}
+	other := Action{ID: "add", Title: "Install another app", Long: true, Fields: []Field{
+		{ID: "name", Title: "Arch package", Kind: Text, Required: true}}}
+	for _, a := range access {
+		other.Fields = append(other.Fields, Field{ID: a.word, Title: a.title, Kind: Switch})
+	}
+	s.Actions = append(append(offers, other), s.Actions...)
 	for _, g := range grants {
 		s.Fields = append(s.Fields, Field{ID: g.field, Title: g.title, Help: g.help, Kind: Switch})
 	}
@@ -131,10 +164,24 @@ func (p apps) Apply(ctx context.Context, c Change) (*Request, error) {
 	if changesAccess && c.Before["running"] == On {
 		return nil, Errorf("", "stop the apps in %s first; they keep the access they started with", c.Key)
 	}
+	if app, ok := strings.CutPrefix(c.Action, addApp); ok {
+		return nil, run("add", app)
+	}
 	packages := strings.Fields(c.Values["packages"])
 	folder := filepath.Clean(c.Values["folder"])
 	target := "/mnt/" + filepath.Base(folder)
 	switch c.Action {
+	case "add":
+		var words []string
+		for _, a := range access {
+			if c.Values[a.word] == On {
+				words = append(words, a.word)
+			}
+		}
+		if len(words) == 0 {
+			words = []string{"none"}
+		}
+		return nil, run("add", c.Values["name"], "--access", strings.Join(words, ","))
 	case "new":
 		return nil, run("new", c.Values["name"])
 	case "install":
@@ -158,7 +205,7 @@ func (p apps) Apply(ctx context.Context, c Change) (*Request, error) {
 		}
 		return &Request{Area: "apps", Section: "sandboxes", Key: c.Key, Action: "unshare", Values: Values{"folder": folder}}, run(args...)
 	case "unshare":
-		return nil, run("revoke", c.Key, "folder", target)
+		return nil, run("revoke", c.Key, "folder", folder)
 	}
 	if c.Changed("network") {
 		if err := run("network", c.Key, c.Values["network"]); err != nil {

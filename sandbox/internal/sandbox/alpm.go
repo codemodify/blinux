@@ -30,16 +30,53 @@ static void question(void *ctx, alpm_question_t *q) {
     default: q->any.answer=0; break;
   }
 }
+// What is running now and what it said: "command failed" alone does not help anyone.
+static char step[256], said[2048], hook[128];
+static void event(void *ctx, alpm_event_t *e) {
+  if(e->type==ALPM_EVENT_HOOK_RUN_START) {
+    snprintf(hook,sizeof(hook),"%s",e->hook_run.name);
+    snprintf(step,sizeof(step),"%s: %s",e->hook_run.name,e->hook_run.desc?e->hook_run.desc:""); said[0]=0;
+  } else if(e->type==ALPM_EVENT_PACKAGE_OPERATION_START) {
+    alpm_pkg_t *p=e->package_operation.newpkg?e->package_operation.newpkg:e->package_operation.oldpkg;
+    snprintf(step,sizeof(step),"package %s",alpm_pkg_get_name(p)); said[0]=hook[0]=0;
+  } else if(e->type==ALPM_EVENT_SCRIPTLET_INFO) {
+    size_t n=strlen(said); snprintf(said+n,sizeof(said)-n,"%s",e->scriptlet_info.line);
+  }
+}
+// Some packages tell the running services about a change, through systemd's own programs.
+// An environment has no services, and often no systemd: then there is nothing to tell.
+static int only_for_services(void) {
+  static const char *tools[]={"/usr/share/libalpm/scripts/systemd-hook","/usr/bin/systemctl"};
+  char path[256], line[512]; int found=0;
+  if(!hook[0] || strchr(hook,'/')) return 0;
+  snprintf(path,sizeof(path),"/target/usr/share/libalpm/hooks/%s",hook);
+  FILE *f=fopen(path,"r");
+  if(!f) return 0;
+  while(fgets(line,sizeof(line),f)) {
+    if(strncmp(line,"Exec",4)) continue;
+    char *program=line+4+strspn(line+4," =");
+    program[strcspn(program," \n")]=0;
+    for(int i=0;i<2;i++) if(!strcmp(program,tools[i])) {
+      snprintf(path,sizeof(path),"/target%s",program);
+      found=access(path,F_OK)!=0;
+    }
+  }
+  fclose(f);
+  return found;
+}
 static int log_errors = 0;
 static void reset_log_errors(void) { log_errors = 0; }
 static int count_log_errors(void) { return log_errors; }
 static void logger(void *ctx, alpm_loglevel_t level, const char *fmt, va_list args) {
+  if((level & ALPM_LOG_ERROR) && only_for_services()) return;
   if(level & ALPM_LOG_ERROR) log_errors++;
   if(level & (ALPM_LOG_ERROR|ALPM_LOG_WARNING)) { fputs("alpm: ",stderr);vfprintf(stderr,fmt,args); }
+  if((level & ALPM_LOG_ERROR) && step[0]) { fprintf(stderr,"  during %s\n%s",step,said); said[0]=0; }
 }
 static int setup(alpm_handle_t *h) {
   alpm_option_set_questioncb(h,question,NULL);
   alpm_option_set_logcb(h,logger,NULL);
+  alpm_option_set_eventcb(h,event,NULL);
   // libalpm hook paths are absolute, not automatically rooted at /target.
   // Host hook definitions must not govern the candidate transaction.
   if(alpm_option_set_hookdirs(h,NULL)<0) return -1;

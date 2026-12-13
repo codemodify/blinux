@@ -54,20 +54,23 @@ baseline --yes network demo local
 baseline run demo /bin/bash -c 'set -e; curl -fsS --max-time 5 http://10.77.0.2:18889/ | grep baseline-host-service; curl -fsS --max-time 5 http://203.0.114.2:18891/ | grep baseline-host-service; curl -gfsS --max-time 15 "http://[fd77::2]:18892/" | grep baseline-host-service; if curl -fsS --max-time 2 http://10.0.2.2:18888/; then exit 93; fi; if curl -fsS --max-time 3 https://archlinux.org >/dev/null 2>&1; then exit 94; fi'
 baseline --yes network demo host
 baseline run demo /bin/bash -c 'set -e; curl -fsS --max-time 5 http://10.0.2.2:18888/ | grep baseline-host-service; curl -gfsS --max-time 15 "http://[fd00::2]:18890/" | grep baseline-host-service; if curl -fsS --max-time 2 http://10.77.0.2:18889/; then exit 95; fi; if curl -fsS --max-time 3 https://archlinux.org >/dev/null 2>&1; then exit 96; fi'
-# A host address change must revoke transport while preserving the app.
+# After a host address change the app stays online, and the new address is closed to it.
 baseline --yes network demo internet
-rm -f "$store/demo/data/home/network-initial" "$store/demo/data/home/network-recheck" "$store/demo/data/home/network-revoked"
-baseline run --background demo /bin/bash -c 'set -e; trap "exit 0" TERM; curl -fsS --max-time 20 https://archlinux.org >/dev/null; echo unsaved-work > "$HOME/network-state"; touch "$HOME/network-initial"; until test -e "$HOME/network-recheck"; do sleep 0.1; done; if curl -fsS --max-time 3 https://archlinux.org >/dev/null 2>&1; then exit 97; fi; grep unsaved-work "$HOME/network-state"; touch "$HOME/network-revoked"; while :; do sleep 1; done'
-for unused in {1..100}; do [[ -f "$store/demo/data/home/network-initial" ]] && break; sleep 0.1; done
-[[ -f "$store/demo/data/home/network-initial" ]]
+home="$store/demo/data/home"
+rm -f "$home"/network-*
+baseline run --background demo /bin/bash -c 'set -e; trap "exit 0" TERM; curl -fsS --max-time 20 https://archlinux.org >/dev/null; curl -fsS --max-time 5 http://203.0.115.1:18893/ && exit 98; touch "$HOME/network-initial"; until test -e "$HOME/network-recheck"; do sleep 0.1; done; curl -fsS --max-time 20 https://archlinux.org >/dev/null; if curl -fsS --max-time 3 http://203.0.115.1:18893/; then exit 97; fi; touch "$HOME/network-changed"; while :; do sleep 1; done'
+for unused in {1..200}; do [[ -f "$home/network-initial" ]] && break; sleep 0.1; done
+[[ -f "$home/network-initial" ]]
 ip address add 203.0.115.1/32 dev lo
-sleep 0.2
-touch "$store/demo/data/home/network-recheck"
-for unused in {1..100}; do [[ -f "$store/demo/data/home/network-revoked" ]] && break; sleep 0.1; done
-[[ -f "$store/demo/data/home/network-revoked" ]]
+python3 "$http/server.py" 203.0.115.1 18893 >"$http/new.log" 2>&1 &
+sleep 1
+curl -fsS --max-time 5 http://203.0.115.1:18893/ | grep baseline-host-service
+touch "$home/network-recheck"
+for unused in {1..300}; do [[ -f "$home/network-changed" ]] && break; sleep 0.1; done
+[[ -f "$home/network-changed" ]]
 baseline status demo | grep '^baseline-sandbox-'
 baseline stop demo
 ip address del 203.0.115.1/32 dev lo
 baseline --yes network demo offline
 [[ "$nft_before" == "$(nft list ruleset | sha256sum)" ]]
-printf 'PASS offline, Internet, IPv4/IPv6 local peer and host-service separation; address-change disconnect preserves app; host firewall unchanged\n'
+printf 'PASS offline, Internet, IPv4/IPv6 local peer and host-service separation; an address change keeps the app online and closes the new address; host firewall unchanged\n'
