@@ -42,6 +42,8 @@ package_baseline-update() {
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/baseline-update.conf" <<<'u baseline-verify - "Baseline update verifier" / /usr/bin/nologin'
   # Kernel messages below errors stay in the log and off the console's windows.
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/50-baseline-console.conf" <<<'kernel.printk = 4 4 1 7'
+  # File managers do not offer the system's own partitions as drives.
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/61-baseline-disks.rules" <<<'SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="baseline-*", ENV{UDISKS_IGNORE}="1"'
   install -dm755 "$pkgdir/usr/lib/baseline/health.d"
   # Only the VM test sets this, to prove that a failing check stops an update.
   if [[ -n "${BASELINE_TEST_BROKEN_HEALTH:-}" ]]; then
