@@ -211,12 +211,17 @@ class Settings:
 
     def wifi(self):
         self.step("Wi-Fi, on simulated radios")
-        self.guest("modprobe mac80211_hwsim radios=2 && for i in $(seq 20); do [ $(ls -d /sys/class/net/wlan* | wc -l) = 2 ] && break; sleep 1; done; sleep 2")
-        self.guest("iwctl device wlan1 set-property Mode ap && sleep 1 && iwctl ap wlan1 start Attic 'network pass' && sleep 2")
+        # iwd replaces each new radio's interface, and sometimes loses one to a race. The
+        # names count up with every try.
+        radios = self.guest("for try in 1 2 3 4 5; do modprobe mac80211_hwsim radios=2; sleep 4; "
+                            "found=$(iwctl device list | grep -o 'wlan[0-9]*' | sort -V | xargs); "
+                            "[ $(wc -w <<<$found) = 2 ] && echo $found && exit 0; modprobe -r mac80211_hwsim; sleep 2; done; exit 1")
+        station, point = radios.decode().split()
+        self.guest(f"iwctl device {point} set-property Mode ap && sleep 1 && iwctl ap {point} start Attic 'network pass' && sleep 2")
         self.guest("system-config do network/wifi search; system-config show network/wifi | grep -q Attic")
         self.fails("echo 'wrong pass' | system-config do network/wifi/Attic join password=-", "password may be wrong")
         self.guest("echo 'network pass' | system-config do network/wifi/Attic join password=-")
-        self.guest("iwctl station wlan0 show | grep -q 'Connected network.*Attic'")
+        self.guest(f"iwctl station {station} show | grep -q 'Connected network.*Attic'")
         assert b"network pass" not in self.guest("cat /var/lib/system-config/*.json; journalctl -b -u system-configd; system-config show network; system-config history")
         self.guest("system-config undo && ! iwctl known-networks list | grep -q Attic")
         self.guest("system-config set network/radio on=off && system-config set network/radio on=on")
