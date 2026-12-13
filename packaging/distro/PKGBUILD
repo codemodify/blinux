@@ -1,0 +1,12 @@
+# The package a spinoff's systems consist of. Run by scripts/build-packages.sh, which
+# sets DISTRO_FILE to the checked definition.
+_field() { python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print("\n".join(v) if isinstance(v,list) else v)' "${DISTRO_FILE:?}" "$1"; }
+pkgname="$(_field id)"
+pkgver=${BASELINE_VERSION:?}
+pkgrel=1
+pkgdesc="The complete $(_field name) system"
+arch=(any)
+license=(custom)
+mapfile -t depends < <(echo baseline; _field packages | sed '/^$/d')
+
+package() { install -Dm644 "$DISTRO_FILE" "$pkgdir/usr/lib/baseline/distro.json"; }

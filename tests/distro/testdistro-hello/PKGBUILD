@@ -1,0 +1,11 @@
+# A spinoff's own package: a program, and a check that a new system must pass.
+pkgname=testdistro-hello
+pkgver=1
+pkgrel=1
+arch=(any)
+license=(custom)
+
+package() {
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/testdistro-hello" <<<$'#!/bin/sh\necho hello'
+  install -Dm755 /dev/stdin "$pkgdir/usr/lib/baseline/health.d/50-testdistro" <<<$'#!/bin/sh\ntestdistro-hello && . /etc/os-release && [ "$ID" = testdistro ]'
+}

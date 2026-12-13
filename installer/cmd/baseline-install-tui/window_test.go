@@ -45,7 +45,7 @@ func see(t *testing.T, d *uitest.Driver, text string) {
 }
 
 func fill(t *testing.T, f *fake) *uitest.Driver {
-	w := &window{machine: f}
+	w := &window{machine: f, distro: readDistro("")}
 	// The size of a plain text console.
 	d := uitest.NewDriver(t, uitest.Size(80, 25), uitest.WithOptions(ui.Options{}))
 	w.app = d.App

@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "id": "testdistro",
+  "name": "Test Distro",
+  "packages": ["testdistro-hello", "tree"],
+  "defaults": { "hostname": "testbox" }
+}

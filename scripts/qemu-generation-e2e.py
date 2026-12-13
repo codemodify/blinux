@@ -250,11 +250,15 @@ except (OSError,ValueError,KeyError): sys.exit(1)
     def own_version(self, step):
         return self.version + "." + step
 
+    def distro_options(self):
+        options = ["--distro", str(self.args.distro)] if self.args.distro else []
+        return options + (["--packages", str(self.args.packages)] if self.args.packages else [])
+
     def publish_own_packages(self, step, broken=False):
         """Put a newer set of Baseline's packages in the guest's local source."""
         env = dict(os.environ, BASELINE_TEST_BROKEN_HEALTH="1") if broken else None
         with (self.out / ("packages-" + step + ".log")).open("wb") as log:
-            subprocess.run([str(ROOT / "scripts/build-packages.sh"), self.own_version(step)], cwd=ROOT, check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
+            subprocess.run([str(ROOT / "scripts/build-packages.sh"), *self.distro_options(), self.own_version(step)], cwd=ROOT, check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
         archive = self.out / ("packages-" + step + ".tar")
         with tarfile.open(archive, "w") as tar:
             for path in sorted((ROOT / "build/repository").iterdir()):
@@ -347,6 +351,11 @@ finally: subprocess.run(['umount',str(mount)],check=True)
         assert trial["deployment"] == pending and trial["kernel"] == candidate["kernel"], "booted a different candidate"
         assert retained["persistent"] == before["persistent"], "update lost credentials, ownership or persistent data"
         assert retained["state"].get("fallback") == baseline["deployment"], "confirmed update lost the previous fallback"
+        if self.args.distro:
+            distro = json.loads(self.args.distro.read_text())
+            for name in (distro["id"], *distro["packages"]):
+                assert name in candidate["packages"], f"the update lost {name}"
+            self.guest(["/bin/bash", "-c", '. /etc/os-release && [ "$ID" = "$1" ]', "check", distro["id"]])
         assert candidate["packages"]["baseline-update"] == self.own_version("2") + "-1", "update did not deliver Baseline's own new version"
         self.check_slot_secrets("b")
 
@@ -446,6 +455,8 @@ def arguments(argv=None):
     parser.add_argument("--out", type=Path, required=True, help="new artifact directory; existing paths are rejected")
     parser.add_argument("--baseline-date", type=datetime.date.fromisoformat, required=True, help="Arch Archive YYYY-MM-DD for initial installation")
     parser.add_argument("--update-date", type=datetime.date.fromisoformat, required=True, help="later Arch Archive YYYY-MM-DD with a different kernel")
+    parser.add_argument("--distro", type=Path, help="the definition file the image was built with")
+    parser.add_argument("--packages", type=Path, help="the folder of packages it was built with")
     parser.add_argument("--user", default="baseline-test")
     parser.add_argument("--ram", default="12G")
     parser.add_argument("--cpus", type=int, default=4)

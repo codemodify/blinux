@@ -1,6 +1,14 @@
 # Spinoff definition file
 
-Draft, 2026-12-13. See [design.md](design.md).
+See [design.md](design.md). `tests/distro/` is a small example.
+
+```sh
+scripts/build-iso.sh --distro distro.json --packages DIR   # DIR: the spinoff's built packages
+```
+
+The build makes one more package, named after `id`. It holds this file and depends on
+`baseline` and on `packages`. An installed system is that package with all it depends on,
+so an update also brings a changed definition.
 
 A spinoff keeps one `distro.json` at the root of its repository. Baseline uses it to
 build the installer image and to update installed machines.
@@ -11,17 +19,11 @@ build the installer image and to update installed machines.
   "id": "codalinux",
   "name": "CodaLinux",
   "packages": ["codalinux-desktop"],
-  "source": {
-    "url": "https://packages.example.org/codalinux",
-    "key": "keys/codalinux.asc"
-  },
   "start": "graphical",
   "disk": { "system_gib": 12 },
   "defaults": { "hostname": "coda", "language": "en_US.UTF-8" }
 }
 ```
-
-The web address is a placeholder.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -29,7 +31,7 @@ The web address is a placeholder.
 | `id` | Yes | Lowercase letters, digits and hyphens |
 | `name` | Yes | Name shown to users |
 | `packages` | Yes | Packages added to Baseline's own. May be empty. |
-| `source` | No | Address and public key of the spinoff's signed packages |
+| `source` | No | Address and public key of the spinoff's signed packages. Not supported yet: the build refuses it. |
 | `start` | No | `terminal` (default) or `graphical` |
 | `disk.system_gib` | No | Size of each system copy. Default 12. |
 | `defaults` | No | Starting values for a new installation. Updates never reapply them. |
@@ -37,8 +39,7 @@ The web address is a placeholder.
 Rules:
 
 - An unknown field is an error.
-- A package comes from Arch, Baseline or the spinoff's source. The same name in two
-  of them is an error.
+- A spinoff's own package cannot have the name of an Arch or Baseline package.
 - A spinoff cannot remove a Baseline package.
 - The file holds no scripts and no secrets.
 

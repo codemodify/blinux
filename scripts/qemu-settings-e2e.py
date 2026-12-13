@@ -45,7 +45,8 @@ sys.stdout.write(seen.decode(errors='replace')); sys.exit(os.waitstatus_to_exitc
 
 
 class Settings:
-    def __init__(self, out):
+    def __init__(self, out, distro=None):
+        self.distro = json.loads(distro.read_text()) if distro else {"id": "baselinelinux", "name": "Baseline Linux", "packages": []}
         self.vm = fixture.VM(out)
         self.shots = 0
 
@@ -113,7 +114,7 @@ class Settings:
 
     def install(self):
         self.step("install with the window on the console")
-        self.see("Install Baseline Linux", 120)
+        self.see("Install " + self.distro["name"], 120)
         self.see("Your user name")
         self.screen("installer")
         self.key("tab"), self.key("tab"), self.key("ret")
@@ -140,6 +141,11 @@ class Settings:
                    "'0 '*) ;; *inactive*success) exit 0;; *failed*) break;; esac; sleep 2; done; journalctl -b -u baseline-update-health --no-pager; exit 1", 300)
         self.same("cat /etc/hostname /etc/locale.conf /etc/vconsole.conf", "attic\nLANG=en_US.UTF-8\nKEYMAP=us")
         self.same("readlink -f /etc/localtime", "/usr/share/zoneinfo/Europe/Lisbon")
+        self.same(". /etc/os-release; echo $ID, $NAME", f"{self.distro['id']}, {self.distro['name']}")
+        self.guest("grep -q '^title " + self.distro["name"] + " ' /boot/loader/entries/*.conf")
+        for package in self.distro["packages"]:
+            self.guest("pacman -Q " + package)
+        self.same("systemctl get-default", "graphical.target" if self.distro.get("start") == "graphical" else "multi-user.target")
         self.same("systemctl --failed --plain --no-legend", "")
         self.guest("locale -a | grep -qi '^fr_FR.utf8$'")
         self.guest("nft list table inet system_config | grep -q 'policy drop'")
@@ -274,9 +280,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iso")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--distro", type=Path, help="the definition file the image was built with")
     parser.add_argument("--only", nargs="*", help="run these steps on an installed test machine that is running")
     args = parser.parse_args()
-    test = Settings(args.out)
+    test = Settings(args.out, args.distro)
     steps = ["install", "basics", "users", "network", "wifi", "rest", "window", "restart"]
     if args.only is None:
         test.vm.create(args.iso, "64G", "6G", 4)

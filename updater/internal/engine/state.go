@@ -36,6 +36,7 @@ type Installation struct {
 type Deployment struct {
 	Schema     int               `json:"schema"`
 	ID         string            `json:"id"`
+	Name       string            `json:"name,omitempty"` // shown in the boot menu
 	Core       string            `json:"core"`
 	State      string            `json:"state_generation,omitempty"`
 	Slot       string            `json:"slot"`

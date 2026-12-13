@@ -20,12 +20,18 @@ const extraPackages = "/etc/baseline/extra-packages.txt"
 
 var validPackage = regexp.MustCompile(`^[a-z0-9@_+][a-z0-9@._+-]*$`)
 
-func packageSeeds() ([]string, error) { return packageSeedsFrom(extraPackages) }
+func packageSeeds() ([]string, error) {
+	d, err := readDistro("/" + distroFile)
+	if err != nil {
+		return nil, err
+	}
+	return packageSeedsFrom(d.ID, extraPackages)
+}
 
-// packageSeedsFrom names what a system contains: the "baseline" package, whose
-// dependencies are the base system, and the administrator's additions.
-func packageSeedsFrom(extra string) ([]string, error) {
-	pkgs := []string{"baseline"}
+// packageSeedsFrom names what a system contains: the package "baseline" or that
+// of a spinoff, whose dependencies are the whole system, and the administrator's additions.
+func packageSeedsFrom(system, extra string) ([]string, error) {
+	pkgs := []string{system}
 	b, err := os.ReadFile(extra)
 	if errors.Is(err, os.ErrNotExist) {
 		return pkgs, nil
@@ -33,7 +39,7 @@ func packageSeedsFrom(extra string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{"baseline": true}
+	seen := map[string]bool{system: true}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
 		if line == "" || seen[line] {

@@ -14,11 +14,15 @@ import (
 )
 
 func install(args []string) error {
+	distro, err := readDistro("/" + imageDistroFile)
+	if err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("baseline-install", flag.ContinueOnError)
 	disk := fs.String("disk", "", "disk to erase")
 	user := fs.String("user", "user", "administrator account")
 	var machine machineSettings
-	fs.StringVar(&machine.Hostname, "hostname", "baseline", "name of the machine")
+	fs.StringVar(&machine.Hostname, "hostname", distro.Defaults.Hostname, "name of the machine")
 	fs.StringVar(&machine.Language, "language", "C.UTF-8", "language of programs, such as en_US.UTF-8")
 	fs.StringVar(&machine.Keyboard, "keyboard", "us", "keyboard layout of the terminal")
 	fs.StringVar(&machine.Zone, "timezone", "UTC", "time zone, such as Europe/Paris")
@@ -71,14 +75,15 @@ func install(args []string) error {
 	if _, err = fmt.Sscan(sizeText, &size); err != nil {
 		return err
 	}
-	if size < 34<<30 {
-		return errors.New("Baseline installation requires at least 34 GiB (1 GiB ESP, two 12 GiB system slots, and data)")
+	if size < distro.minimumDisk() {
+		return fmt.Errorf("%s needs a disk of at least %d GiB", distro.Name, distro.minimumDisk()>>30)
 	}
 	fmt.Println("Erasing explicitly selected installation disk:", diskPath)
 	if err = run("sgdisk", "--zap-all", diskPath); err != nil {
 		return err
 	}
-	if err = run("sgdisk", "-n", "1:0:+1G", "-t", "1:EF00", "-c", "1:baseline-esp", "-n", "2:0:+12G", "-t", "2:8300", "-c", "2:baseline-a", "-n", "3:0:+12G", "-t", "3:8300", "-c", "3:baseline-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:baseline-data", diskPath); err != nil {
+	system := fmt.Sprintf("+%dG", distro.Disk.SystemGiB)
+	if err = run("sgdisk", "-n", "1:0:+1G", "-t", "1:EF00", "-c", "1:baseline-esp", "-n", "2:0:"+system, "-t", "2:8300", "-c", "2:baseline-a", "-n", "3:0:"+system, "-t", "3:8300", "-c", "3:baseline-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:baseline-data", diskPath); err != nil {
 		return err
 	}
 	if err = run("partprobe", diskPath); err != nil {
@@ -165,7 +170,7 @@ func install(args []string) error {
 	if err = sandbox(root, "/usr/bin/passwd", "--lock", "root"); err != nil {
 		return err
 	}
-	for p, content := range map[string]string{"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-baseline.network": "# system-config: default\n[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "usr/lib/os-release": "NAME=\"Baseline Linux\"\nID=baselinelinux\nID_LIKE=arch\nPRETTY_NAME=\"Baseline Linux\"\n"} {
+	for p, content := range map[string]string{"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-baseline.network": "# system-config: default\n[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "usr/lib/os-release": distro.osRelease()} {
 		mode := os.FileMode(0644)
 		if strings.Contains(p, "sudoers") {
 			mode = 0440
@@ -221,7 +226,7 @@ func install(args []string) error {
 	if err = run("sync", "-f", dataMount); err != nil {
 		return err
 	}
-	fmt.Println("Fresh Baseline system installation complete. Remove the installer and reboot; log in as", *user)
+	fmt.Println(distro.Name+" is installed. Remove the installer and reboot; log in as", *user)
 	return nil
 }
 

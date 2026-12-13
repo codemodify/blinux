@@ -74,5 +74,8 @@ scripts/qemu-settings-e2e.py --iso build/out/*.iso --out build/settings
 `$GOFRAMEWORK`, or `~/go/src/goframework.io`. `scripts/build-packages.sh` writes the
 `go.work` files for it.
 
+A distribution built on Baseline is one file, see [distro-format.md](distro-format.md).
+`scripts/build-iso.sh` and both VM tests accept it with `--distro`.
+
 The build signs packages with a development key that it creates in `.dev-key`. That
 folder is never committed, and the key is not meant for public releases.

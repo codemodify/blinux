@@ -70,6 +70,9 @@ func Main(args []string) error {
 	if len(args) > 0 && strings.HasPrefix(args[0], "internal-") {
 		intent := args[0]
 		args = args[1:]
+		if intent == "internal-distro" { // the build runs this as an ordinary user
+			return checkDistro(args)
+		}
 		if err := rootOnly(); err != nil {
 			return err
 		}
@@ -367,7 +370,11 @@ func update(s Store, st State, intent string) (result error) {
 	if err = recordOperationWorkspace(work, op); err != nil {
 		return err
 	}
-	d := Deployment{Schema: Schema, ID: op.ID, Core: op.ID, Slot: slot, PartUUID: i.Slots[slot], Packages: selected.Packages, BootHashes: selected.BootHashes, Created: time.Now().UTC()}
+	distro, err := readDistro("/" + distroFile)
+	if err != nil {
+		return err
+	}
+	d := Deployment{Schema: Schema, Name: distro.Name, ID: op.ID, Core: op.ID, Slot: slot, PartUUID: i.Slots[slot], Packages: selected.Packages, BootHashes: selected.BootHashes, Created: time.Now().UTC()}
 	d.State = op.ID
 	if err = prepareCore(s, &st, i, &d, selected, work, intent); err != nil {
 		return err

@@ -54,7 +54,11 @@ func buildBoot(root, esp string, d *Deployment) error {
 }
 
 func entryText(d Deployment) string {
-	return fmt.Sprintf("title Baseline Linux %s\nlinux /baseline/%s/vmlinuz-linux\ninitrd /baseline/%s/initramfs-linux.img\noptions root=PARTUUID=%s ro rootfstype=ext4 panic=30 baseline.deployment=%s baseline.core=%s baseline.state=%s console=tty0 console=ttyS0,115200\n", d.ID, d.Core, d.Core, d.PartUUID, d.ID, d.Core, d.StateOrCore())
+	name := d.Name
+	if name == "" {
+		name = "Baseline Linux"
+	}
+	return fmt.Sprintf("title %s %s\nlinux /baseline/%s/vmlinuz-linux\ninitrd /baseline/%s/initramfs-linux.img\noptions root=PARTUUID=%s ro rootfstype=ext4 panic=30 baseline.deployment=%s baseline.core=%s baseline.state=%s console=tty0 console=ttyS0,115200\n", name, d.ID, d.Core, d.Core, d.PartUUID, d.ID, d.Core, d.StateOrCore())
 }
 func writeBootEntry(esp string, d Deployment) error {
 	return durableWrite(filepath.Join(esp, "loader/entries", "baseline-"+d.ID+".conf"), []byte(entryText(d)), 0644)

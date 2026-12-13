@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,11 +17,33 @@ import (
 	ui "goframework.io/terminal-ui"
 )
 
+// distro is what the installer says about the system it installs. The image's
+// definition file has every value filled in by the build.
+type distro struct {
+	Name string
+	Disk struct {
+		SystemGiB int `json:"system_gib"`
+	}
+	Defaults struct{ Hostname, Language string }
+}
+
+func readDistro(path string) distro {
+	d := distro{Name: "Baseline Linux"}
+	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 12, "baseline", "en_US.UTF-8"
+	if text, err := os.ReadFile(path); err == nil {
+		// baseline-install reads the same file and refuses a damaged one.
+		_ = json.Unmarshal(text, &d)
+	}
+	return d
+}
+
+func (d distro) minimumDisk() int { return 1 + 2*d.Disk.SystemGiB + 9 }
+
 func main() {
 	err := errors.New("run the installer as root")
 	if os.Geteuid() == 0 {
-		w := &window{machine: live{}}
-		err = w.run(ui.Options{Title: "Install Baseline Linux", Mouse: ui.MouseClicks})
+		w := &window{machine: live{}, distro: readDistro("/usr/share/baseline/distro.json")}
+		err = w.run(ui.Options{Title: "Install " + w.distro.Name, Mouse: ui.MouseClicks})
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "baseline-install-tui:", err)

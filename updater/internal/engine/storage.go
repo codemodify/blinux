@@ -240,7 +240,11 @@ func initialize(root, disk, slot string) error {
 	if err != nil {
 		return err
 	}
-	d := Deployment{Schema: Schema, ID: id, Core: id, Slot: slot, PartUUID: i.Slots[slot], Packages: pkgs, Created: time.Now().UTC(), Verified: false}
+	distro, err := readDistro(filepath.Join(root, distroFile))
+	if err != nil {
+		return err
+	}
+	d := Deployment{Schema: Schema, Name: distro.Name, ID: id, Core: id, Slot: slot, PartUUID: i.Slots[slot], Packages: pkgs, Created: time.Now().UTC(), Verified: false}
 	if err = buildBoot(root, filepath.Join(root, "boot"), &d); err != nil {
 		return err
 	}
@@ -274,12 +278,16 @@ func initialize(root, disk, slot string) error {
 }
 
 func writeCoreConfiguration(root string, i Installation, id, slot string) error {
+	distro, err := readDistro(filepath.Join(root, distroFile))
+	if err != nil {
+		return err
+	}
 	files := map[string]string{
 		"usr/lib/baseline/core-id": id + "\n", "usr/lib/baseline/data-partuuid": i.Data + "\n", "usr/lib/baseline/slot": slot + "\n",
 		"etc/fstab":                    fmt.Sprintf("# Baseline root/state are mounted by the initramfs.\nPARTUUID=%s /boot vfat umask=0077 0 2\n", i.ESP),
 		"etc/mkinitcpio.conf":          "MODULES=(overlay ext4 virtio_pci virtio_blk virtio_scsi)\nBINARIES=()\nFILES=()\nHOOKS=(base udev microcode modconf keyboard block filesystems fsck baseline-state)\nCOMPRESSION=\"zstd\"\n",
 		"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n",
-		"usr/lib/os-release":           "NAME=\"Baseline Linux\"\nID=baselinelinux\nID_LIKE=arch\nPRETTY_NAME=\"Baseline Linux\"\n",
+		"usr/lib/os-release":           distro.osRelease(),
 	}
 	for p, c := range files {
 		if err := durableWrite(filepath.Join(root, p), []byte(c), 0644); err != nil {
@@ -370,10 +378,9 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 			}
 		}
 	}
-	// Baseline starts in a terminal. A spinoff's definition will select otherwise.
 	target := filepath.Join(root, "etc/systemd/system/default.target")
 	_ = os.Remove(target)
-	if err := os.Symlink("/usr/lib/systemd/system/multi-user.target", target); err != nil {
+	if err := os.Symlink("/usr/lib/systemd/system/"+distro.target(), target); err != nil {
 		return err
 	}
 	return nil

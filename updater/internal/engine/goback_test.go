@@ -51,20 +51,20 @@ func TestCheckPlan(t *testing.T) {
 
 func TestPackageSeeds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "extra.txt")
-	got, err := packageSeedsFrom(path)
+	got, err := packageSeedsFrom("baseline", path)
 	if err != nil || !reflect.DeepEqual(got, []string{"baseline"}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	if err = os.WriteFile(path, []byte("# drivers\nnvidia-open # graphics\n\nnvidia-open\nbaseline\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err = packageSeedsFrom(path); err != nil || !reflect.DeepEqual(got, []string{"baseline", "nvidia-open"}) {
+	if got, err = packageSeedsFrom("baseline", path); err != nil || !reflect.DeepEqual(got, []string{"baseline", "nvidia-open"}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	if err = os.WriteFile(path, []byte("--overwrite\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = packageSeedsFrom(path); err == nil {
+	if _, err = packageSeedsFrom("baseline", path); err == nil {
 		t.Fatal("an option was accepted as a package name")
 	}
 }

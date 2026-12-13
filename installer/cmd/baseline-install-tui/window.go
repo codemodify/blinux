@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 
 	"github.com/codemodify/baselinelinux/system-config/form"
@@ -12,6 +13,7 @@ import (
 )
 
 type window struct {
+	distro  distro
 	machine machine
 	app     *ui.App
 	root    *ui.Flex
@@ -26,7 +28,7 @@ func (w *window) run(options ui.Options) error {
 
 func (w *window) start() {
 	w.root = ui.Column(widgets.NewLabel("Looking at this machine…"))
-	w.root.SetBorder(true, "Install Baseline Linux")
+	w.root.SetBorder(true, "Install "+w.distro.Name)
 	w.root.SetPadding(ui.Edges{Left: 2, Right: 2, Top: 1})
 	w.root.SetHeight(ui.Fill(1))
 	// An installation that has begun must not be stopped by a key.
@@ -43,7 +45,7 @@ func (w *window) start() {
 			case err != nil:
 				w.say("The installer can not look at this machine: " + err.Error())
 			case len(disks) == 0:
-				w.say("There is no disk to install to. Baseline Linux needs a disk of at least 34 GiB that is not in use.")
+				w.say(fmt.Sprintf("There is no disk to install to. %s needs a disk of at least %d GiB that is not in use.", w.distro.Name, w.distro.minimumDisk()))
 			default:
 				w.questions(disks, keyboards, languages, zones)
 			}
@@ -61,7 +63,7 @@ var validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
 var validHostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
 func (w *window) questions(disks, keyboards, languages, zones []settings.Option) {
-	start := settings.Values{"keyboard": "us", "language": "en_US.UTF-8", "timezone": "UTC", "hostname": "baseline"}
+	start := settings.Values{"keyboard": "us", "language": w.distro.Defaults.Language, "timezone": "UTC", "hostname": w.distro.Defaults.Hostname}
 	if len(disks) == 1 {
 		start["disk"] = disks[0].Value
 	}
@@ -102,7 +104,7 @@ func (w *window) questions(disks, keyboards, languages, zones []settings.Option)
 	f.OnSubmit(func(map[string]any) {
 		v := f.Settings()
 		disk, _ := settings.FindOption(disks, v["disk"])
-		widgets.Confirm(w.app, "Erase this disk?", disk.Label()+"\n\nEverything on this disk is erased and Baseline Linux is installed. This can not be undone.",
+		widgets.Confirm(w.app, "Erase this disk?", disk.Label()+"\n\nEverything on this disk is erased and "+w.distro.Name+" is installed. This can not be undone.",
 			[]string{"Cancel", "Erase and install"}, func(i int) {
 				if i == 1 {
 					w.install(v)
@@ -131,7 +133,7 @@ func (w *window) install(v settings.Values) {
 				return
 			}
 			progress.Finish("Installed")
-			widgets.Confirm(w.app, "Installed", "Baseline Linux is installed. Remove the installer medium when the machine restarts, then log in as "+v["user"]+".",
+			widgets.Confirm(w.app, "Installed", w.distro.Name+" is installed. Remove the installer medium when the machine restarts, then log in as "+v["user"]+".",
 				[]string{"Later", "Restart now"}, func(i int) {
 					if i == 1 {
 						if err := w.machine.restart(); err != nil {
