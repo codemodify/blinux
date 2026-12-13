@@ -180,31 +180,7 @@ func reconcileBoot(s Store, st *State) error {
 	if err != nil {
 		return err
 	}
-	if err := reconcileSelection(s, st, o, firmwareSelection{}); err != nil {
-		return err
-	}
-	// A crash after the state commit may leave a trial marker in the entry.
-	// Remove it only for a durably confirmed, physically assessed generation.
-	if st.Pending == "" {
-		d, err := s.deployment(st.Confirmed)
-		if err != nil {
-			return err
-		}
-		if d.PhysicalHealthy {
-			path := filepath.Join("/boot/loader/entries", entryID(d.ID))
-			text, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			if string(text) != entryText(d) {
-				if err := writeBootEntry("/boot", d); err != nil {
-					return err
-				}
-				return run("sync", "-f", "/boot")
-			}
-		}
-	}
-	return nil
+	return reconcileSelection(s, st, o, firmwareSelection{})
 }
 
 // The caller holds the updater lock. In tests, bootSelection records firmware
@@ -227,7 +203,7 @@ func reconcileSelection(s Store, st *State, o bootObservation, boot bootSelectio
 		if err != nil {
 			return err
 		}
-		if !d.Verified {
+		if !d.startable() {
 			return errors.New("boot journal references an unverified deployment")
 		}
 		switch j.Kind {

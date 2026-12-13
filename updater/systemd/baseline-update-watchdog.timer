@@ -3,7 +3,6 @@ Description=Bound the duration of a Baseline trial boot
 DefaultDependencies=no
 Conflicts=shutdown.target
 Before=shutdown.target
-ConditionKernelCommandLine=baseline.trial=1
 
 [Timer]
 OnBootSec=7min

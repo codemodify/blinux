@@ -166,7 +166,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if err = run("mkfs.fat", "-F32", espImage); err != nil {
 		return err
 	}
-	if err = run("mkfs.ext4", "-F", dataImage); err != nil {
+	if err = run("mkfs.ext4", append(append([]string{"-F"}, dataFormat...), dataImage)...); err != nil {
 		return err
 	}
 	esp := filepath.Join(vm, "esp")

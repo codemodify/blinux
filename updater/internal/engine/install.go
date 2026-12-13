@@ -2,7 +2,6 @@ package engine
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -93,7 +92,11 @@ func install(args []string) error {
 		if key == "esp" {
 			err = run("mkfs.fat", "-F32", p)
 		} else {
-			err = run("mkfs.ext4", "-F", "-L", "baseline-"+key, p)
+			args := []string{"-F", "-L", "baseline-" + key}
+			if key == "data" {
+				args = append(args, dataFormat...)
+			}
+			err = run("mkfs.ext4", append(args, p)...)
 		}
 		if err != nil {
 			return err
@@ -140,19 +143,16 @@ func install(args []string) error {
 	if err = assemble(root, work, archives, false); err != nil {
 		return err
 	}
-	if err = installBaselinePayload(root); err != nil {
+	if err = checkOwnPrograms(root); err != nil {
 		return err
 	}
 	if err = sandbox(root, "/usr/bin/useradd", "--create-home", "--groups", "wheel", "--shell", "/bin/bash", *user); err != nil {
 		return err
 	}
-	c := sandboxCommand(context.Background(), root, "/usr/bin/chpasswd")
-	c.Stdin = bytes.NewBufferString(*user + ":" + password + "\n")
-	c.Stderr = os.Stderr
-	if err = c.Run(); err != nil {
+	hash, err := hashPassword(root, filepath.Join(runtime, "etc"), *user, password)
+	if err != nil {
 		return fmt.Errorf("setting initial password failed: %w", err)
 	}
-	password = ""
 	if err = sandbox(root, "/usr/bin/passwd", "--lock", "root"); err != nil {
 		return err
 	}
@@ -191,6 +191,12 @@ func install(args []string) error {
 	if err = initialize(root, diskPath, "a"); err != nil {
 		return err
 	}
+	if err = setCredential(filepath.Join(root, "baseline/state/etc-overrides/shadow"), *user, hash); err != nil {
+		return err
+	}
+	if err = copyTree("/usr/share/baseline/repository", filepath.Join(root, ownRepository)); err != nil {
+		return err
+	}
 	transaction := filepath.Join(root, "baseline/update/initial-transaction")
 	for _, name := range []string{"archives.json", "repositories.json", "package-urls.txt"} {
 		if err = copyFile(filepath.Join(work, name), filepath.Join(transaction, name)); err != nil {
@@ -205,4 +211,47 @@ func install(args []string) error {
 	}
 	fmt.Println("Fresh Baseline system installation complete. Remove the installer and reboot; log in as", *user)
 	return nil
+}
+
+// dataFormat prepares the data partition for per-sandbox disk limits. Adding this
+// to a partition that is already in use needs an offline conversion.
+var dataFormat = []string{"-O", "quota,project", "-E", "quotatype=prjquota"}
+
+// hashPassword runs the new system's own password tool on a copy of /etc in
+// memory, so that the hash is never written to the unencrypted system slot.
+func hashPassword(root, scratch, user, password string) (string, error) {
+	if err := os.Mkdir(scratch, 0700); err != nil {
+		return "", err
+	}
+	defer os.Remove(scratch)
+	if err := run("mount", "-t", "tmpfs", "-o", "mode=0700,size=64M", "tmpfs", scratch); err != nil {
+		return "", err
+	}
+	defer func() { _ = run("umount", scratch) }()
+	copied := filepath.Join(scratch, "etc")
+	if err := copyTree(filepath.Join(root, "etc"), copied); err != nil {
+		return "", err
+	}
+	if err := run("mount", "--bind", copied, filepath.Join(root, "etc")); err != nil {
+		return "", err
+	}
+	c := sandboxCommand(context.Background(), root, "/usr/bin/chpasswd")
+	c.Stdin = strings.NewReader(user + ":" + password + "\n")
+	c.Stderr = os.Stderr
+	err := c.Run()
+	if unmountErr := run("umount", filepath.Join(root, "etc")); err == nil {
+		err = unmountErr
+	}
+	if err != nil {
+		return "", err
+	}
+	shadow, err := os.ReadFile(filepath.Join(copied, "shadow"))
+	if err != nil {
+		return "", err
+	}
+	fields := strings.Split(accountNames(string(shadow))[user], ":")
+	if len(fields) < 2 || !strings.HasPrefix(fields[1], "$") {
+		return "", errors.New("the password tool did not store a password")
+	}
+	return fields[1], nil
 }

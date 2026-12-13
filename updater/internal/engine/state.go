@@ -34,19 +34,21 @@ type Installation struct {
 }
 
 type Deployment struct {
-	Schema          int               `json:"schema"`
-	ID              string            `json:"id"`
-	Core            string            `json:"core"`
-	State           string            `json:"state_generation,omitempty"`
-	Slot            string            `json:"slot"`
-	PartUUID        string            `json:"partuuid"`
-	Kernel          string            `json:"kernel"`
-	Packages        map[string]string `json:"packages"`
-	BootHashes      map[string]string `json:"boot_hashes"`
-	CoreHash        string            `json:"core_hash,omitempty"`
-	Verified        bool              `json:"verified"`
-	PhysicalHealthy bool              `json:"physical_healthy"`
-	Created         time.Time         `json:"created"`
+	Schema     int               `json:"schema"`
+	ID         string            `json:"id"`
+	Core       string            `json:"core"`
+	State      string            `json:"state_generation,omitempty"`
+	Slot       string            `json:"slot"`
+	PartUUID   string            `json:"partuuid"`
+	Kernel     string            `json:"kernel"`
+	Packages   map[string]string `json:"packages"`
+	BootHashes map[string]string `json:"boot_hashes"`
+	CoreHash   string            `json:"core_hash,omitempty"`
+	Verified   bool              `json:"verified"`
+	// VerificationSkipped records that the machine could not run the VM check.
+	VerificationSkipped bool      `json:"verification_skipped,omitempty"`
+	PhysicalHealthy     bool      `json:"physical_healthy"`
+	Created             time.Time `json:"created"`
 }
 
 func (d Deployment) StateOrCore() string {
@@ -54,6 +56,12 @@ func (d Deployment) StateOrCore() string {
 		return d.State
 	}
 	return d.Core
+}
+
+// startable reports whether a system may be offered to the firmware: it passed the
+// VM check, the machine cannot run that check, or it has already run here.
+func (d Deployment) startable() bool {
+	return d.Verified || d.VerificationSkipped || d.PhysicalHealthy
 }
 
 type Operation struct {
@@ -65,10 +73,12 @@ type Operation struct {
 }
 
 type State struct {
-	Schema    int        `json:"schema"`
-	Confirmed string     `json:"confirmed"`
-	Pending   string     `json:"pending,omitempty"`
-	Fallback  string     `json:"fallback,omitempty"`
+	Schema    int    `json:"schema"`
+	Confirmed string `json:"confirmed"`
+	Pending   string `json:"pending,omitempty"`
+	Fallback  string `json:"fallback,omitempty"`
+	// Rejected is the system the user went back from.
+	Rejected  string     `json:"rejected,omitempty"`
 	Operation *Operation `json:"operation,omitempty"`
 }
 
@@ -157,7 +167,7 @@ func (s Store) state() (State, error) {
 	if v.Schema != Schema {
 		return v, errors.New("unsupported update state schema")
 	}
-	for _, id := range []string{v.Confirmed, v.Pending, v.Fallback} {
+	for _, id := range []string{v.Confirmed, v.Pending, v.Fallback, v.Rejected} {
 		if id != "" {
 			if err := idOK(id); err != nil {
 				return v, err

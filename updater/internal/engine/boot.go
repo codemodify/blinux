@@ -61,22 +61,26 @@ func writeBootEntry(esp string, d Deployment) error {
 }
 
 func publishTrial(s Store, i Installation, d Deployment) error {
-	if !d.Verified {
+	if !d.startable() {
 		return errors.New("refusing activation without successful local verification")
 	}
 	dev, err := resolvePartition(i, d.PartUUID)
 	if err != nil {
 		return err
 	}
-	if d.CoreHash == "" {
-		return errors.New("verified core content hash is missing")
-	}
-	coreHash, err := hashFile(dev)
-	if err != nil {
-		return err
-	}
-	if coreHash != d.CoreHash {
-		return errors.New("core content changed after verification")
+	// A system that has already run here proves itself again in its trial. The
+	// installer's first system has no recorded hash.
+	if !d.PhysicalHealthy {
+		if d.CoreHash == "" {
+			return errors.New("verified core content hash is missing")
+		}
+		coreHash, err := hashFile(dev)
+		if err != nil {
+			return err
+		}
+		if coreHash != d.CoreHash {
+			return errors.New("core content changed after verification")
+		}
 	}
 	if _, err := resolvePartition(i, i.ESP); err != nil {
 		return err
@@ -125,8 +129,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 	if err != nil {
 		return err
 	}
-	trialEntry := strings.TrimSuffix(entryText(d), "\n") + " baseline.trial=1 baseline.fallback=" + st.Confirmed + "\n"
-	if err = durableWrite(filepath.Join("/boot/loader/entries", entryID(d.ID)), []byte(trialEntry), 0644); err != nil {
+	if err = writeBootEntry("/boot", d); err != nil {
 		return err
 	}
 	if err = run("sync", "-f", "/boot"); err != nil {
@@ -285,7 +288,7 @@ func health() error {
 		}
 		return markBootHealthy(d.ID)
 	}
-	if !d.Verified {
+	if !d.startable() {
 		return errors.New("trial deployment lacks local QEMU verification")
 	}
 	o, err := observeBoot()
@@ -300,7 +303,6 @@ func health() error {
 	if err = s.save(st); err != nil {
 		return err
 	}
-	// Keep the watchdog marker until confirmation is durable across both stores.
 	if err = (firmwareSelection{}).setDefault(d.ID); err != nil {
 		return err
 	}
@@ -311,12 +313,6 @@ func health() error {
 	st.Fallback, st.Confirmed, st.Pending = st.Confirmed, d.ID, ""
 	setOperationResult(&st, "confirmed", "")
 	if err = s.save(st); err != nil {
-		return err
-	}
-	if err = writeBootEntry("/boot", d); err != nil {
-		return err
-	}
-	if err = run("sync", "-f", "/boot"); err != nil {
 		return err
 	}
 	if err = removeDurable(journalPath(s)); err != nil {
@@ -372,33 +368,58 @@ func rebootFallback(id string, cause error) error {
 // machines without a working hardware watchdog cannot recover every kernel hang.
 func watchdog() error {
 	c := cmdline()
-	if c["baseline.verify"] != "" || c["baseline.trial"] != "1" {
+	current := c["baseline.deployment"]
+	if c["baseline.verify"] != "" || current == "" {
 		return nil
 	}
-	if b, err := os.ReadFile("/run/baseline-update/healthy"); err == nil && strings.TrimSpace(string(b)) == c["baseline.deployment"] {
+	if b, err := os.ReadFile("/run/baseline-update/healthy"); err == nil && strings.TrimSpace(string(b)) == current {
 		return nil
+	}
+	// The default entry is always the confirmed system, so a trial is a boot of any
+	// other. This needs neither the data partition nor a changed kernel command line.
+	var entry string
+	text, err := os.ReadFile("/boot/loader/loader.conf")
+	if err == nil {
+		entry, err = parseLoaderDefault(text)
+	}
+	if err != nil {
+		// The firmware keeps the same choice, for a boot partition that failed.
+		if entry, err = readLoaderEntryVariable("Default"); err != nil {
+			return err
+		}
+	}
+	fallback, err := trialFallback(entry, current)
+	if err != nil || fallback == "" {
+		return err
 	}
 	s := Store{Metadata}
-	if !exists(filepath.Join(s.Root, "state.json")) {
-		return rebootFallback(c["baseline.fallback"], errors.New("trial state is unavailable"))
-	}
 	lock, err := s.lock()
 	if err != nil {
 		// Stop any blocked health writers before restoring boot selection.
 		_ = run("systemctl", "kill", "--signal=KILL", "--kill-whom=all", "baseline-update-health.service")
-		return rebootFallback(c["baseline.fallback"], errors.New("trial health exceeded its deadline"))
+		return rebootFallback(fallback, errors.New("trial health exceeded its deadline"))
 	}
 	defer lock.Close()
 	st, err := s.state()
-	if err != nil {
+	if err != nil || st.Pending != current {
 		// The one-shot selection was consumed before this kernel started, so
 		// even unavailable data does not require changing the fallback default.
-		return rebootFallback(c["baseline.fallback"], errors.New("trial state cannot be read"))
+		return rebootFallback(fallback, errors.New("trial state is unavailable"))
 	}
-	if st.Pending == c["baseline.deployment"] {
-		return failTrial(s, &st, errors.New("trial exceeded its boot-health deadline"))
+	return failTrial(s, &st, errors.New("trial exceeded its boot-health deadline"))
+}
+
+// trialFallback returns the confirmed system while another one is being tried,
+// or nothing when the confirmed system itself is running.
+func trialFallback(entry, current string) (string, error) {
+	id := strings.TrimSuffix(strings.TrimPrefix(entry, "baseline-"), ".conf")
+	if entryID(id) != entry || idOK(id) != nil {
+		return "", errors.New("the default boot entry does not belong to Baseline")
 	}
-	return nil
+	if id == current {
+		return "", nil
+	}
+	return id, nil
 }
 
 func guestVerify() error {

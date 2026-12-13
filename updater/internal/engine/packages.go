@@ -14,27 +14,6 @@ import (
 	"time"
 )
 
-func packageSeeds() ([]string, error) {
-	dir := "/usr/share/baseline/packages"
-	names := []string{"system.txt"}
-	seen := map[string]bool{}
-	var pkgs []string
-	for _, name := range names {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			return nil, err
-		}
-		for _, line := range strings.Split(string(b), "\n") {
-			line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
-			if line != "" && !seen[line] {
-				seen[line] = true
-				pkgs = append(pkgs, line)
-			}
-		}
-	}
-	return pkgs, nil
-}
-
 // acquireOffline copies and verifies the signed package transaction embedded
 // in the installation ISO. It performs no repository access or name resolution.
 func acquireOffline(work, cache, source string) ([]string, error) {
@@ -147,7 +126,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 	if err = os.Symlink(cache, filepath.Join(work, "cache")); err != nil && !os.IsExist(err) {
 		return nil, err
 	}
-	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[baseline]\nSigLevel = Required\nServer = file://" + ownRepository + "\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
 	if err = durableWrite(filepath.Join(work, "pacman.conf"), []byte(conf), 0600); err != nil {
 		return nil, err
 	}
@@ -354,68 +333,38 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	return os.MkdirAll(filepath.Join(root, "var/cache/pacman/pkg"), 0755)
 }
 
-// baselineFiles are Baseline's own files besides the updater itself. They are
-// copied from the running system only until Baseline ships as a signed package;
-// until then an update cannot deliver fixes to them.
-var baselineFiles = []string{
-	"usr/bin/baseline-install",
-	"usr/lib/baseline/baseline-install-layout.py",
-	"usr/lib/baseline/baseline-sandbox",
-	"usr/lib/baseline/baseline-sandbox-init",
-	"usr/lib/initcpio/install/baseline-state",
-	"usr/lib/initcpio/hooks/baseline-state",
-	"usr/lib/systemd/system/baseline-update-health.service",
-	"usr/lib/systemd/system/baseline-update-watchdog.service",
-	"usr/lib/systemd/system/baseline-update-watchdog.timer",
-	"usr/lib/systemd/system.conf.d/60-baseline-watchdog.conf",
-}
-
-func installBaselinePayload(root string) error {
-	// Baseline artifacts have their own manifests. Do not copy arbitrary active-root
-	// package files or kernel modules into the newly installed Arch filesystem.
-	// Read our own executable in this process: spawning cp /proc/self/exe would
-	// copy cp instead. A deliberately launched newer engine must construct the
-	// candidate with the same engine that performed its transaction/verification.
-	binary, err := os.ReadFile("/proc/self/exe")
-	if err != nil {
-		return err
-	}
-	if err = durableWrite(filepath.Join(root, "usr/bin/baseline-update"), binary, 0755); err != nil {
-		return err
-	}
-	for _, p := range baselineFiles {
-		if err := copyFile("/"+p, filepath.Join(root, p)); err != nil {
-			return fmt.Errorf("required Baseline file %s: %w", p, err)
-		}
-	}
-	// The runtime finds its start gate next to the real program.
-	link := filepath.Join(root, "usr/bin/baseline-sandbox")
-	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.Symlink("../lib/baseline/baseline-sandbox", link); err != nil {
-		return err
-	}
-	if err := copyTree("/usr/share/baseline/packages", filepath.Join(root, "usr/share/baseline/packages")); err != nil {
-		return err
-	}
-	if err := sandbox(root, "/usr/bin/ldconfig"); err != nil {
-		return fmt.Errorf("refresh candidate dynamic-linker cache: %w", err)
-	}
+// checkOwnPrograms catches an Arch library change that the sandbox tool was not
+// built for, before the long verification.
+func checkOwnPrograms(root string) error {
 	out, err := sandboxCommand(context.Background(), root, "/usr/bin/ldd", "/usr/lib/baseline/baseline-sandbox").CombinedOutput()
 	if err != nil || strings.Contains(string(out), "not found") {
 		return fmt.Errorf("the sandbox tool is incompatible with the resolved Arch libraries: %s", strings.TrimSpace(string(out)))
 	}
-	if err := durableWrite(filepath.Join(root, "usr/lib/sysusers.d/baseline-update.conf"), []byte("u baseline-verify - \"Baseline update verifier\" / /usr/bin/nologin\n"), 0644); err != nil {
-		return err
-	}
-	return sandbox(root, "/usr/bin/systemd-sysusers")
+	return nil
 }
 
 func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Deployment, work, intent string) error {
 	archives, err := acquire(work)
 	if err != nil {
 		return err
+	}
+	planned, err := plannedPackages(archives)
+	if err != nil {
+		return err
+	}
+	var rejected map[string]string
+	if st.Rejected != "" {
+		old, err := s.deployment(st.Rejected)
+		if err != nil {
+			return err
+		}
+		rejected = old.Packages
+	}
+	if err = checkPlan(selected.Packages, rejected, planned, compareVersions); err != nil {
+		return err
+	}
+	if !reviewPlan(selected.Packages, planned) {
+		return errors.New("update declined; previous boot selection retained")
 	}
 	// Construct on data first. Failure here leaves the old inactive slot intact.
 	stage := filepath.Join(work, "candidate")
@@ -425,7 +374,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = assemble(stage, work, archives, true); err != nil {
 		return err
 	}
-	if err = installBaselinePayload(stage); err != nil {
+	if err = checkOwnPrograms(stage); err != nil {
 		return err
 	}
 	if err = writeCoreConfiguration(stage, i, d.Core, d.Slot); err != nil {
@@ -436,24 +385,8 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err != nil {
 		return err
 	}
-	for name, version := range d.Packages {
-		if old := selected.Packages[name]; old != "" && old != version {
-			cmp, e := output("vercmp", version, old)
-			if e != nil {
-				return e
-			}
-			n, e := strconv.Atoi(cmp)
-			if e != nil {
-				return e
-			}
-			if n < 0 {
-				return fmt.Errorf("repository would downgrade %s from %s to %s; choose a current coherent Arch source", name, old, version)
-			}
-		}
-	}
-	// Account databases/configuration remain overlays on data, never reprovisioned.
-	if !reviewPlan(selected, *d) {
-		return errors.New("update declined; previous boot selection retained")
+	if !samePackages(d.Packages, planned) {
+		return errors.New("the new system does not contain exactly the planned packages")
 	}
 	if err = buildBoot(stage, filepath.Join(work, "boot"), d); err != nil {
 		return err
@@ -485,6 +418,10 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 		if err = os.MkdirAll(filepath.Join(varPath, p), 0755); err != nil {
 			return err
 		}
+	}
+	// The machine's accounts are on data now. The slot is never encrypted.
+	if err = removeCredentials(stage); err != nil {
+		return err
 	}
 	// Core contains immutable package metadata as well, for recovery inspection.
 	if err = checkBootSelection(*st); err != nil {

@@ -233,6 +233,9 @@ func initialize(root, disk, slot string) error {
 			}
 		}
 	}
+	if err = removeCredentials(root); err != nil {
+		return err
+	}
 	pkgs, err := packageInventory(root)
 	if err != nil {
 		return err

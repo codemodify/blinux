@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -134,4 +135,58 @@ func writeAccountAdditions(baseline, candidate, destination string) error {
 		}
 	}
 	return nil
+}
+
+// setCredential replaces one account's password hash.
+func setCredential(path, user, hash string) error {
+	if strings.ContainsAny(hash, ":\n") {
+		return errors.New("invalid password hash")
+	}
+	return rewriteCredentials(path, func(name, old string) string {
+		if name == user {
+			return hash
+		}
+		return old
+	})
+}
+
+// removeCredentials locks every account in a system slot and deletes the account
+// tools' backup copies. The machine's real account files live only on data.
+func removeCredentials(root string) error {
+	for _, name := range []string{"shadow", "gshadow"} {
+		err := rewriteCredentials(filepath.Join(root, "etc", name), func(string, string) string { return "!*" })
+		if err != nil {
+			return err
+		}
+	}
+	for _, name := range []string{"passwd-", "shadow-", "group-", "gshadow-", "subuid-", "subgid-"} {
+		if err := os.Remove(filepath.Join(root, "etc", name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func rewriteCredentials(path string, replace func(name, old string) string) error {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(string(text), "\n")
+	for i, line := range lines {
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, ":")
+		if len(fields) < 2 {
+			return fmt.Errorf("malformed account record in %s", filepath.Base(path))
+		}
+		fields[1] = replace(fields[0], fields[1])
+		lines[i] = strings.Join(fields, ":")
+	}
+	return durableWrite(path, []byte(strings.Join(lines, "\n")), info.Mode().Perm())
 }

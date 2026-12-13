@@ -2,6 +2,8 @@
 build() {
     add_module overlay
     add_module ext4
+    # The data partition is formatted for disk limits.
+    add_module quota_v2
     add_binary mount
     add_binary mkdir
     add_binary cat

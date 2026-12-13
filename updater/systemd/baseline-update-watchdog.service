@@ -3,7 +3,6 @@ Description=Return an unconfirmed Baseline trial to its fallback
 DefaultDependencies=no
 Conflicts=shutdown.target
 Before=shutdown.target
-ConditionKernelCommandLine=baseline.trial=1
 StartLimitIntervalSec=0
 
 [Service]

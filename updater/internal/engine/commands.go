@@ -63,7 +63,7 @@ func cmdline() map[string]string {
 
 func Main(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		fmt.Println("Usage: baseline-update [status] [--yes]\n\nBuild one complete system from current signed Arch packages, verify the inactive slot in local QEMU, and schedule it for your next reboot.\nThe running system and sandbox applications are not modified.")
+		fmt.Println("Usage: baseline-update [status|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n\nThe running system and sandboxed apps are never modified.")
 		return nil
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "internal-") {
@@ -101,15 +101,20 @@ func Main(args []string) error {
 			assumeYes = true
 		case "status":
 			if intent != "system" {
-				return errors.New("status may be specified only once")
+				return errors.New("choose one command")
 			}
 			intent = "status"
+		case "back":
+			if intent != "system" {
+				return errors.New("choose one command")
+			}
+			intent = "back"
 		default:
-			return errors.New("expected status or --yes")
+			return errors.New("expected status, back or --yes")
 		}
 	}
 	if intent == "status" && assumeYes {
-		return errors.New("--yes is only valid when preparing an update")
+		return errors.New("--yes has no meaning for status")
 	}
 	s := Store{Metadata}
 	st, err := s.state()
@@ -134,7 +139,15 @@ func Main(args []string) error {
 	if err = reconcileBoot(s, &st); err != nil {
 		return err
 	}
-	return update(s, st, intent)
+	if intent == "back" {
+		return goBack(s, st)
+	}
+	err = update(s, st, intent)
+	if errors.Is(err, errNothingNew) {
+		fmt.Println("baseline-update:", err)
+		return nil
+	}
+	return err
 }
 
 func status(s Store, st State) error {
@@ -193,23 +206,29 @@ func running(s Store) (Deployment, error) {
 
 var assumeYes bool
 
-func reviewPlan(before, after Deployment) bool {
+func reviewPlan(before, after map[string]string) bool {
 	fmt.Println("Proposed system update:")
-	for _, name := range sortedKeys(after.Packages) {
-		if before.Packages[name] != after.Packages[name] {
-			fmt.Printf("  %s: %s -> %s\n", name, before.Packages[name], after.Packages[name])
+	for _, name := range sortedKeys(after) {
+		switch {
+		case before[name] == "":
+			fmt.Printf("  add %s %s\n", name, after[name])
+		case before[name] != after[name]:
+			fmt.Printf("  %s: %s -> %s\n", name, before[name], after[name])
 		}
 	}
-	for _, name := range sortedKeys(before.Packages) {
-		if _, ok := after.Packages[name]; !ok {
-			fmt.Println("  Remove", name)
+	for _, name := range sortedKeys(before) {
+		if _, ok := after[name]; !ok {
+			fmt.Println("  remove", name)
 		}
 	}
-	fmt.Printf("  Complete system %s; activate at your next reboot after QEMU verification.\n", after.Core)
+	return confirm("Prepare this update? [y/N] ")
+}
+
+func confirm(question string) bool {
 	if assumeYes {
 		return true
 	}
-	fmt.Print("Prepare this update? [y/N] ")
+	fmt.Print(question)
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	return err == nil && (strings.EqualFold(strings.TrimSpace(line), "y") || strings.EqualFold(strings.TrimSpace(line), "yes"))
 }
@@ -300,13 +319,19 @@ func update(s Store, st State, intent string) (result error) {
 	if err = prepareCore(s, &st, i, &d, selected, work, intent); err != nil {
 		return err
 	}
-	if err = phase(s, &st, "verifying in local QEMU"); err != nil {
-		return err
+	if err = cannotVerify(); err != nil {
+		fmt.Println("baseline-update: skipping the virtual machine check:", err)
+		fmt.Println("  The new system is still tried once at the next restart, and this one returns if it fails.")
+		d.VerificationSkipped = true
+	} else {
+		if err = phase(s, &st, "verifying in local QEMU"); err != nil {
+			return err
+		}
+		if err = verifyVM(s, i, &d, work); err != nil {
+			return err
+		}
+		d.Verified = true
 	}
-	if err = verifyVM(s, i, &d, work); err != nil {
-		return err
-	}
-	d.Verified = true
 	if err = s.put(d); err != nil {
 		return err
 	}
@@ -322,7 +347,7 @@ func update(s Store, st State, intent string) (result error) {
 	if err = s.save(st); err != nil {
 		return err
 	}
-	fmt.Println("Update verified. Reboot when ready; your previous system remains the fallback.")
+	fmt.Println("The new system is ready. Restart when it suits you; the current one stays available.")
 	return nil
 }
 
@@ -341,13 +366,22 @@ func checkBootSelection(st State) error {
 }
 
 func checkTools() error {
-	for _, n := range []string{"pacman", "bwrap", "unshare", "setpriv", "rsync", "mkfs.ext4", "mkfs.fat", "sgdisk", "qemu-system-x86_64", "bootctl", "bsdtar"} {
+	for _, n := range []string{"pacman", "bwrap", "unshare", "setpriv", "rsync", "mkfs.ext4", "mkfs.fat", "sgdisk", "bootctl", "bsdtar"} {
 		if _, err := exec.LookPath(n); err != nil {
 			return fmt.Errorf("required updater tool %s is missing", n)
 		}
 	}
-	if !exists("/dev/kvm") {
-		return errors.New("local verification requires working KVM virtualization; activation is unchanged")
-	}
 	return nil
+}
+
+// cannotVerify explains why this machine cannot start the new system in a VM.
+func cannotVerify() error {
+	if _, err := exec.LookPath("qemu-system-x86_64"); err != nil {
+		return errors.New("QEMU is not installed")
+	}
+	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return errors.New("this machine has no hardware virtualization, or it is turned off in the firmware")
+	}
+	return f.Close()
 }
