@@ -162,7 +162,7 @@ type searchField struct {
 func newSearchField(f settings.Field, chosen func(any)) widgets.Field {
 	s := &searchField{options: titles(f), chosen: chosen}
 	s.Button = widgets.NewButton("Choose…", s.open)
-	return widgets.FieldOf(s.Button, func() any {
+	return widgets.FieldOf(s, func() any {
 		if s.value == "" {
 			return nil
 		}
@@ -172,6 +172,19 @@ func newSearchField(f settings.Field, chosen func(any)) widgets.Field {
 		s.show()
 		return nil
 	})
+}
+
+// Paint draws it like the other choices, not as a button.
+func (s *searchField) Paint(p *ui.Painter) {
+	theme, width, focused := p.Theme(), p.Size().Width, s.Focused()
+	style := theme.InputStyle(focused)
+	p.FillAll(style)
+	if s.value == "" {
+		p.Text(1, 0, "Choose…", widgets.PlaceholderStyle(theme.Muted, style, focused))
+	} else {
+		p.Text(1, 0, p.Model().Truncate(s.value, max(width-4, 1), "…"), style)
+	}
+	p.Text(width-2, 0, "▾", style)
 }
 
 func (s *searchField) show() {

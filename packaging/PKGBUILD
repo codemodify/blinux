@@ -40,6 +40,8 @@ package_baseline-update() {
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/updater/systemd/*.service "$from"/updater/systemd/*.timer
   install -Dm644 "$from/updater/systemd/60-baseline-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-baseline-watchdog.conf"
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/baseline-update.conf" <<<'u baseline-verify - "Baseline update verifier" / /usr/bin/nologin'
+  # Kernel messages below errors stay in the log and off the console's windows.
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/50-baseline-console.conf" <<<'kernel.printk = 4 4 1 7'
   install -dm755 "$pkgdir/usr/lib/baseline/health.d"
   # Only the VM test sets this, to prove that a failing check stops an update.
   if [[ -n "${BASELINE_TEST_BROKEN_HEALTH:-}" ]]; then

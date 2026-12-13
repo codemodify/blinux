@@ -154,21 +154,20 @@ func (a *Agent) begin(ctx context.Context, message *dbus.Message, action, text, 
 	if err != nil {
 		return err
 	}
-	for try := 0; try < 3; try++ {
-		question := "Password for " + name
-		if try > 0 {
-			question = "That was not right. " + question
-		}
+	question := "Password for " + name
+	for range 3 {
 		password, ok := a.ask(ctx, question)
 		if !ok || ctx.Err() != nil {
 			clear(password)
 			return &dbus.Error{Name: service + ".Error.Cancelled", Body: []any{"cancelled"}}
 		}
-		right, err := verify(ctx, name, cookie, password)
+		right, notes, err := verify(ctx, name, cookie, password)
 		clear(password)
 		if err != nil || right {
 			return err
 		}
+		// The notes say, for one, that too many wrong passwords locked the account.
+		question = strings.Join(append(append([]string{"That was not right."}, notes...), "Password for "+name), " ")
 	}
 	return nil // the policy service sees that nobody authenticated
 }
@@ -208,11 +207,11 @@ func choose(identities []identity, self int) (string, error) {
 var helperSocket = "/run/polkit/agent-helper.socket"
 
 // verify hands the password to polkit's helper, which tells the policy service.
-func verify(ctx context.Context, name, cookie string, password []byte) (bool, error) {
+func verify(ctx context.Context, name, cookie string, password []byte) (right bool, notes []string, err error) {
 	var dialer net.Dialer
 	c, err := dialer.DialContext(ctx, "unix", helperSocket)
 	if err != nil {
-		return false, fmt.Errorf("polkit's password helper does not answer: %w", err)
+		return false, notes, fmt.Errorf("polkit's password helper does not answer: %w", err)
 	}
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
@@ -221,29 +220,33 @@ func verify(ctx context.Context, name, cookie string, password []byte) (bool, er
 }
 
 // converse speaks the helper's protocol, lines of text.
-func converse(c io.ReadWriter, name, cookie string, password []byte) (bool, error) {
+func converse(c io.ReadWriter, name, cookie string, password []byte) (right bool, notes []string, err error) {
 	if _, err := fmt.Fprintf(c, "%s\n%s\n", name, cookie); err != nil {
-		return false, err
+		return false, notes, err
 	}
 	in := bufio.NewScanner(c)
 	for in.Scan() {
-		kind, _, _ := strings.Cut(in.Text(), " ")
+		kind, text, _ := strings.Cut(in.Text(), " ")
 		switch kind {
 		case "PAM_PROMPT_ECHO_OFF", "PAM_PROMPT_ECHO_ON":
 			line := append(slices.Clone(password), '\n')
 			_, err := c.Write(line)
 			clear(line)
 			if err != nil {
-				return false, err
+				return false, notes, err
+			}
+		case "PAM_ERROR_MSG", "PAM_TEXT_INFO":
+			if text = strings.TrimSpace(text); text != "" && len(notes) < 5 {
+				notes = append(notes, text)
 			}
 		case "SUCCESS":
-			return true, nil
+			return true, notes, nil
 		case "FAILURE":
-			return false, nil
+			return false, notes, nil
 		}
 	}
 	if err := in.Err(); err != nil {
-		return false, err
+		return false, notes, err
 	}
-	return false, errors.New("polkit's password helper stopped")
+	return false, notes, errors.New("polkit's password helper stopped")
 }

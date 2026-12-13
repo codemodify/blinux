@@ -24,14 +24,14 @@ func TestHelperConversation(t *testing.T) {
 			helper.Write([]byte(answer + "\n"))
 			helper.Close()
 		}()
-		right, err := converse(ours, "ann", "cookie", []byte("pw"))
-		if err != nil || right != want || <-got != "ann\ncookie\npw\n" {
+		right, notes, err := converse(ours, "ann", "cookie", []byte("pw"))
+		if err != nil || right != want || len(notes) != 1 || notes[0] != "hello" || <-got != "ann\ncookie\npw\n" {
 			t.Error(answer, right, err)
 		}
 	}
 	ours, helper := net.Pipe()
 	go func() { bufio.NewReader(helper).ReadString('\n'); helper.Close() }()
-	if right, err := converse(ours, "ann", "cookie", nil); right || err == nil {
+	if right, _, err := converse(ours, "ann", "cookie", nil); right || err == nil {
 		t.Error("a helper that stops approves nothing")
 	}
 }

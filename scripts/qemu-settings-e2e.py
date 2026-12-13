@@ -102,7 +102,10 @@ class Settings:
         assert code and reason in text, f"{script!r} gives {code}: {text}"
 
     def terminal(self, user, command, answers, code=0, timeout=40):
-        got, out, err = self.vm.execute(["/usr/bin/python3", "-c", TERMINAL, json.dumps(["runuser", "-l", user, "-c", command]),
+        got, out, err = self.vm.execute(["/usr/bin/python3", "-c", TERMINAL, 
+                                         # runuser -c would take the terminal away.
+                                         json.dumps(["setpriv", "--reuid", user, "--regid", user, "--init-groups", "--reset-env",
+                                                     "/bin/bash", "-c", command]),
                                          json.dumps(answers), str(timeout)], timeout=timeout + 20)
         text = (out + err).decode(errors="replace")
         assert got == code, f"{user}: {command!r} gives {got}, not {code}: {text}"
@@ -133,7 +136,8 @@ class Settings:
 
     def basics(self):
         self.step("what was chosen at installation is in place")
-        self.guest("for i in $(seq 120); do systemctl is-active -q baseline-update-health && exit 0; systemctl is-failed -q baseline-update-health && break; sleep 2; done; journalctl -b -u baseline-update-health --no-pager; exit 1", 300)
+        self.guest("for i in $(seq 120); do case $(systemctl show -P Result -P ExecMainExitTimestampMonotonic -P ActiveState baseline-update-health | sort | xargs) in "
+                   "'0 '*) ;; *inactive*success) exit 0;; *failed*) break;; esac; sleep 2; done; journalctl -b -u baseline-update-health --no-pager; exit 1", 300)
         self.same("cat /etc/hostname /etc/locale.conf /etc/vconsole.conf", "attic\nLANG=en_US.UTF-8\nKEYMAP=us")
         self.same("readlink -f /etc/localtime", "/usr/share/zoneinfo/Europe/Lisbon")
         self.same("systemctl --failed --plain --no-legend", "")
@@ -167,12 +171,17 @@ class Settings:
         self.same("readlink -f /etc/localtime", "/usr/share/zoneinfo/Asia/Tokyo")
         self.terminal(USER, "system-config set time zone=UTC", [["Password for " + USER, "wrong\n"]] + [["That was not right", "wrong\n"]] * 2, code=1)
         # Another user is asked for the administrator's.
-        self.terminal("eve", "system-config set time zone=UTC", [["Password for " + USER, "eve pass 1\n"], ["That was not right", "\x03"]], code=1)
+        self.terminal("eve", "system-config set time zone=UTC", [["Password for " + USER, "eve pass 1\n"], ["account is locked", "\x03"]], code=1)
         self.same("readlink -f /etc/localtime", "/usr/share/zoneinfo/Asia/Tokyo")
+        self.guest("faillock --user " + USER + " --reset")  # as ten minutes of waiting does
         # Without a terminal there is nobody to ask, and no way around it.
         self.fails("runuser -u eve -- system-config set time zone=UTC </dev/null", "")
         self.same("readlink -f /etc/localtime", "/usr/share/zoneinfo/Asia/Tokyo")
         self.same("runuser -u eve -- system-config show time >/dev/null && echo reads", "reads")
+        # Not while that user is logged in; right after logging out is fine.
+        self.guest("systemd-run --quiet --unit eve-login -p PAMName=login -p User=eve sleep 300 && sleep 1")
+        self.fails("system-config --yes do users/users/eve remove files=on", "is logged in")
+        self.guest("systemctl stop eve-login")
         self.guest("system-config --yes do users/users/eve remove files=on && ! getent passwd eve && test ! -e /home/eve")
 
     def network(self):

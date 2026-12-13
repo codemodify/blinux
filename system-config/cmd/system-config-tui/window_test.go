@@ -119,7 +119,7 @@ func TestChangeASettingByKeyboard(t *testing.T) {
 	gone(t, d, "City01")
 	t.Log("\n" + d.Screen())
 	d.Press("enter")
-	see(t, d, "Europe/Paris  ▾")
+	see(t, d, "│  Europe/Paris")
 	d.Press("ctrl+s")
 	gone(t, d, "Apply")
 	if m.zone() != "Europe/Paris" {

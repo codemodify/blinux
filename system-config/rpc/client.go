@@ -188,7 +188,19 @@ func (b Both) History(ctx context.Context) ([]engine.Entry, *engine.Pending, err
 	for i := range own {
 		own[i].ID = -own[i].ID
 	}
-	all := append(machine, own...)
-	slices.SortStableFunc(all, func(x, y engine.Entry) int { return y.Time.Compare(x.Time) })
-	return all, pending, err
+	return merge(machine, own), pending, err
+}
+
+// merge joins two histories, newest first. Each keeps its own order, as the
+// clock may have been set back between two changes; time only interleaves them.
+func merge(a, b []engine.Entry) []engine.Entry {
+	var all []engine.Entry
+	for len(a) > 0 && len(b) > 0 {
+		if b[0].Time.After(a[0].Time) {
+			all, b = append(all, b[0]), b[1:]
+		} else {
+			all, a = append(all, a[0]), a[1:]
+		}
+	}
+	return append(append(all, a...), b...)
 }

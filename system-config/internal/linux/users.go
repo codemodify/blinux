@@ -77,6 +77,22 @@ func (p users) lastAdministrator(ctx context.Context, name string) (bool, error)
 	return true, nil
 }
 
+// loggedOut refuses a user who is logged in. After a logout the user's background
+// services run on for a while and would block the removal, so they are stopped.
+func (p users) loggedOut(ctx context.Context, name string) error {
+	// It fails for a user with nothing running.
+	out, err := p.h.Run(ctx, "", "loginctl", "show-user", name, "--property=UID", "--property=State", "--value")
+	f := strings.Fields(out)
+	if err != nil || len(f) != 2 {
+		return nil
+	}
+	if f[1] != "closing" {
+		return Errorf("", "%s is logged in, or has programs running. Log that user out first", name)
+	}
+	_, err = p.h.Run(ctx, "", "systemctl", "stop", "user@"+f[0]+".service")
+	return err
+}
+
 func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 	run := func(name string, args ...string) error {
 		_, err := p.h.Run(ctx, "", name, args...)
@@ -122,6 +138,9 @@ func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 	case "password":
 		return nil, password(c.Key)
 	case "remove":
+		if err := p.loggedOut(ctx, c.Key); err != nil {
+			return nil, err
+		}
 		if c.Values["files"] == On {
 			return nil, run("userdel", "--remove", c.Key)
 		}
