@@ -166,6 +166,10 @@ only through the settings part described above.
 - **The base is not chosen yet.** Options are compared, with a small trial of each
   serious one, before window manager work starts. A base should run on Intel and AMD
   graphics, support older X11 apps, and let our Go program decide how windows behave.
+- **The owner's `worldr` project is one of the options.** It already runs Wayland and
+  X11 apps, draws blur itself and keeps window logic in Go. It is not yet proven on
+  physical screens, supports only US keyboards, and lacks the protocols for panels,
+  lock screens and screen sharing. Choosing it means maintaining the display layer.
 - A restart of our window manager should not close the user's apps.
 - Hyprland remains the stand-in until this is usable every day.
 
