@@ -32,10 +32,14 @@ pciutils
 usbutils
 logrotate
 
+# All languages, for choosing one on a read-only system
+glibc-locales
+
 # Network. iptables is named so that pacman never asks which variant to use.
 iwd
 systemd-resolvconf
 iptables
+nftables
 
 # Bluetooth, sound and storage services, usable without a desktop
 bluez

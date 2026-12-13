@@ -1,7 +1,7 @@
 # Baseline's own software. Run scripts/build-packages.sh, which sets BASELINE_SOURCE,
 # BASELINE_VERSION and the signing key.
 pkgbase=baseline
-pkgname=(baseline baseline-update baseline-sandbox baseline-keyring)
+pkgname=(baseline baseline-update baseline-sandbox baseline-keyring system-config baseline-installer)
 pkgver=${BASELINE_VERSION:?}
 pkgrel=1
 arch=(x86_64)
@@ -15,13 +15,17 @@ build() {
   (cd "$BASELINE_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/baseline-update" ./cmd/baseline-update)
   (cd "$BASELINE_SOURCE/sandbox" && CGO_ENABLED=1 go build -o "$srcdir/baseline-sandbox" ./cmd/baseline-sandbox)
   (cd "$BASELINE_SOURCE/sandbox" && CGO_ENABLED=0 go build -o "$srcdir/baseline-sandbox-init" ./cmd/baseline-sandbox-init)
+  # These use goframework from the workspace that build-packages.sh prepares.
+  unset GOWORK
+  (cd "$BASELINE_SOURCE/system-config" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
+  (cd "$BASELINE_SOURCE/installer" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
 }
 
 package_baseline() {
   pkgdesc="The complete Baseline Linux base system"
   arch=(any)
   mapfile -t depends < <(sed 's/#.*//' "$BASELINE_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
-  depends+=(baseline-update baseline-sandbox baseline-keyring)
+  depends+=(baseline-update baseline-sandbox baseline-keyring system-config)
 }
 
 package_baseline-update() {
@@ -58,4 +62,22 @@ package_baseline-keyring() {
   depends=(pacman)
   install=baseline-keyring.install
   install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" "$BASELINE_KEYRING/baseline.gpg" "$BASELINE_KEYRING/baseline-trusted"
+}
+
+package_system-config() {
+  pkgdesc="Shows and changes a machine's settings from a terminal"
+  depends=(iproute2 nftables polkit systemd util-linux)
+  optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'udisks2: USB drives' 'glibc-locales: all languages')
+  local from="$BASELINE_SOURCE/system-config"
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/systemd/*.service
+  install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" "$from/policy/org.baselinelinux.system-config.policy"
+  # An update without working settings or firewall is refused.
+  install -Dm755 "$from/health/20-system-config" "$pkgdir/usr/lib/baseline/health.d/20-system-config"
+}
+
+package_baseline-installer() {
+  pkgdesc="Installs Baseline Linux from a terminal window"
+  depends=(baseline-update kbd systemd)
+  install -Dm755 "$srcdir/baseline-install-tui" "$pkgdir/usr/bin/baseline-install-tui"
 }

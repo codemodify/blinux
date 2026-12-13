@@ -17,6 +17,11 @@ func install(args []string) error {
 	fs := flag.NewFlagSet("baseline-install", flag.ContinueOnError)
 	disk := fs.String("disk", "", "disk to erase")
 	user := fs.String("user", "user", "administrator account")
+	var machine machineSettings
+	fs.StringVar(&machine.Hostname, "hostname", "baseline", "name of the machine")
+	fs.StringVar(&machine.Language, "language", "C.UTF-8", "language of programs, such as en_US.UTF-8")
+	fs.StringVar(&machine.Keyboard, "keyboard", "us", "keyboard layout of the terminal")
+	fs.StringVar(&machine.Zone, "timezone", "UTC", "time zone, such as Europe/Paris")
 	passwordStdin := fs.Bool("password-stdin", false, "read account password from stdin")
 	yes := fs.Bool("yes", false, "explicitly authorize erasing the selected disk")
 	if err := fs.Parse(args); err != nil {
@@ -27,6 +32,10 @@ func install(args []string) error {
 	}
 	if !regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`).MatchString(*user) {
 		return errors.New("invalid user name")
+	}
+	// The installer image has the same choices as the system it installs.
+	if err := machine.check("/"); err != nil {
+		return err
 	}
 	if !*passwordStdin {
 		return errors.New("provide the initial user password with --password-stdin; root login stays locked")
@@ -156,7 +165,7 @@ func install(args []string) error {
 	if err = sandbox(root, "/usr/bin/passwd", "--lock", "root"); err != nil {
 		return err
 	}
-	for p, content := range map[string]string{"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-baseline.network": "[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "etc/hostname": "baseline\n", "etc/locale.conf": "LANG=C.UTF-8\n", "usr/lib/os-release": "NAME=\"Baseline Linux\"\nID=baselinelinux\nID_LIKE=arch\nPRETTY_NAME=\"Baseline Linux\"\n"} {
+	for p, content := range map[string]string{"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-baseline.network": "# system-config: default\n[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "usr/lib/os-release": "NAME=\"Baseline Linux\"\nID=baselinelinux\nID_LIKE=arch\nPRETTY_NAME=\"Baseline Linux\"\n"} {
 		mode := os.FileMode(0644)
 		if strings.Contains(p, "sudoers") {
 			mode = 0440
@@ -164,6 +173,9 @@ func install(args []string) error {
 		if err = durableWrite(filepath.Join(root, p), []byte(content), mode); err != nil {
 			return err
 		}
+	}
+	if err = machine.write(root); err != nil {
+		return err
 	}
 	if err = sandbox(root, "/usr/bin/systemd-machine-id-setup"); err != nil {
 		return err

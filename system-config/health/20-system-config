@@ -1,0 +1,9 @@
+#!/bin/sh
+# The settings service answers, and the firewall is in place.
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  answer="$(system-config show machine 2>&1)" && break
+  answer="settings: $answer"
+  sleep 1
+done
+case "$answer" in settings:*) echo "$answer"; exit 1 ;; esac
+systemctl is-active --quiet system-config-firewall.service || { echo "the firewall rules are not loaded"; exit 1; }

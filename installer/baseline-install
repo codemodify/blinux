@@ -2,10 +2,14 @@
 # Fresh installation only. Interactively select a reviewed disk or accept an
 # explicit --disk for automation. Never infer a target or ship credentials.
 set -euo pipefail
-disk="" user_name="user" confirm=0 password_stdin=0
+disk="" user_name="user" confirm=0 password_stdin=0 machine=()
 usage() {
   cat <<'EOF'
 Usage: baseline-install [--disk /dev/DEVICE] [--user NAME] [--yes] [--password-stdin]
+                        [--hostname NAME] [--language en_US.UTF-8] [--keyboard us]
+                        [--timezone Europe/Paris]
+
+baseline-install-tui asks the same in a window.
 
 Without --disk, an interactive terminal lists eligible disks and asks which one
 to erase. Automation must pass --disk explicitly.
@@ -21,6 +25,7 @@ while (($#)); do
   case "$1" in
     --disk) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; disk="$2"; shift 2 ;;
     --user) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; user_name="$2"; shift 2 ;;
+    --hostname|--language|--keyboard|--timezone) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; machine+=("$1" "$2"); shift 2 ;;
     --yes) confirm=1; shift ;;
     --password-stdin) password_stdin=1; shift ;;
     --help|-h) usage; exit 0 ;;
@@ -65,7 +70,7 @@ if [[ -e /etc/systemd/system/pacman-init.service ]]; then
   systemctl start pacman-init.service
 fi
 if [[ "$password_stdin" -eq 1 ]]; then
-  exec "$engine" internal-install --disk "$disk" --user "$user_name" --yes --password-stdin
+  exec "$engine" internal-install --disk "$disk" --user "$user_name" "${machine[@]}" --yes --password-stdin
 fi
 [[ -t 0 ]] || { printf '%s\n' 'Use --password-stdin when no terminal is available.' >&2; exit 2; }
 read -r -s -p "Password for $user_name: " password
@@ -73,5 +78,5 @@ printf '\n'
 read -r -s -p 'Repeat password: ' repeated
 printf '\n'
 [[ -n "$password" && "$password" == "$repeated" ]] || { printf '%s\n' 'Passwords must match and be nonempty.' >&2; exit 2; }
-printf '%s\n' "$password" | "$engine" internal-install --disk "$disk" --user "$user_name" --yes --password-stdin
+printf '%s\n' "$password" | "$engine" internal-install --disk "$disk" --user "$user_name" "${machine[@]}" --yes --password-stdin
 unset password repeated

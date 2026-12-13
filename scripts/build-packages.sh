@@ -21,6 +21,14 @@ mkdir -p "$build/keyring" "$build/repository"
 gpg --batch --yes --output "$build/keyring/baseline.gpg" --export "$key"
 printf '%s:4:\n' "$key" >"$build/keyring/baseline-trusted"
 
+# The settings and installer programs build against the local goframework until the
+# version they need is published.
+framework="${GOFRAMEWORK:-$HOME/go/src/goframework.io}"
+for module in system-config installer; do
+  python3 "$framework/tools/app-workspace.py" "$root/$module" >/dev/null
+done
+(cd "$root/installer" && go work use ../system-config)
+
 work="$(mktemp -d "$build/makepkg.XXXXXX")"
 trap 'rm -rf "$work"; gpgconf --kill all 2>/dev/null || true' EXIT
 cp "$root/packaging/PKGBUILD" "$root/packaging/baseline-keyring.install" "$work/"

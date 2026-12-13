@@ -316,7 +316,7 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 	if err := os.MkdirAll(filepath.Join(root, "etc/systemd/system/multi-user.target.wants"), 0755); err != nil {
 		return err
 	}
-	for _, unit := range []string{"baseline-update-health.service", "systemd-networkd.service", "systemd-resolved.service", "iwd.service", "qemu-guest-agent.service", "systemd-timesyncd.service"} {
+	for _, unit := range []string{"baseline-update-health.service", "systemd-networkd.service", "systemd-resolved.service", "iwd.service", "qemu-guest-agent.service", "systemd-timesyncd.service", "system-configd.service"} {
 		link := filepath.Join(root, "etc/systemd/system/multi-user.target.wants", unit)
 		_ = os.Remove(link)
 		if err := os.Symlink("/usr/lib/systemd/system/"+unit, link); err != nil {
@@ -341,6 +341,14 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 		if err := os.Symlink("/usr/lib/systemd/system/getty@.service", filepath.Join(dir, unit)); err != nil {
 			return err
 		}
+	}
+	firewall := filepath.Join(root, "etc/systemd/system/sysinit.target.wants/system-config-firewall.service")
+	if err := os.MkdirAll(filepath.Dir(firewall), 0755); err != nil {
+		return err
+	}
+	_ = os.Remove(firewall)
+	if err := os.Symlink("/usr/lib/systemd/system/system-config-firewall.service", firewall); err != nil {
+		return err
 	}
 	for _, unit := range []string{"baseline-update-watchdog.timer"} {
 		source := "/usr/lib/systemd/system/" + unit

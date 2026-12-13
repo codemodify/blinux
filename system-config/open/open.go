@@ -16,18 +16,30 @@ import (
 // Ask shows a question for a password; ok is false when the person gives up.
 type Ask = polkit.Ask
 
-// Settings connects to the machine's settings and opens the user's own. ask is
-// used when a change needs an administrator's password.
-func Settings(ask Ask) (rpc.Service, error) {
+// stateDir is where the record of the user's own changes goes. Root's home may be
+// on a read-only system.
+func stateDir() (string, error) {
+	if os.Geteuid() == 0 {
+		return "/var/lib/system-config/root", nil
+	}
 	state := os.Getenv("XDG_STATE_HOME")
 	if !filepath.IsAbs(state) {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		state = filepath.Join(home, ".local/state")
 	}
-	state = filepath.Join(state, "system-config")
+	return filepath.Join(state, "system-config"), nil
+}
+
+// Settings connects to the machine's settings and opens the user's own. ask is
+// used when a change needs an administrator's password.
+func Settings(ask Ask) (rpc.Service, error) {
+	state, err := stateDir()
+	if err != nil {
+		return nil, err
+	}
 	own, err := engine.New(state, linux.User(linux.NewHost(state))...)
 	if err != nil {
 		return nil, err

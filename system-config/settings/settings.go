@@ -78,12 +78,20 @@ type Field struct {
 	Max      int64    `json:"max,omitempty"`
 }
 
+// FindOption finds a choice by its value.
+func FindOption(options []Option, value string) (Option, bool) {
+	for _, o := range options {
+		if o.Value == value {
+			return o, true
+		}
+	}
+	return Option{}, false
+}
+
 // Show is a value as a person reads it.
 func (f Field) Show(value string) string {
-	for _, o := range f.Options {
-		if o.Value == value {
-			return o.Label()
-		}
+	if o, ok := FindOption(f.Options, value); ok {
+		return o.Label()
 	}
 	return value
 }
