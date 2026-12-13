@@ -16,14 +16,17 @@ contents matter. The design and its state are in [design.md](design.md).
 
 | Command | Purpose |
 |---|---|
-| `baseline-install` | Install to a disk, from the installer image |
+| `system-config` | Show and change settings, see [docs/system-config.md](docs/system-config.md) |
+| `system-config-tui` | The same in a window |
+| `baseline-install-tui` | Install to a disk. The installer image opens it by itself |
+| `baseline-install` | Install to a disk from the command line or a script |
 | `sudo baseline-update` | Prepare the latest system for the next restart |
 | `sudo baseline-update back` | Return to the previous system |
 | `baseline-update status` | Show the systems on this machine |
 | `baseline-sandbox` | Install and run sandboxed apps, see [docs/sandbox.md](docs/sandbox.md) |
 
-Extra Arch packages that cannot run in a sandbox, such as drivers, go one per line into
-`/etc/baseline/extra-packages.txt`. The next update builds them into the new system.
+Arch packages that cannot run in a sandbox, such as drivers, are added with
+`system-config do updates add name=PACKAGE`. The next update builds them into the new system.
 
 ## Layout
 
@@ -31,7 +34,8 @@ Extra Arch packages that cannot run in a sandbox, such as drivers, go one per li
 |---|---|
 | `updater/` | Install, update and boot selection |
 | `sandbox/` | Sandboxed apps |
-| `installer/` | Disk selection and the installer command |
+| `system-config/` | Settings: the engine, the Linux part, command line and window |
+| `installer/` | The installer window and command |
 | `packages/` | Arch packages in the system and on the installer image |
 | `packaging/` | How Baseline's own software becomes pacman packages |
 | `iso/` | The installer image |
@@ -44,6 +48,8 @@ Needs an Arch machine with `archiso`, Go and `libseccomp`. Nothing runs as root.
 ```sh
 (cd updater && go vet ./... && go test -race ./...)
 (cd sandbox && go vet ./... && go test -race ./...)
+(cd system-config && go vet ./... && go test -race ./...)
+(cd installer && go vet ./... && go test -race ./...)
 python3 installer/baseline-install-layout_test.py
 
 scripts/build-iso.sh                       # build/out/*.iso, from current Arch
@@ -56,6 +62,17 @@ scripts/build-iso.sh --arch-date 2026-11-22
 scripts/qemu-generation-e2e.py --iso build/out/*.iso --out build/e2e \
   --baseline-date 2026-11-22 --update-date 2026-12-12
 ```
+
+The settings test installs through the installer window, then changes settings from the
+command line and the window. It works with either image:
+
+```sh
+scripts/qemu-settings-e2e.py --iso build/out/*.iso --out build/settings
+```
+
+`system-config` and `installer` use goframework from a local checkout:
+`$GOFRAMEWORK`, or `~/go/src/goframework.io`. `scripts/build-packages.sh` writes the
+`go.work` files for it.
 
 The build signs packages with a development key that it creates in `.dev-key`. That
 folder is never committed, and the key is not meant for public releases.

@@ -3,9 +3,10 @@
 Approved by the owner as the starting point, 2026-12-13. The code comes from a
 prototype in the sibling repository `codalinux`.
 
-**State:** step 1 works in a virtual machine: install without a network, update, reject
-a bad update, go back. It has not run on a physical machine yet. The definition file,
-the terminal installer UI, disk encryption and Secure Boot are not built.
+**State:** steps 1 and 2 work in a virtual machine: install from a window without a
+network, change settings, update, reject a bad update, go back. Nothing has run on a
+physical machine yet. Bluetooth and sound are tested only against stand-ins.
+The definition file, disk encryption, Secure Boot and printer settings are not built.
 
 ## Goals
 
