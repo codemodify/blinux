@@ -44,26 +44,24 @@ func TestCoreTargetProtectsPendingCoreAndUnconfirmedBoot(t *testing.T) {
 	}
 }
 
-func TestPendingDesktopDoesNotPreventNextCoreBuild(t *testing.T) {
+func TestPendingInSameSlotDoesNotPreventNextBuild(t *testing.T) {
 	s, st, a := testStore(t)
-	desktop := a
-	desktop.ID = "new-desktop"
-	desktop.Desktop = "desktop-2"
-	if err := s.put(desktop); err != nil {
+	pending := a
+	pending.ID = "new-pending"
+	if err := s.put(pending); err != nil {
 		t.Fatal(err)
 	}
-	st.Pending = desktop.ID
+	st.Pending = pending.ID
 	slot, err := s.coreTarget(st, a)
 	if err != nil || slot != "b" {
-		t.Fatalf("pending desktop ordering: %s %v", slot, err)
+		t.Fatalf("pending ordering: %s %v", slot, err)
 	}
 }
 
 func TestFailedOperationPreservesEarlierSelection(t *testing.T) {
 	s, st, a := testStore(t)
 	pending := a
-	pending.ID = "pending-desktop"
-	pending.Desktop = "desktop-2"
+	pending.ID = "pending-system"
 	if err := s.put(pending); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +126,7 @@ func TestCoreDefaultsDoNotResetCredentials(t *testing.T) {
 	if err != nil || link != "/run/systemd/resolve/stub-resolv.conf" {
 		t.Fatalf("DNS default %q %v", link, err)
 	}
-	if !exists(filepath.Join(root, "etc/sudoers.d/coda-wheel")) {
+	if !exists(filepath.Join(root, "etc/sudoers.d/baseline-wheel")) {
 		t.Fatal("admin sudo policy missing from candidate defaults")
 	}
 }

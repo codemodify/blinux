@@ -40,7 +40,7 @@ func networkRules(policy string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString("table inet coda_sandbox {\n chain output { type filter hook output priority 0; policy drop;\n oifname \"lo\" accept\n")
+	b.WriteString("table inet baseline_sandbox {\n chain output { type filter hook output priority 0; policy drop;\n oifname \"lo\" accept\n")
 	// DNS is supplied by the unprivileged transport, never an arbitrary
 	// application-selected host socket. No service ports are published.
 	b.WriteString(" ip daddr 10.0.2.3 udp dport 53 accept\n ip daddr 10.0.2.3 tcp dport 53 accept\n ip6 daddr { fec0::3, fd00::3 } udp dport 53 accept\n ip6 daddr { fec0::3, fd00::3 } tcp dport 53 accept\n")
@@ -255,7 +255,7 @@ func (h *networkHandle) monitor(policy, initial string) {
 		current, e := networkRules(policy)
 		if err != nil || e != nil || current != initial {
 			h.cmd.Process.Kill()
-			fmt.Fprintln(os.Stderr, "coda-sandbox: network addresses changed or monitoring failed; network transport disconnected. Restart the program to apply current network policy.")
+			fmt.Fprintln(os.Stderr, "baseline-sandbox: network addresses changed or monitoring failed; network transport disconnected. Restart the program to apply current network policy.")
 			return
 		}
 	}

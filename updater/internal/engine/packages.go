@@ -14,24 +14,9 @@ import (
 	"time"
 )
 
-const installedGreetdConfig = `[terminal]
-vt = 1
-
-[default_session]
-command = "/usr/bin/dbus-run-session /usr/bin/cage -s -mlast -d -- /usr/bin/regreet"
-user = "greeter"
-`
-
-func packageSeeds(desktop bool) ([]string, error) {
-	dir := "/usr/local/share/codalinux/packages"
-	names := []string{"base.txt", "core-slot.txt", "network.txt", "sandbox.txt"}
-	if desktop {
-		if exists(filepath.Join(dir, "system.txt")) {
-			names = []string{"system.txt"}
-		} else {
-			names = append(names, "desktop.txt", "hardware.txt")
-		}
-	}
+func packageSeeds() ([]string, error) {
+	dir := "/usr/share/baseline/packages"
+	names := []string{"system.txt"}
 	seen := map[string]bool{}
 	var pkgs []string
 	for _, name := range names {
@@ -118,12 +103,12 @@ func acquireOffline(work, cache, source string) ([]string, error) {
 // acquire resolves and downloads into an empty package database. The same
 // repository metadata and exact authenticated archives are used for installation.
 // It never refreshes metadata after acquiring any part of this transaction.
-func acquire(work string, desktop bool) ([]string, error) {
-	return acquireWithCache(work, desktop, "")
+func acquire(work string) ([]string, error) {
+	return acquireWithCache(work, "")
 }
 
-func acquireWithCache(work string, desktop bool, cache string) ([]string, error) {
-	pkgs, err := packageSeeds(desktop)
+func acquireWithCache(work string, cache string) ([]string, error) {
+	pkgs, err := packageSeeds()
 	if err != nil {
 		return nil, err
 	}
@@ -142,10 +127,10 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 		}
 	}
 	if cache == "" {
-		cache = os.Getenv("CODA_PACKAGE_CACHE")
+		cache = os.Getenv("BASELINE_PACKAGE_CACHE")
 	}
 	if cache == "" {
-		cache = "/var/cache/coda-update/packages"
+		cache = "/var/cache/baseline-update/packages"
 		if exists(Metadata + "/installation.json") {
 			cache = Data + "/cache/arch"
 		}
@@ -259,7 +244,7 @@ func syncRepositoryMetadata(args []string) error {
 	}
 	text := strings.TrimSpace(string(out))
 	if strings.Contains(strings.ToLower(text), "could not resolve host") {
-		return errors.New("network name resolution is unavailable; connect Ethernet or Wi-Fi, then rerun coda-update")
+		return errors.New("network name resolution is unavailable; connect Ethernet or Wi-Fi, then rerun baseline-update")
 	}
 	lines := strings.Split(text, "\n")
 	if len(lines) > 8 {
@@ -351,11 +336,11 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	if preserveAccounts {
 		options += "NoExtract = etc/passwd etc/shadow etc/group etc/gshadow etc/subuid etc/subgid\n"
 	}
-	if err := durableWrite(filepath.Join(root, "etc/coda-install-pacman.conf"), []byte(options), 0600); err != nil {
+	if err := durableWrite(filepath.Join(root, "etc/baseline-install-pacman.conf"), []byte(options), 0600); err != nil {
 		return err
 	}
-	defer os.Remove(filepath.Join(root, "etc/coda-install-pacman.conf"))
-	args := []string{"/usr/bin/pacman", "--config", "/etc/coda-install-pacman.conf", "--noconfirm", "--overwrite", "*", "-U"}
+	defer os.Remove(filepath.Join(root, "etc/baseline-install-pacman.conf"))
+	args := []string{"/usr/bin/pacman", "--config", "/etc/baseline-install-pacman.conf", "--noconfirm", "--overwrite", "*", "-U"}
 	for _, p := range archives {
 		args = append(args, "/var/cache/pacman/pkg/"+filepath.Base(p))
 	}
@@ -369,8 +354,24 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	return os.MkdirAll(filepath.Join(root, "var/cache/pacman/pkg"), 0755)
 }
 
-func installCodaPayload(root string) error {
-	// Coda artifacts have their own manifests. Do not copy arbitrary active-root
+// baselineFiles are Baseline's own files besides the updater itself. They are
+// copied from the running system only until Baseline ships as a signed package;
+// until then an update cannot deliver fixes to them.
+var baselineFiles = []string{
+	"usr/bin/baseline-install",
+	"usr/lib/baseline/baseline-install-layout.py",
+	"usr/lib/baseline/baseline-sandbox",
+	"usr/lib/baseline/baseline-sandbox-init",
+	"usr/lib/initcpio/install/baseline-state",
+	"usr/lib/initcpio/hooks/baseline-state",
+	"usr/lib/systemd/system/baseline-update-health.service",
+	"usr/lib/systemd/system/baseline-update-watchdog.service",
+	"usr/lib/systemd/system/baseline-update-watchdog.timer",
+	"usr/lib/systemd/system.conf.d/60-baseline-watchdog.conf",
+}
+
+func installBaselinePayload(root string) error {
+	// Baseline artifacts have their own manifests. Do not copy arbitrary active-root
 	// package files or kernel modules into the newly installed Arch filesystem.
 	// Read our own executable in this process: spawning cp /proc/self/exe would
 	// copy cp instead. A deliberately launched newer engine must construct the
@@ -379,122 +380,40 @@ func installCodaPayload(root string) error {
 	if err != nil {
 		return err
 	}
-	if err = durableWrite(filepath.Join(root, "usr/local/bin/coda-update"), binary, 0755); err != nil {
+	if err = durableWrite(filepath.Join(root, "usr/bin/baseline-update"), binary, 0755); err != nil {
 		return err
 	}
-	for _, p := range []string{
-		"usr/local/bin/coda-update", "usr/local/bin/coda-install", "usr/local/bin/coda-sandbox",
-		"usr/local/bin/system-config", "usr/local/bin/system-configd", "usr/local/bin/system-config-apply",
-		"usr/local/bin/system-config-report", "usr/local/bin/system-config-tui", "usr/local/bin/system-config-gui",
-		"usr/local/bin/coda-hyprland", "usr/local/bin/coda-hyprlock", "usr/local/bin/coda-hyprpaper",
-		"usr/local/bin/coda-hypr-ws", "usr/local/bin/coda-wallpaper", "usr/local/bin/coda-ags",
-		"usr/local/bin/coda-settings", "usr/local/bin/ags", "usr/local/bin/astal",
-		"usr/local/lib/codalinux/coda-sandbox", "usr/local/lib/codalinux/coda-sandbox-init",
-		"usr/local/lib/codalinux/system-config-apply-launch", "usr/local/lib/codalinux/system-config-gui",
-		"usr/lib/initcpio/install/coda-state", "usr/lib/initcpio/hooks/coda-state",
-		"usr/lib/systemd/system/coda-update-health.service", "usr/lib/systemd/system/coda-update-watchdog.service",
-		"usr/lib/systemd/system/coda-update-watchdog.timer",
-		"usr/share/wayland-sessions/codalinux-hyprland.desktop",
-		"usr/share/backgrounds/codalinux/default.png",
-	} {
-		if p == "usr/local/bin/coda-update" {
-			continue
-		}
-		src := "/" + p
-		if exists(src) {
-			if err := copyFile(src, filepath.Join(root, p)); err != nil {
-				return err
-			}
+	for _, p := range baselineFiles {
+		if err := copyFile("/"+p, filepath.Join(root, p)); err != nil {
+			return fmt.Errorf("required Baseline file %s: %w", p, err)
 		}
 	}
-	if err := copyTree("/usr/local/share/codalinux/packages", filepath.Join(root, "usr/local/share/codalinux/packages")); err != nil {
+	// The runtime finds its start gate next to the real program.
+	link := filepath.Join(root, "usr/bin/baseline-sandbox")
+	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	for _, p := range []string{
-		"usr/local/share/codalinux/ags", "usr/local/share/codalinux/input-help.txt",
-		"usr/local/share/ags", "usr/local/share/glib-2.0", "usr/local/lib/girepository-1.0",
-		"usr/local/lib/hyprland", "etc/xdg/hypr", "etc/greetd",
-		"etc/ld.so.conf.d/codalinux-usr-local.conf",
-		"etc/systemd/system/system-config-apply.service", "etc/systemd/user/system-configd.service",
-		"etc/systemd/user/system-config-report.service", "etc/systemd/system/system-config-apply.service.d",
-		"usr/share/polkit-1/actions/org.codalinux.system-config.policy",
-		"usr/share/polkit-1/rules.d/49-codalinux-system-config.rules",
-	} {
-		src := "/" + p
-		if !exists(src) {
-			continue
-		}
-		info, err := os.Stat(src)
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			err = copyTree(src, filepath.Join(root, p))
-		} else {
-			err = copyFile(src, filepath.Join(root, p))
-		}
-		if err != nil {
-			return err
-		}
-	}
-	for _, pattern := range []string{"/usr/local/lib/libastal*", "/usr/share/applications/coda*.desktop", "/usr/share/applications/system-config*.desktop"} {
-		matches, err := filepath.Glob(pattern)
-		if err != nil {
-			return err
-		}
-		for _, src := range matches {
-			info, err := os.Stat(src)
-			if err != nil {
-				return err
-			}
-			dst := filepath.Join(root, strings.TrimPrefix(src, "/"))
-			if info.IsDir() {
-				err = copyTree(src, dst)
-			} else {
-				err = copyFile(src, dst)
-			}
-			if err != nil {
-				return err
-			}
-		}
-	}
-	// The live ISO autologin is never valid on an installed machine. ReGreet
-	// authenticates an ordinary account and launches the selected Coda session.
-	if err := durableWrite(filepath.Join(root, "etc/greetd/config.toml"), []byte(installedGreetdConfig), 0644); err != nil {
+	if err := os.Symlink("../lib/baseline/baseline-sandbox", link); err != nil {
 		return err
 	}
-	if exists("/usr/lib/systemd/system.conf.d/60-coda-watchdog.conf") {
-		if err := copyFile("/usr/lib/systemd/system.conf.d/60-coda-watchdog.conf", filepath.Join(root, "usr/lib/systemd/system.conf.d/60-coda-watchdog.conf")); err != nil {
-			return err
-		}
+	if err := copyTree("/usr/share/baseline/packages", filepath.Join(root, "usr/share/baseline/packages")); err != nil {
+		return err
 	}
 	if err := sandbox(root, "/usr/bin/ldconfig"); err != nil {
 		return fmt.Errorf("refresh candidate dynamic-linker cache: %w", err)
 	}
-	for _, p := range []string{"/usr/local/bin/ags", "/usr/local/bin/astal", "/usr/local/lib/codalinux/system-config-gui", "/usr/local/lib/hyprland/libhyprbars.so"} {
-		if !exists(filepath.Join(root, strings.TrimPrefix(p, "/"))) {
-			continue
-		}
-		cmd := sandboxCommand(context.Background(), root, "/usr/bin/ldd", p)
-		out, err := cmd.CombinedOutput()
-		if err != nil || strings.Contains(string(out), "not found") {
-			return fmt.Errorf("Coda component is incompatible with resolved Arch libraries: %s: %s", p, strings.TrimSpace(string(out)))
-		}
+	out, err := sandboxCommand(context.Background(), root, "/usr/bin/ldd", "/usr/lib/baseline/baseline-sandbox").CombinedOutput()
+	if err != nil || strings.Contains(string(out), "not found") {
+		return fmt.Errorf("the sandbox tool is incompatible with the resolved Arch libraries: %s", strings.TrimSpace(string(out)))
 	}
-
-	for _, p := range []string{"usr/local/bin/coda-update", "usr/local/bin/coda-hyprland", "usr/local/bin/coda-ags", "usr/local/bin/ags", "etc/xdg/hypr/hyprland.lua", "usr/lib/initcpio/hooks/coda-state", "usr/lib/systemd/system/coda-update-health.service"} {
-		if !exists(filepath.Join(root, p)) {
-			return fmt.Errorf("required Coda artifact missing: %s", p)
-		}
-	}
-	if err := durableWrite(filepath.Join(root, "usr/lib/sysusers.d/coda-update.conf"), []byte("u coda-verify - \"Coda update verifier\" / /usr/bin/nologin\n"), 0644); err != nil {
+	if err := durableWrite(filepath.Join(root, "usr/lib/sysusers.d/baseline-update.conf"), []byte("u baseline-verify - \"Baseline update verifier\" / /usr/bin/nologin\n"), 0644); err != nil {
 		return err
 	}
 	return sandbox(root, "/usr/bin/systemd-sysusers")
 }
 
 func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Deployment, work, intent string) error {
-	archives, err := acquire(work, true)
+	archives, err := acquire(work)
 	if err != nil {
 		return err
 	}
@@ -506,7 +425,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = assemble(stage, work, archives, true); err != nil {
 		return err
 	}
-	if err = installCodaPayload(stage); err != nil {
+	if err = installBaselinePayload(stage); err != nil {
 		return err
 	}
 	if err = writeCoreConfiguration(stage, i, d.Core, d.Slot); err != nil {
@@ -539,7 +458,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = buildBoot(stage, filepath.Join(work, "boot"), d); err != nil {
 		return err
 	}
-	if err = bootPublicationSpace(filepath.Join(work, "boot/coda", d.Core)); err != nil {
+	if err = bootPublicationSpace(filepath.Join(work, "boot/baseline", d.Core)); err != nil {
 		return err
 	}
 	varPath := filepath.Join(Data, "state/cores", d.StateOrCore(), "var")
@@ -600,7 +519,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = phase(s, st, "writing inactive core"); err != nil {
 		return err
 	}
-	if err = run("mkfs.ext4", "-F", "-L", "coda-"+d.Slot, dev); err != nil {
+	if err = run("mkfs.ext4", "-F", "-L", "baseline-"+d.Slot, dev); err != nil {
 		return err
 	}
 	mountpoint := filepath.Join(work, "mounted")
@@ -632,206 +551,4 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 		return err
 	}
 	return nil
-}
-
-func desktopCompatible(id string, core map[string]string) (bool, error) {
-	var d Desktop
-	if err := idOK(id); err != nil {
-		return false, err
-	}
-	if err := readJSON(filepath.Join(Data, "desktop-generations", id, "manifest.json"), &d); err != nil {
-		return false, err
-	}
-	for name, version := range d.CorePackages {
-		if name == "linux" || name == "linux-headers" || strings.HasSuffix(name, "-ucode") || strings.HasPrefix(name, "linux-firmware") {
-			continue
-		}
-		if core[name] != version {
-			return false, nil
-		}
-	}
-	return true, nil
-}
-
-func prepareDesktop(s Store, d *Deployment, selected Deployment, work string) error {
-	var prior Desktop
-	if err := readJSON(filepath.Join(Data, "desktop-generations", selected.Desktop, "manifest.json"), &prior); err != nil {
-		return err
-	}
-	// Never silently carry unversioned prototype native plugins into new ABIs.
-	if !prior.Managed {
-		return errors.New("installed desktop contains unmanaged prototype components; a managed desktop source/build manifest is required before upgrading it (current boot selection retained)")
-	}
-	oldRoot := filepath.Join(Data, "desktop-generations", selected.Desktop, "root")
-	want := prior.TreeHash
-	got, err := treeHash(oldRoot)
-	if err != nil {
-		return err
-	}
-	if got != want {
-		return errors.New("installed desktop payload was modified outside its manifest")
-	}
-	archives, err := acquire(work, true)
-	if err != nil {
-		return err
-	}
-	stage := filepath.Join(work, "candidate")
-	if !exists(filepath.Join(work, "accounts")) {
-		if err = seedAccountFiles("/etc", filepath.Join(Data, "state/cores", selected.StateOrCore(), "account-additions"), work); err != nil {
-			return err
-		}
-	}
-	if err = assemble(stage, work, archives, true); err != nil {
-		return err
-	}
-	packages, err := packageInventory(stage)
-	if err != nil {
-		return err
-	}
-	for name, version := range d.Packages {
-		if packages[name] != version {
-			return fmt.Errorf("desktop dependency %s requires %s but next core supplies %s; update core first", name, packages[name], version)
-		}
-	}
-	for name, version := range prior.NativeDependencies {
-		if packages[name] != version {
-			return fmt.Errorf("Coda desktop native component requires a matched rebuild for %s (%s -> %s); current selection retained", name, version, packages[name])
-		}
-	}
-	id := newID()
-	destination := filepath.Join(Data, "desktop-generations", id, "root")
-	if err = os.MkdirAll(destination, 0755); err != nil {
-		return err
-	}
-	for _, name := range []string{"passwd", "shadow", "group", "gshadow"} {
-		if err = copyFile(filepath.Join(stage, "etc", name), filepath.Join(filepath.Dir(destination), "accounts", name)); err != nil {
-			return err
-		}
-	}
-	paths, err := desktopPaths(stage, d.Packages)
-	if err != nil {
-		return err
-	}
-	copyCmd := exec.Command("rsync", "-aHAX", "--numeric-ids", "--no-recursive", "--files-from=-", stage+"/", destination+"/")
-	copyCmd.Stdin = strings.NewReader(strings.Join(paths, "\n") + "\n")
-	copyCmd.Stdout = os.Stdout
-	copyCmd.Stderr = os.Stderr
-	if err = copyCmd.Run(); err != nil {
-		return err
-	}
-	// Custom artifacts may be retained only with exact recorded native dependency
-	// identities. Package files and removed files always come from a clean tree.
-	for _, p := range []string{"usr/local", "etc/xdg", "etc/greetd"} {
-		src := filepath.Join(oldRoot, p)
-		if exists(src) {
-			if err = copyTree(src, filepath.Join(destination, p)); err != nil {
-				return err
-			}
-		}
-	}
-	hash, err := treeHash(destination)
-	if err != nil {
-		return err
-	}
-	manifest := Desktop{Schema: Schema, ID: id, Packages: packages, CorePackages: d.Packages, TreeHash: hash, Managed: true, NativeDependencies: prior.NativeDependencies}
-	if err = writeJSON(filepath.Join(filepath.Dir(destination), "manifest.json"), manifest); err != nil {
-		return err
-	}
-	if err = run("sync", "-f", destination); err != nil {
-		return err
-	}
-	d.Desktop = id
-	if d.Core == selected.Core {
-		if d.State == "" {
-			d.State = d.ID
-		}
-		state := filepath.Join(Data, "state/cores", d.StateOrCore())
-		if err = os.MkdirAll(filepath.Join(state, "var"), 0755); err != nil {
-			return err
-		}
-		// Seed derived state from the isolated build, not a live daemon database.
-		// Deliberate persistent identities/device state have separate shared mounts.
-		if err = copyTree(filepath.Join(stage, "var"), filepath.Join(state, "var")); err != nil {
-			return err
-		}
-		dbusID := filepath.Join(state, "var/lib/dbus/machine-id")
-		if err = os.Remove(dbusID); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if err = os.Symlink("/etc/machine-id", dbusID); err != nil {
-			return err
-		}
-		for _, p := range []string{"var/log", "var/lib/iwd"} {
-			if err = os.MkdirAll(filepath.Join(state, p), 0755); err != nil {
-				return err
-			}
-		}
-		if err = copyTree(filepath.Join(filepath.Dir(destination), "accounts"), filepath.Join(state, "accounts")); err != nil {
-			return err
-		}
-		if err = writeAccountAdditions(filepath.Join(work, "account-baseline"), filepath.Join(stage, "etc"), filepath.Join(state, "account-additions")); err != nil {
-			return err
-		}
-	}
-	if d.Core == selected.Core && !reviewPlan(selected, *d) {
-		return errors.New("desktop update declined; previous boot selection retained")
-	}
-	if d.Core == selected.Core {
-		return os.RemoveAll(stage)
-	}
-	return nil
-}
-
-func desktopPaths(root string, core map[string]string) ([]string, error) {
-	base := filepath.Join(root, "var/lib/pacman/local")
-	dirs, err := os.ReadDir(base)
-	if err != nil {
-		return nil, err
-	}
-	paths := map[string]bool{}
-	protected := map[string]bool{}
-	for _, dir := range dirs {
-		if !dir.IsDir() {
-			continue
-		}
-		desc, err := os.ReadFile(filepath.Join(base, dir.Name(), "desc"))
-		if err != nil {
-			return nil, err
-		}
-		fields := descFields(string(desc))
-		if len(fields["NAME"]) != 1 {
-			return nil, errors.New("invalid package name metadata")
-		}
-		_, inCore := core[fields["NAME"][0]]
-		files, err := os.ReadFile(filepath.Join(base, dir.Name(), "files"))
-		if err != nil {
-			return nil, err
-		}
-		for _, path := range descFields(string(files))["FILES"] {
-			clean := filepath.Clean(path)
-			if strings.HasPrefix(clean, "/") || clean == ".." || strings.HasPrefix(clean, "../") {
-				return nil, errors.New("unsafe package file path")
-			}
-			if !strings.HasPrefix(clean, "usr/") && !strings.HasPrefix(clean, "etc/") && !strings.HasPrefix(clean, "opt/") {
-				continue
-			}
-			info, err := os.Lstat(filepath.Join(root, clean))
-			if err != nil {
-				return nil, err
-			}
-			if inCore && !info.IsDir() {
-				protected[clean] = true
-			} else if !inCore {
-				paths[clean] = true
-			}
-		}
-	}
-	var result []string
-	for path := range paths {
-		if !protected[path] {
-			result = append(result, path)
-		}
-	}
-	sort.Strings(result)
-	return result, nil
 }

@@ -16,13 +16,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sandbox init: missing command")
 		os.Exit(125)
 	}
-	if err := os.WriteFile("/run/coda-namespace-ready", []byte("ready\n"), 0600); err != nil {
+	if err := os.WriteFile("/run/baseline-namespace-ready", []byte("ready\n"), 0600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(125)
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		b, err := os.ReadFile("/run/coda-start")
+		b, err := os.ReadFile("/run/baseline-start")
 		if err == nil && strings.TrimSpace(string(b)) == "start" {
 			break
 		}

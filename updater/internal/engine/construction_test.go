@@ -73,12 +73,12 @@ func TestInitramfsAccountsPreserveCredentialsAndRefuseConflictsBeforeWriting(t *
 			}
 		}
 	}
-	hook, err := filepath.Abs("../../initcpio/hooks/coda-state")
+	hook, err := filepath.Abs("../../initcpio/hooks/baseline-state")
 	if err != nil {
 		t.Fatal(err)
 	}
 	merge := func() error {
-		c := exec.Command("bash", "-c", `. "$1"; coda_state="$2"; coda_state_id=candidate; coda_merge_accounts`, "merge", hook, dir)
+		c := exec.Command("bash", "-c", `. "$1"; baseline_state="$2"; baseline_state_id=candidate; baseline_merge_accounts`, "merge", hook, dir)
 		out, err := c.CombinedOutput()
 		if err != nil {
 			t.Log(string(out))
@@ -170,7 +170,7 @@ func TestInitramfsAccountsPreserveCredentialsAndRefuseConflictsBeforeWriting(t *
 	}
 }
 
-func TestSelectedPendingServiceIdentitiesSurviveDesktopConstruction(t *testing.T) {
+func TestSelectedPendingServiceIdentitiesSurviveConstruction(t *testing.T) {
 	dir := t.TempDir()
 	current, selected, work := filepath.Join(dir, "current"), filepath.Join(dir, "selected"), filepath.Join(dir, "work")
 	for _, p := range []string{current, selected} {
@@ -211,7 +211,7 @@ func TestSelectedPendingServiceIdentitiesSurviveDesktopConstruction(t *testing.T
 	}
 }
 
-func TestDesktopTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T) {
+func TestTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "payload")
 	if err := os.Mkdir(root, 0755); err != nil {
@@ -225,7 +225,7 @@ func TestDesktopTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = syscall.Setxattr(file, "user.coda-test", []byte("first"), 0); err != nil {
+	if err = syscall.Setxattr(file, "user.baseline-test", []byte("first"), 0); err != nil {
 		t.Fatal(err)
 	}
 	added, err := treeHash(root)
@@ -235,7 +235,7 @@ func TestDesktopTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T)
 	if before == added {
 		t.Fatal("new inode attribute not attested")
 	}
-	if err = syscall.Setxattr(file, "user.coda-test", []byte("other"), 0); err != nil {
+	if err = syscall.Setxattr(file, "user.baseline-test", []byte("other"), 0); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := treeHash(root)
@@ -256,7 +256,7 @@ func TestDesktopTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = syscall.Setxattr(target, "user.coda-test", []byte("outside-change"), 0); err != nil {
+	if err = syscall.Setxattr(target, "user.baseline-test", []byte("outside-change"), 0); err != nil {
 		t.Fatal(err)
 	}
 	after, err := treeHash(root)

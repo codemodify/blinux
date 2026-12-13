@@ -45,7 +45,7 @@ func copyFile(src, dst string) error {
 }
 func rootOnly() error {
 	if os.Geteuid() != 0 {
-		return errors.New("run this command as root (sudo coda-update)")
+		return errors.New("run this command as root (sudo baseline-update)")
 	}
 	return nil
 }
@@ -63,7 +63,7 @@ func cmdline() map[string]string {
 
 func Main(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		fmt.Println("Usage: coda-update [status] [--yes]\n\nBuild one complete system from current signed Arch packages, verify the inactive slot in local QEMU, and schedule it for your next reboot.\nThe running system and sandbox applications are not modified.")
+		fmt.Println("Usage: baseline-update [status] [--yes]\n\nBuild one complete system from current signed Arch packages, verify the inactive slot in local QEMU, and schedule it for your next reboot.\nThe running system and sandbox applications are not modified.")
 		return nil
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "internal-") {
@@ -104,8 +104,6 @@ func Main(args []string) error {
 				return errors.New("status may be specified only once")
 			}
 			intent = "status"
-		case "core", "desktop":
-			return fmt.Errorf("%s is no longer a separate update target; run coda-update for the complete system", arg)
 		default:
 			return errors.New("expected status or --yes")
 		}
@@ -140,8 +138,8 @@ func Main(args []string) error {
 }
 
 func status(s Store, st State) error {
-	fmt.Println("Coda system updates")
-	for _, r := range []struct{ label, id string }{{"Running", cmdline()["coda.deployment"]}, {"Confirmed", st.Confirmed}, {"Next boot", st.Pending}, {"Fallback", st.Fallback}} {
+	fmt.Println("Baseline system updates")
+	for _, r := range []struct{ label, id string }{{"Running", cmdline()["baseline.deployment"]}, {"Confirmed", st.Confirmed}, {"Next boot", st.Pending}, {"Fallback", st.Fallback}} {
 		if r.id == "" {
 			continue
 		}
@@ -164,7 +162,7 @@ func status(s Store, st State) error {
 }
 
 func running(s Store) (Deployment, error) {
-	id := cmdline()["coda.deployment"]
+	id := cmdline()["baseline.deployment"]
 	if id == "" {
 		return Deployment{}, errors.New("not booted from a generation installation; legacy mutation is unsupported")
 	}
@@ -172,7 +170,7 @@ func running(s Store) (Deployment, error) {
 	if err != nil {
 		return d, err
 	}
-	b, err := os.ReadFile("/usr/lib/coda/core-id")
+	b, err := os.ReadFile("/usr/lib/baseline/core-id")
 	if err != nil || strings.TrimSpace(string(b)) != d.Core {
 		return d, errors.New("running immutable core identity does not match deployment")
 	}
@@ -218,7 +216,7 @@ func reviewPlan(before, after Deployment) bool {
 
 func phase(s Store, st *State, name string) error {
 	st.Operation.Phase = name
-	fmt.Println("coda-update:", name)
+	fmt.Println("baseline-update:", name)
 	return s.save(*st)
 }
 
@@ -232,7 +230,7 @@ func update(s Store, st State, intent string) (result error) {
 		return err
 	}
 	if !r.PhysicalHealthy {
-		return errors.New("initial boot health has not passed; inspect coda-update-health.service before updating")
+		return errors.New("initial boot health has not passed; inspect baseline-update-health.service before updating")
 	}
 	if err = checkBootSelection(st); err != nil {
 		return err
@@ -334,7 +332,7 @@ func checkBootSelection(st State) error {
 		return err
 	}
 	if observation.OneShot != "" && observation.OneShot != entryID(st.Pending) {
-		return errors.New("another boot is selected outside Coda; refusing to replace a core or change the boot selection")
+		return errors.New("another boot is selected outside Baseline; refusing to replace a core or change the boot selection")
 	}
 	if err = checkDefaultSelection(entryID(st.Confirmed)); err != nil {
 		return fmt.Errorf("cannot establish the protected default boot selection: %w", err)

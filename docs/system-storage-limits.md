@@ -94,4 +94,4 @@ the minimum installation disk size is not an update-capacity guarantee.
 
 Until implementation and those tests exist, persistent disk/inode exhaustion
 remains an explicit limit of the [sandbox](sandbox.md) and
-[generation updater](../core/update/README.md).
+[generation updater](../updater/README.md).

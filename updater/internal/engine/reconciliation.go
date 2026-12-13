@@ -39,7 +39,7 @@ func entryID(id string) string {
 	if id == "" {
 		return ""
 	}
-	return "coda-" + id + ".conf"
+	return "baseline-" + id + ".conf"
 }
 func (firmwareSelection) setOneShot(id string) error {
 	return run("bootctl", "--esp-path=/boot", "set-oneshot", entryID(id))
@@ -118,7 +118,7 @@ func checkDefaultSelection(expected string) error {
 		return err
 	}
 	if configured != expected {
-		return errors.New("loader.conf default differs from Coda's confirmed deployment")
+		return errors.New("loader.conf default differs from Baseline's confirmed deployment")
 	}
 	firmware, err := readLoaderEntryVariable("Default")
 	if errors.Is(err, os.ErrNotExist) {
@@ -128,7 +128,7 @@ func checkDefaultSelection(expected string) error {
 		return err
 	}
 	if firmware != expected {
-		return errors.New("firmware default differs from Coda's confirmed deployment")
+		return errors.New("firmware default differs from Baseline's confirmed deployment")
 	}
 	return nil
 }
@@ -140,9 +140,9 @@ func observeBoot() (bootObservation, error) {
 		return o, err
 	}
 	o.BootID = strings.TrimSpace(string(b))
-	o.Running = cmdline()["coda.deployment"]
+	o.Running = cmdline()["baseline.deployment"]
 	if o.BootID == "" || o.Running == "" {
-		return o, errors.New("Coda boot identity is unavailable")
+		return o, errors.New("Baseline boot identity is unavailable")
 	}
 	o.OneShot, err = readLoaderEntryVariable("OneShot")
 	if errors.Is(err, os.ErrNotExist) {

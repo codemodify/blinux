@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and test signed Arch sandboxes in a new disposable local QEMU guest.
 
-Requires an existing Coda ISO with QGA enabled. The only formatted disk is the
+Requires an existing Baseline ISO with QGA enabled. The only formatted disk is the
 new qcow2 created by qemu-test.py; no host directory or block device is shared.
 """
 import argparse
@@ -12,7 +12,7 @@ import subprocess
 import time
 
 REPO = Path(__file__).resolve().parents[3]
-spec = importlib.util.spec_from_file_location("coda_qemu", REPO / "scripts/qemu-test.py")
+spec = importlib.util.spec_from_file_location("baseline_qemu", REPO / "scripts/qemu-test.py")
 qemu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qemu)
 
@@ -49,23 +49,23 @@ def main():
             systemctl start user@$(id -u sandbox-test).service
             # This is dependency provisioning in the disposable live test image.
             pacman -Sy --noconfirm --needed slirp4netns xdg-dbus-proxy nftables python-gobject
-            install -d /usr/local/lib/codalinux
+            install -d /usr/lib/baseline
         """])
-        hashes = {name: hashlib.sha256((toolroot / "usr/local/lib/codalinux" / name).read_bytes()).hexdigest() for name in ("coda-sandbox", "coda-sandbox-init")}
+        hashes = {name: hashlib.sha256((toolroot / "usr/lib/baseline" / name).read_bytes()).hexdigest() for name in ("baseline-sandbox", "baseline-sandbox-init")}
         (vm.out / "binary-sha256.txt").write_text("".join(f"{value}  {name}\n" for name, value in hashes.items()))
-        for name in ("coda-sandbox", "coda-sandbox-init"):
-            vm.upload(toolroot / "usr/local/lib/codalinux" / name, "/usr/local/lib/codalinux/" + name)
+        for name in ("baseline-sandbox", "baseline-sandbox-init"):
+            vm.upload(toolroot / "usr/lib/baseline" / name, "/usr/lib/baseline/" + name)
         for script in ("network-guest.sh", "lifecycle-guest.sh", "security-guest.sh", "postgres-guest.sh"):
-            vm.upload(REPO / "core/sandbox/tests" / script, "/tmp/" + script)
+            vm.upload(REPO / "sandbox/tests" / script, "/tmp/" + script)
         run("signed-arch-install", ["/bin/bash", "-euc", """
-            chmod 755 /usr/local/lib/codalinux/coda-sandbox*
+            chmod 755 /usr/lib/baseline/baseline-sandbox*
             uid=$(id -u sandbox-test)
-            coda() { runuser -u sandbox-test -- env HOME=/home/sandbox-test XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus /usr/local/lib/codalinux/coda-sandbox --store /sandbox-data/store --yes "$@"; }
-            coda new demo
-            coda install demo curl jq
+            baseline() { runuser -u sandbox-test -- env HOME=/home/sandbox-test XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus /usr/lib/baseline/baseline-sandbox --store /sandbox-data/store --yes "$@"; }
+            baseline new demo
+            baseline install demo curl jq
         """], 900)
         for phase in ("network", "lifecycle", "security", "postgres"):
-            run(phase, ["env", "CODA_SANDBOX_E2E_DISPOSABLE=1", "bash", "/tmp/" + phase + "-guest.sh"], 900)
+            run(phase, ["env", "BASELINE_SANDBOX_E2E_DISPOSABLE=1", "bash", "/tmp/" + phase + "-guest.sh"], 900)
         (vm.out / "PASS").write_text("Signed Arch install, IPv4/IPv6 network separation, address-change revocation, lifecycle, filtered bus and transaction-failure isolation passed.\n")
         print(f"PASS: evidence in {vm.out}", flush=True)
     finally:

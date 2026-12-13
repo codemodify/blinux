@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const usage = `Usage: coda-sandbox [--store DIR] [--yes] COMMAND ...
+const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
   new NAME                     Create a minimal Arch environment
   list                         List environments
   install NAME PACKAGE...      Reviewed install plus coherent full upgrade
@@ -35,7 +35,7 @@ requires --copy-grants or --no-copy-grants in non-interactive mode (before clone
 Each environment is one trust boundary; its programs share granted access.
 Default: offline, private data, read-only software, no host-session bus.
 Audio includes recording. Wayland/GPU access does not grant portals.
-Legacy ~/.coda/sandbox trees are not loaded or automatically migrated.
+Legacy ~/.baseline/sandbox trees are not loaded or automatically migrated.
 `
 
 func Main(args []string) error {
@@ -53,7 +53,7 @@ func Main(args []string) error {
 	if err != nil {
 		return err
 	}
-	m := Manager{Store: filepath.Join(home, ".coda", "sandboxes-v2"), In: os.Stdin, Out: os.Stdout}
+	m := Manager{Store: filepath.Join(home, ".baseline", "sandboxes"), In: os.Stdin, Out: os.Stdout}
 	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
 		switch args[0] {
 		case "--help":

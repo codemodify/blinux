@@ -40,7 +40,7 @@ func reconciliationFixture(t *testing.T) (Store, State, Deployment, Deployment, 
 	t.Helper()
 	s, st, confirmed := testStore(t)
 	previous := confirmed
-	previous.ID, previous.Desktop = "earlier-desktop", "desktop-next"
+	previous.ID, previous.State = "earlier-pending", "state-next"
 	previous.Verified, previous.PhysicalHealthy = true, false
 	target := Deployment{Schema: Schema, ID: "candidate", Core: "core-b", Slot: "b", PartUUID: "uuid-b", Verified: true}
 	for _, d := range []Deployment{previous, target} {
@@ -107,8 +107,8 @@ func TestParseLoaderDefaultRejectsMissingOrAmbiguousSelection(t *testing.T) {
 		want string
 		bad  bool
 	}{
-		{"normal", "default coda-generation.conf\ntimeout 3\neditor no\n", "coda-generation.conf", false},
-		{"comment", "# generated\ndefault coda-generation.conf # retained\n", "coda-generation.conf", false},
+		{"normal", "default baseline-generation.conf\ntimeout 3\neditor no\n", "baseline-generation.conf", false},
+		{"comment", "# generated\ndefault baseline-generation.conf # retained\n", "baseline-generation.conf", false},
 		{"missing", "timeout 3\n", "", true},
 		{"duplicate", "default one.conf\ndefault two.conf\n", "", true},
 		{"extra-field", "default one.conf extra\n", "", true},
@@ -125,11 +125,11 @@ func TestParseLoaderDefaultRejectsMissingOrAmbiguousSelection(t *testing.T) {
 	}
 }
 
-func TestPublishingCrashRestoresEarlierPendingDesktop(t *testing.T) {
+func TestPublishingCrashRestoresEarlierPending(t *testing.T) {
 	for _, scenario := range []struct{ name, running, bootID string }{
 		{"same-boot-before-state-commit", "deployment-a", "prepare-boot"},
 		{"reboot-returned-to-confirmed", "deployment-a", "later-boot"},
-		{"earlier-one-shot-was-booted", "earlier-desktop", "earlier-trial-boot"},
+		{"earlier-one-shot-was-booted", "earlier-pending", "earlier-trial-boot"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			s, st, confirmed, previous, target := reconciliationFixture(t)
@@ -445,7 +445,7 @@ func TestDecodeEFILoaderStringRejectsMalformedValues(t *testing.T) {
 		}
 		return out
 	}
-	for _, value := range []string{"", "coda-candidate.conf", "unicode-🚀.conf"} {
+	for _, value := range []string{"", "baseline-candidate.conf", "unicode-🚀.conf"} {
 		got, err := decodeEFILoaderString(encode(value))
 		if err != nil || got != value {
 			t.Fatalf("decode %q = %q, %v", value, got, err)

@@ -1,3 +1,3 @@
-module github.com/codemodify/codalinux/core/update
+module github.com/codemodify/baselinelinux/updater
 
 go 1.22.0

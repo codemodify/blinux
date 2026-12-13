@@ -378,7 +378,7 @@ func planRemoval(h *C.alpm_handle_t, names []string) error {
 }
 
 func seccompFile() (*os.File, error) {
-	f, err := os.CreateTemp("", "coda-seccomp-")
+	f, err := os.CreateTemp("", "baseline-seccomp-")
 	if err != nil {
 		return nil, err
 	}

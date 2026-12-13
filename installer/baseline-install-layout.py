@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CodaLinux ESP + OS-A + OS-B + data size planner.
+"""Baseline Linux ESP + OS-A + OS-B + data size planner.
 
 Disk sizes are in bytes. Output sizes are in whole mebibytes so sgdisk
 can consume them as `+NMiB`.
@@ -15,7 +15,7 @@ import sys
 # GPT + alignment slack reserved at the end of the disk.
 GPT_SLACK_MIB = 4
 
-# A/B each hold one complete Arch-based Coda system. ESP stays 1 GiB.
+# A/B each hold one complete Arch-based Baseline system. ESP stays 1 GiB.
 ESP_MIB = 1024
 SLOT_FLOOR_MIB = 12288
 SLOT_PREFERRED_MIB = 12288
@@ -141,10 +141,10 @@ def installation_candidates(disks: list[dict]) -> list[dict]:
 
 def print_plan(plan: dict, disk: str | None = None) -> None:
     prefix = f"{disk}: " if disk else ""
-    print(f"{prefix}ESP     {format_mib(plan['esp_mib'])}  FAT32  PARTLABEL=coda-esp  /boot")
-    print(f"{prefix}OS-A    {format_mib(plan['slot_a_mib'])}  ext4   PARTLABEL=coda-a    /  (complete system)")
-    print(f"{prefix}OS-B    {format_mib(plan['slot_b_mib'])}  ext4   PARTLABEL=coda-b    inactive system")
-    print(f"{prefix}data    {format_mib(plan['data_mib'])}  ext4   PARTLABEL=coda-data /coda/data + /home /var /srv")
+    print(f"{prefix}ESP     {format_mib(plan['esp_mib'])}  FAT32  PARTLABEL=baseline-esp  /boot")
+    print(f"{prefix}OS-A    {format_mib(plan['slot_a_mib'])}  ext4   PARTLABEL=baseline-a    /  (complete system)")
+    print(f"{prefix}OS-B    {format_mib(plan['slot_b_mib'])}  ext4   PARTLABEL=baseline-b    inactive system")
+    print(f"{prefix}data    {format_mib(plan['data_mib'])}  ext4   PARTLABEL=baseline-data /baseline + /home /var /srv")
 
 
 def main(argv: list[str] | None = None) -> int:

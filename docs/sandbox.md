@@ -1,9 +1,9 @@
-# coda-sandbox
+# baseline-sandbox
 
-`coda-sandbox` manages named environments containing official Arch packages. Each
+`baseline-sandbox` manages named environments containing official Arch packages. Each
 name is a trust boundary: programs in the same environment share its software,
 private files and explicit permissions. Create separate names when programs
-should not trust one another. Management works from the terminal without Coda
+should not trust one another. Management works from the terminal without Baseline
 Desktop, Commander, or worldR.
 
 The current implementation replaces the old shell wrapper with a Go controller
@@ -17,16 +17,16 @@ certification or a guarantee that every Arch package works in confinement.
 Run as your regular user in a login session with a systemd user manager:
 
 ```bash
-coda-sandbox new tools
-coda-sandbox install tools curl jq
-coda-sandbox run tools jq --version
-coda-sandbox shell tools
-coda-sandbox update tools
-coda-sandbox update --all
-coda-sandbox remove tools jq
-coda-sandbox clone tools experiment
-coda-sandbox del experiment
-coda-sandbox list
+baseline-sandbox new tools
+baseline-sandbox install tools curl jq
+baseline-sandbox run tools jq --version
+baseline-sandbox shell tools
+baseline-sandbox update tools
+baseline-sandbox update --all
+baseline-sandbox remove tools jq
+baseline-sandbox clone tools experiment
+baseline-sandbox del experiment
+baseline-sandbox list
 ```
 
 `new` creates Bash and essential command-line tools, not the complete Arch `base`
@@ -62,8 +62,8 @@ automation. Place global options before the command. A noninteractive clone also
 requires an explicit grant-copy choice:
 
 ```bash
-coda-sandbox --yes --no-copy-grants clone tools experiment
-coda-sandbox --yes --copy-grants clone tools trusted-copy
+baseline-sandbox --yes --no-copy-grants clone tools experiment
+baseline-sandbox --yes --copy-grants clone tools trusted-copy
 ```
 
 Clones copy internal software, configuration, data and credentials independently.
@@ -79,20 +79,20 @@ with no capabilities and `no_new_privs`. Shells have exactly the same permission
 as other programs in that environment.
 
 ```bash
-coda-sandbox permissions tools
-coda-sandbox network tools internet
-coda-sandbox network tools local
-coda-sandbox network tools host
-coda-sandbox network tools internet,local,host
-coda-sandbox network tools offline
-coda-sandbox grant tools folder /home/alice/Documents /mnt/documents
-coda-sandbox grant tools folder /home/alice/Exports /mnt/exports --write
-coda-sandbox revoke tools folder /mnt/documents
-coda-sandbox grant tools wayland
-coda-sandbox grant tools audio
-coda-sandbox grant tools gpu
-coda-sandbox grant tools notifications
-coda-sandbox revoke tools audio
+baseline-sandbox permissions tools
+baseline-sandbox network tools internet
+baseline-sandbox network tools local
+baseline-sandbox network tools host
+baseline-sandbox network tools internet,local,host
+baseline-sandbox network tools offline
+baseline-sandbox grant tools folder /home/alice/Documents /mnt/documents
+baseline-sandbox grant tools folder /home/alice/Exports /mnt/exports --write
+baseline-sandbox revoke tools folder /mnt/documents
+baseline-sandbox grant tools wayland
+baseline-sandbox grant tools audio
+baseline-sandbox grant tools gpu
+baseline-sandbox grant tools notifications
+baseline-sandbox revoke tools audio
 ```
 
 Network permissions are independent and can be combined:
@@ -137,12 +137,12 @@ socket grant does not automatically provide those features.
 ## Attached and background programs
 
 ```bash
-coda-sandbox run tools COMMAND ARGUMENTS...
-coda-sandbox run --background tools COMMAND ARGUMENTS...
-coda-sandbox status tools
-coda-sandbox logs tools
-coda-sandbox logs tools --follow
-coda-sandbox stop tools
+baseline-sandbox run tools COMMAND ARGUMENTS...
+baseline-sandbox run --background tools COMMAND ARGUMENTS...
+baseline-sandbox status tools
+baseline-sandbox logs tools
+baseline-sandbox logs tools --follow
+baseline-sandbox stop tools
 ```
 
 Normal `run` remains attached, preserves argument boundaries and propagates the
@@ -170,13 +170,13 @@ This example keeps PostgreSQL offline and disables its TCP listener. Peer
 credentials authenticate clients sharing the named environment's UID.
 
 ```bash
-coda-sandbox new database
-coda-sandbox install database postgresql
-coda-sandbox run database bash -c 'mkdir -p "$HOME/postgres-socket"; initdb -D "$HOME/postgres-data" --no-locale --encoding=UTF8 --auth-local=peer --auth-host=scram-sha-256'
-coda-sandbox run --background database postgres -D /home/sandbox/postgres-data -k /home/sandbox/postgres-socket -h ''
-coda-sandbox run database bash -c 'for attempt in $(seq 1 30); do pg_isready -h "$HOME/postgres-socket" && break; sleep 1; done; psql -h "$HOME/postgres-socket" -d postgres -c "SELECT 40+2"'
-coda-sandbox logs database
-coda-sandbox stop database
+baseline-sandbox new database
+baseline-sandbox install database postgresql
+baseline-sandbox run database bash -c 'mkdir -p "$HOME/postgres-socket"; initdb -D "$HOME/postgres-data" --no-locale --encoding=UTF8 --auth-local=peer --auth-host=scram-sha-256'
+baseline-sandbox run --background database postgres -D /home/sandbox/postgres-data -k /home/sandbox/postgres-socket -h ''
+baseline-sandbox run database bash -c 'for attempt in $(seq 1 30); do pg_isready -h "$HOME/postgres-socket" && break; sleep 1; done; psql -h "$HOME/postgres-socket" -d postgres -c "SELECT 40+2"'
+baseline-sandbox logs database
+baseline-sandbox stop database
 ```
 
 The database files remain for the next launch; run `initdb` only for a new data
@@ -187,7 +187,7 @@ future iteration, or must run together under one managed `run` today.
 
 ## Storage, build and requirements
 
-Fresh environments live under `~/.coda/sandboxes-v2/NAME`:
+Fresh environments live under `~/.baseline/sandboxes/NAME`:
 
 ```text
 metadata.json             current/previous generation and saved permissions
@@ -200,10 +200,10 @@ logs/                     bounded supervised background output
 
 Use `--store /absolute/private/directory` before the command for a different
 location. The store must be owned by the current user with mode 0700, and its
-path cannot traverse symlinks. On installed Coda, home/data belong on persistent
+path cannot traverse symlinks. On installed Baseline, home/data belong on persistent
 storage. A live ISO's RAM overlay is a poor location for large package trees;
 use a disposable disk for tests. There are no automatic migrations or reads of
-legacy `~/.coda/sandbox` stores. Old `create`, `destroy`, `exec`, `--bind` and
+legacy `~/.baseline/sandbox` stores. Old `create`, `destroy`, `exec`, `--bind` and
 `--no-home` interfaces are not aliases in this fresh-install implementation.
 
 The host needs modern Linux with unprivileged user namespaces and cgroup v2,
@@ -215,15 +215,15 @@ The controller refuses sudo/root use. Public Arch trust and HTTPS mirrors must
 be usable for package installation.
 
 ```bash
-cd core/sandbox
+cd sandbox
 go test ./...
 cd ../..
 scripts/install-sandbox.sh /path/to/image-root
-scripts/qemu-sandbox-e2e.sh --iso /path/to/codalinux.iso
+scripts/qemu-sandbox-e2e.sh --iso /path/to/baselinelinux.iso
 ```
 
-The installer builds `/usr/local/lib/codalinux/coda-sandbox` and the static
-`coda-sandbox-init` policy gate, plus `/usr/local/bin/coda-sandbox`. Build headers
+The installer builds `/usr/lib/baseline/baseline-sandbox` and the static
+`baseline-sandbox-init` policy gate, plus `/usr/bin/baseline-sandbox`. Build headers
 for libalpm/libseccomp and a C compiler are required. The controller links to the
 core's libalpm ABI; a future core with a changed ABI must rebuild it and validate
 startup before activation. The QEMU runner uses a newly created qcow2 disk,

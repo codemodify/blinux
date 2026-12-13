@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codemodify/codalinux/core/update/internal/engine"
+	"github.com/codemodify/baselinelinux/updater/internal/engine"
 )
 
 func main() {
 	if err := engine.Main(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "coda-update:", err)
+		fmt.Fprintln(os.Stderr, "baseline-update:", err)
 		os.Exit(1)
 	}
 }

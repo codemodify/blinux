@@ -5,16 +5,16 @@ set -euo pipefail
 disk="" user_name="user" confirm=0 password_stdin=0
 usage() {
   cat <<'EOF'
-Usage: coda-install [--disk /dev/DEVICE] [--user NAME] [--yes] [--password-stdin]
+Usage: baseline-install [--disk /dev/DEVICE] [--user NAME] [--yes] [--password-stdin]
 
 Without --disk, an interactive terminal lists eligible disks and asks which one
 to erase. Automation must pass --disk explicitly.
 
-Fresh complete-system installation from official Arch repositories.
+Fresh installation from the signed packages on the installer image.
 Creates EFI + two immutable 12 GiB system slots + persistent data; erases the chosen disk.
 Use --yes only after reviewing that disk. With --password-stdin, provide one line
 containing the initial user's password. Otherwise a terminal securely prompts.
-Root login is locked. The desktop is part of each system slot.
+Root login is locked.
 EOF
 }
 while (($#)); do
@@ -23,20 +23,18 @@ while (($#)); do
     --user) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; user_name="$2"; shift 2 ;;
     --yes) confirm=1; shift ;;
     --password-stdin) password_stdin=1; shift ;;
-    --from-arch) shift ;;
-    --terminal|--desktop) printf 'coda-install: %s is retired; every installation contains the complete system\n' "$1" >&2; exit 2 ;;
     --help|-h) usage; exit 0 ;;
-    *) printf 'coda-install: unsupported argument: %s\n' "$1" >&2; exit 2 ;;
+    *) printf 'baseline-install: unsupported argument: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
-[[ $EUID -eq 0 ]] || { printf '%s\n' 'Run coda-install as root (sudo coda-install ...).' >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { printf '%s\n' 'Run baseline-install as root (sudo baseline-install ...).' >&2; exit 1; }
 if [[ "$disk" == auto || "$disk" == first ]]; then
   printf '%s\n' 'Automatic disk selection is unsupported; choose from the interactive list or pass --disk.' >&2
   exit 2
 fi
 if [[ -z "$disk" ]]; then
   [[ -t 0 ]] || { printf '%s\n' 'Noninteractive installation requires explicit --disk /dev/DEVICE.' >&2; exit 2; }
-  layout="${CODA_INSTALL_LAYOUT:-/usr/local/lib/codalinux/coda-install-layout.py}"
+  layout="${BASELINE_INSTALL_LAYOUT:-/usr/lib/baseline/baseline-install-layout.py}"
   [[ -x "$layout" ]] || { printf 'Disk selection helper is unavailable: %s\n' "$layout" >&2; exit 1; }
   mapfile -t candidates < <("$layout" list --installation-candidates)
   ((${#candidates[@]})) || { printf '%s\n' 'No writable, unmounted disk of at least 34 GiB is available.' >&2; exit 1; }
@@ -61,7 +59,7 @@ if [[ "$confirm" -ne 1 ]]; then
   read -r -p "Erase $disk? Type YES: " answer
   [[ "$answer" == YES ]] || exit 1
 fi
-engine="${CODA_UPDATE_ENGINE:-/usr/local/bin/coda-update}"
+engine="${BASELINE_UPDATE_ENGINE:-/usr/bin/baseline-update}"
 if [[ "$password_stdin" -eq 1 ]]; then
   exec "$engine" internal-install --disk "$disk" --user "$user_name" --yes --password-stdin
 fi

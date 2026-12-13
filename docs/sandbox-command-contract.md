@@ -1,6 +1,6 @@
 # Sandbox command contract
 
-User-selected requirements from the planning discussion. The replacement is implemented under `core/sandbox/`; [sandbox.md](sandbox.md) describes its actual commands, tested behavior and limitations. This contract records required behavior, not blanket proof that every application or failure mode works.
+User-selected requirements from the planning discussion. The replacement is implemented under `sandbox/`; [sandbox.md](sandbox.md) describes its actual commands, tested behavior and limitations. This contract records required behavior, not blanket proof that every application or failure mode works.
 
 ## Accepted model
 
@@ -24,16 +24,16 @@ Restricting host/local-network access when Internet is granted requires enforcem
 
 | Command | Selected purpose |
 | --- | --- |
-| `coda-sandbox new SANDBOX-NAME` | Create a minimal usable Arch environment with Bash and essential commands, ready for additional packages through `install`, using default permission combination A above. |
-| `coda-sandbox list` | List sandboxes. |
-| `coda-sandbox del SANDBOX-NAME` | Show what will be lost and require confirmation, then delete the sandbox's installed software and internal data. Shared external host folders are not deleted. Apply the selected idle-operation policy below. |
-| `coda-sandbox clone SANDBOX-NAME SANDBOX-NAME-COPY` | Make an independent copy of software, configuration and internal data, including stored credentials. Prompt whether to copy external-access grants; shared host folders are not duplicated. |
-| `coda-sandbox install SANDBOX-NAME PACKAGE1 PACKAGE2 ...` | Install official Arch packages, including a full sandbox update when needed for consistency. Show the combined additions, upgrades and removals and require confirmation before applying them. |
-| `coda-sandbox update SANDBOX-NAME` | Perform a coherent full update of the selected sandbox's software, showing its change plan and requiring confirmation. |
-| `coda-sandbox update --all` | Explicitly update all the user's sandboxes, with complete reviewed plans and separate per-sandbox results. Does not update the core or desktop. |
-| `coda-sandbox remove SANDBOX-NAME PACKAGE1 PACKAGE2 ...` | Remove requested packages and automatically installed dependencies made unneeded according to package metadata. Show the complete plan and require confirmation; preserve user-created data/settings and refuse changes that break remaining packages. |
-| `coda-sandbox run SANDBOX-NAME COMMAND [ARG ...]` | Run a command and its arguments inside the selected sandbox. |
-| `coda-sandbox shell SANDBOX-NAME` | Open a shell inside the selected sandbox. |
+| `baseline-sandbox new SANDBOX-NAME` | Create a minimal usable Arch environment with Bash and essential commands, ready for additional packages through `install`, using default permission combination A above. |
+| `baseline-sandbox list` | List sandboxes. |
+| `baseline-sandbox del SANDBOX-NAME` | Show what will be lost and require confirmation, then delete the sandbox's installed software and internal data. Shared external host folders are not deleted. Apply the selected idle-operation policy below. |
+| `baseline-sandbox clone SANDBOX-NAME SANDBOX-NAME-COPY` | Make an independent copy of software, configuration and internal data, including stored credentials. Prompt whether to copy external-access grants; shared host folders are not duplicated. |
+| `baseline-sandbox install SANDBOX-NAME PACKAGE1 PACKAGE2 ...` | Install official Arch packages, including a full sandbox update when needed for consistency. Show the combined additions, upgrades and removals and require confirmation before applying them. |
+| `baseline-sandbox update SANDBOX-NAME` | Perform a coherent full update of the selected sandbox's software, showing its change plan and requiring confirmation. |
+| `baseline-sandbox update --all` | Explicitly update all the user's sandboxes, with complete reviewed plans and separate per-sandbox results. Does not update the core or desktop. |
+| `baseline-sandbox remove SANDBOX-NAME PACKAGE1 PACKAGE2 ...` | Remove requested packages and automatically installed dependencies made unneeded according to package metadata. Show the complete plan and require confirmation; preserve user-created data/settings and refuse changes that break remaining packages. |
+| `baseline-sandbox run SANDBOX-NAME COMMAND [ARG ...]` | Run a command and its arguments inside the selected sandbox. |
+| `baseline-sandbox shell SANDBOX-NAME` | Open a shell inside the selected sandbox. |
 
 The user also selected explicit background-program support with status/logs/stop controls. Exact flag and subcommand formatting is an implementation detail; normal `run` remains attached to the terminal.
 

@@ -12,4 +12,4 @@ build() {
     add_binary sync
     add_runscript
 }
-help() { echo 'Mount Coda deployment state before switching to the immutable core.'; }
+help() { echo 'Mount Baseline deployment state before switching to the immutable core.'; }

@@ -15,12 +15,11 @@ import (
 )
 
 func install(args []string) error {
-	fs := flag.NewFlagSet("coda-install", flag.ContinueOnError)
+	fs := flag.NewFlagSet("baseline-install", flag.ContinueOnError)
 	disk := fs.String("disk", "", "disk to erase")
 	user := fs.String("user", "user", "administrator account")
 	passwordStdin := fs.Bool("password-stdin", false, "read account password from stdin")
 	yes := fs.Bool("yes", false, "explicitly authorize erasing the selected disk")
-	_ = fs.Bool("from-arch", true, "assemble from official Arch packages")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -65,13 +64,13 @@ func install(args []string) error {
 		return err
 	}
 	if size < 34<<30 {
-		return errors.New("Coda installation requires at least 34 GiB (1 GiB ESP, two 12 GiB system slots, and data)")
+		return errors.New("Baseline installation requires at least 34 GiB (1 GiB ESP, two 12 GiB system slots, and data)")
 	}
 	fmt.Println("Erasing explicitly selected installation disk:", diskPath)
 	if err = run("sgdisk", "--zap-all", diskPath); err != nil {
 		return err
 	}
-	if err = run("sgdisk", "-n", "1:0:+1G", "-t", "1:EF00", "-c", "1:coda-esp", "-n", "2:0:+12G", "-t", "2:8300", "-c", "2:coda-a", "-n", "3:0:+12G", "-t", "3:8300", "-c", "3:coda-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:coda-data", diskPath); err != nil {
+	if err = run("sgdisk", "-n", "1:0:+1G", "-t", "1:EF00", "-c", "1:baseline-esp", "-n", "2:0:+12G", "-t", "2:8300", "-c", "2:baseline-a", "-n", "3:0:+12G", "-t", "3:8300", "-c", "3:baseline-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:baseline-data", diskPath); err != nil {
 		return err
 	}
 	if err = run("partprobe", diskPath); err != nil {
@@ -94,13 +93,13 @@ func install(args []string) error {
 		if key == "esp" {
 			err = run("mkfs.fat", "-F32", p)
 		} else {
-			err = run("mkfs.ext4", "-F", "-L", "coda-"+key, p)
+			err = run("mkfs.ext4", "-F", "-L", "baseline-"+key, p)
 		}
 		if err != nil {
 			return err
 		}
 	}
-	runtime, err := os.MkdirTemp("/run", "coda-install-")
+	runtime, err := os.MkdirTemp("/run", "baseline-install-")
 	if err != nil {
 		return err
 	}
@@ -120,7 +119,7 @@ func install(args []string) error {
 		return err
 	}
 	defer func() { _ = run("umount", dataMount) }()
-	work, err := os.MkdirTemp(dataMount, ".coda-install-")
+	work, err := os.MkdirTemp(dataMount, ".baseline-install-")
 	if err != nil {
 		return err
 	}
@@ -128,7 +127,7 @@ func install(args []string) error {
 	cache := filepath.Join(dataMount, "cache/arch")
 	fmt.Println("Preparing fresh complete system installation; logs:", work)
 	fmt.Println("Authenticated package cache:", cache)
-	archives, err := acquireOffline(work, cache, "/usr/local/share/codalinux/offline-install")
+	archives, err := acquireOffline(work, cache, "/usr/share/baseline/offline-install")
 	if err != nil {
 		return err
 	}
@@ -141,7 +140,7 @@ func install(args []string) error {
 	if err = assemble(root, work, archives, false); err != nil {
 		return err
 	}
-	if err = installCodaPayload(root); err != nil {
+	if err = installBaselinePayload(root); err != nil {
 		return err
 	}
 	if err = sandbox(root, "/usr/bin/useradd", "--create-home", "--groups", "wheel", "--shell", "/bin/bash", *user); err != nil {
@@ -157,7 +156,7 @@ func install(args []string) error {
 	if err = sandbox(root, "/usr/bin/passwd", "--lock", "root"); err != nil {
 		return err
 	}
-	for p, content := range map[string]string{"etc/sudoers.d/coda-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-coda.network": "[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "etc/hostname": "coda\n", "etc/locale.conf": "LANG=C.UTF-8\n", "usr/lib/os-release": "NAME=CodaLinux\nID=codalinux\nID_LIKE=arch\nPRETTY_NAME=CodaLinux\n"} {
+	for p, content := range map[string]string{"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-baseline.network": "[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "etc/hostname": "baseline\n", "etc/locale.conf": "LANG=C.UTF-8\n", "usr/lib/os-release": "NAME=\"Baseline Linux\"\nID=baselinelinux\nID_LIKE=arch\nPRETTY_NAME=\"Baseline Linux\"\n"} {
 		mode := os.FileMode(0644)
 		if strings.Contains(p, "sudoers") {
 			mode = 0440
@@ -169,7 +168,7 @@ func install(args []string) error {
 	if err = sandbox(root, "/usr/bin/systemd-machine-id-setup"); err != nil {
 		return err
 	}
-	for _, p := range []string{"boot", "coda/data"} {
+	for _, p := range []string{"boot", "baseline"} {
 		if err = os.MkdirAll(filepath.Join(root, p), 0755); err != nil {
 			return err
 		}
@@ -177,13 +176,13 @@ func install(args []string) error {
 	if err = run("mount", "-o", "umask=0077", parts["esp"], filepath.Join(root, "boot")); err != nil {
 		return err
 	}
-	if err = run("mount", "--bind", dataMount, filepath.Join(root, "coda/data")); err != nil {
+	if err = run("mount", "--bind", dataMount, filepath.Join(root, "baseline")); err != nil {
 		return err
 	}
-	if err = copyTree(filepath.Join(root, "home"), filepath.Join(root, "coda/data/home")); err != nil {
+	if err = copyTree(filepath.Join(root, "home"), filepath.Join(root, "baseline/home")); err != nil {
 		return err
 	}
-	if err = copyTree(filepath.Join(root, "srv"), filepath.Join(root, "coda/data/srv")); err != nil {
+	if err = copyTree(filepath.Join(root, "srv"), filepath.Join(root, "baseline/srv")); err != nil {
 		return err
 	}
 	if err = run("bootctl", "--esp-path="+filepath.Join(root, "boot"), "--no-variables", "install"); err != nil {
@@ -192,7 +191,7 @@ func install(args []string) error {
 	if err = initialize(root, diskPath, "a"); err != nil {
 		return err
 	}
-	transaction := filepath.Join(root, "coda/data/coda/update/initial-transaction")
+	transaction := filepath.Join(root, "baseline/update/initial-transaction")
 	for _, name := range []string{"archives.json", "repositories.json", "package-urls.txt"} {
 		if err = copyFile(filepath.Join(work, name), filepath.Join(transaction, name)); err != nil {
 			return err
@@ -204,6 +203,6 @@ func install(args []string) error {
 	if err = run("sync", "-f", dataMount); err != nil {
 		return err
 	}
-	fmt.Println("Fresh Coda system installation complete. Remove the installer and reboot; log in as", *user)
+	fmt.Println("Fresh Baseline system installation complete. Remove the installer and reboot; log in as", *user)
 	return nil
 }

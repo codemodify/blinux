@@ -265,7 +265,7 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 	}
 	deployments := map[string]Deployment{}
 	knownCore, knownState, knownOp := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	protected, keepCore, keepState, keepDesktop := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	protected, keepCore, keepState := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, id := range []string{runningID, st.Confirmed, st.Pending, st.Fallback} {
 		if id != "" {
 			protected[id] = true
@@ -312,9 +312,6 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 		}
 		keepCore[d.Core] = true
 		keepState[d.StateOrCore()] = true
-		if d.Desktop != "" {
-			keepDesktop[d.Desktop] = true
-		}
 	}
 	// Durable workspace ownership distinguishes a failed build from an unknown folder.
 	opRoot := filepath.Join(s.Root, "operations")
@@ -351,44 +348,6 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 		knownCore[id] = true
 		knownState[id] = true
 	}
-	desktops := map[string]Desktop{}
-	desktopRoot := filepath.Join(dataRoot, "desktop-generations")
-	if err := cleanupPath(desktopRoot); err != nil {
-		return fail(err)
-	}
-	entries, err = os.ReadDir(desktopRoot)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fail(err)
-	}
-	for _, entry := range entries {
-		if idOK(entry.Name()) != nil {
-			continue
-		}
-		manifest := filepath.Join(desktopRoot, entry.Name(), "manifest.json")
-		if _, err := os.Lstat(manifest); errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
-			return fail(err)
-		}
-		if err := cleanupPath(manifest); err != nil {
-			return fail(err)
-		}
-		var d Desktop
-		if err := readJSON(manifest, &d); err != nil {
-			return fail(err)
-		}
-		if d.Schema != Schema || d.ID != entry.Name() {
-			return fail(fmt.Errorf("invalid desktop manifest %s", manifest))
-		}
-		desktops[d.ID] = d
-	}
-	for _, d := range deployments {
-		if d.Desktop != "" {
-			if _, ok := desktops[d.Desktop]; !ok {
-				return fail(fmt.Errorf("deployment %s references missing desktop manifest %s", d.ID, d.Desktop))
-			}
-		}
-	}
 	var plan []string
 	add := func(path string) error {
 		if err := cleanupPath(path); err != nil {
@@ -412,7 +371,7 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 	}
 	for id := range knownCore {
 		if !keepCore[id] {
-			if err := add(filepath.Join(bootRoot, "coda", id)); err != nil {
+			if err := add(filepath.Join(bootRoot, "baseline", id)); err != nil {
 				return fail(err)
 			}
 		}
@@ -421,15 +380,6 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 		if !keepState[id] {
 			if err := add(filepath.Join(dataRoot, "state/cores", id)); err != nil {
 				return fail(err)
-			}
-		}
-	}
-	for id, d := range desktops {
-		if d.Managed && !keepDesktop[id] {
-			for _, part := range []string{"root", "accounts"} {
-				if err := add(filepath.Join(desktopRoot, id, part)); err != nil {
-					return fail(err)
-				}
 			}
 		}
 	}
@@ -442,7 +392,7 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 	}
 	for id := range knownOp {
 		if !protected[id] {
-			for _, part := range []string{"candidate", "desktop/candidate", "boot", "verify/disk.raw", "verify/data.img", "verify/esp.img", "verify/data", "verify/esp"} {
+			for _, part := range []string{"candidate", "boot", "verify/disk.raw", "verify/data.img", "verify/esp.img", "verify/data", "verify/esp"} {
 				if err := add(filepath.Join(opRoot, id, part)); err != nil {
 					return fail(err)
 				}
@@ -450,7 +400,7 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 		}
 	}
 	// All metadata, references, paths and mount exclusions were checked before the
-	// first deletion. The updater lock and root-owned parents prevent other Coda
+	// first deletion. The updater lock and root-owned parents prevent other Baseline
 	// operations from replacing these managed paths while cleanup runs.
 	for _, path := range plan {
 		if err := cleanupPath(path); err != nil {

@@ -23,7 +23,7 @@ func buildBoot(root, esp string, d *Deployment) error {
 	if err = idOK(d.Kernel); err != nil {
 		return err
 	}
-	inside := filepath.Join(root, "boot/coda", d.Core)
+	inside := filepath.Join(root, "boot/baseline", d.Core)
 	if err = os.MkdirAll(inside, 0755); err != nil {
 		return err
 	}
@@ -33,10 +33,10 @@ func buildBoot(root, esp string, d *Deployment) error {
 	if err = sandbox(root, "/usr/bin/depmod", "-a", d.Kernel); err != nil {
 		return err
 	}
-	if err = sandbox(root, "/usr/bin/mkinitcpio", "-k", d.Kernel, "-g", "/boot/coda/"+d.Core+"/initramfs-linux.img"); err != nil {
+	if err = sandbox(root, "/usr/bin/mkinitcpio", "-k", d.Kernel, "-g", "/boot/baseline/"+d.Core+"/initramfs-linux.img"); err != nil {
 		return err
 	}
-	dst := filepath.Join(esp, "coda", d.Core)
+	dst := filepath.Join(esp, "baseline", d.Core)
 	if filepath.Clean(dst) != filepath.Clean(inside) {
 		if err = copyTree(inside, dst); err != nil {
 			return err
@@ -54,10 +54,10 @@ func buildBoot(root, esp string, d *Deployment) error {
 }
 
 func entryText(d Deployment) string {
-	return fmt.Sprintf("title CodaLinux %s\nlinux /coda/%s/vmlinuz-linux\ninitrd /coda/%s/initramfs-linux.img\noptions root=PARTUUID=%s ro rootfstype=ext4 panic=30 coda.deployment=%s coda.core=%s coda.state=%s console=tty0 console=ttyS0,115200\n", d.ID, d.Core, d.Core, d.PartUUID, d.ID, d.Core, d.StateOrCore())
+	return fmt.Sprintf("title Baseline Linux %s\nlinux /baseline/%s/vmlinuz-linux\ninitrd /baseline/%s/initramfs-linux.img\noptions root=PARTUUID=%s ro rootfstype=ext4 panic=30 baseline.deployment=%s baseline.core=%s baseline.state=%s console=tty0 console=ttyS0,115200\n", d.ID, d.Core, d.Core, d.PartUUID, d.ID, d.Core, d.StateOrCore())
 }
 func writeBootEntry(esp string, d Deployment) error {
-	return durableWrite(filepath.Join(esp, "loader/entries", "coda-"+d.ID+".conf"), []byte(entryText(d)), 0644)
+	return durableWrite(filepath.Join(esp, "loader/entries", "baseline-"+d.ID+".conf"), []byte(entryText(d)), 0644)
 }
 
 func publishTrial(s Store, i Installation, d Deployment) error {
@@ -91,7 +91,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 	if len(d.BootHashes) != 2 || d.BootHashes["vmlinuz-linux"] == "" || d.BootHashes["initramfs-linux.img"] == "" {
 		return errors.New("incomplete verified boot artifact manifest")
 	}
-	bootSource := filepath.Join(s.Root, "operations", d.ID, "boot/coda", d.Core)
+	bootSource := filepath.Join(s.Root, "operations", d.ID, "boot/baseline", d.Core)
 	if exists(bootSource) {
 		if err = bootPublicationSpace(bootSource); err != nil {
 			return err
@@ -100,8 +100,8 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 		return err
 	}
 	for name, want := range d.BootHashes {
-		p := filepath.Join("/boot/coda", d.Core, name)
-		src := filepath.Join(s.Root, "operations", d.ID, "boot/coda", d.Core, name)
+		p := filepath.Join("/boot/baseline", d.Core, name)
+		src := filepath.Join(s.Root, "operations", d.ID, "boot/baseline", d.Core, name)
 		if !exists(src) {
 			src = p
 		}
@@ -125,7 +125,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 	if err != nil {
 		return err
 	}
-	trialEntry := strings.TrimSuffix(entryText(d), "\n") + " coda.trial=1 coda.fallback=" + st.Confirmed + "\n"
+	trialEntry := strings.TrimSuffix(entryText(d), "\n") + " baseline.trial=1 baseline.fallback=" + st.Confirmed + "\n"
 	if err = durableWrite(filepath.Join("/boot/loader/entries", entryID(d.ID)), []byte(trialEntry), 0644); err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 		return err
 	}
 	if o.OneShot != "" && o.OneShot != entryID(st.Pending) {
-		return errors.New("another boot is selected outside Coda; previous selection retained")
+		return errors.New("another boot is selected outside Baseline; previous selection retained")
 	}
 	j := bootJournal{Kind: "publishing", Target: d.ID, Confirmed: st.Confirmed, PreviousPending: st.Pending, PreviousFallback: st.Fallback, BootID: o.BootID}
 	if err = writeJSON(journalPath(s), j); err != nil {
@@ -173,7 +173,7 @@ func healthChecks(s Store) (Deployment, error) {
 	if k != d.Kernel {
 		return d, fmt.Errorf("running kernel %s differs from tested kernel %s", k, d.Kernel)
 	}
-	for _, unit := range []string{"systemd-networkd.service", "systemd-resolved.service", "iwd.service", "getty@tty2.service", "system-config-apply.service"} {
+	for _, unit := range []string{"systemd-networkd.service", "systemd-resolved.service", "iwd.service", "getty@tty1.service", "getty@tty2.service"} {
 		if _, err = output("systemctl", "is-active", "--quiet", unit); err != nil {
 			return d, fmt.Errorf("required service %s is unhealthy", unit)
 		}
@@ -188,7 +188,7 @@ func healthChecks(s Store) (Deployment, error) {
 		}
 	}
 	for _, p := range []string{"/etc", "/var", "/home", "/srv"} {
-		f, err := os.CreateTemp(p, ".coda-health-")
+		f, err := os.CreateTemp(p, ".baseline-health-")
 		if err != nil {
 			return d, fmt.Errorf("required writable state %s: %w", p, err)
 		}
@@ -206,7 +206,7 @@ func healthChecks(s Store) (Deployment, error) {
 	if _, err = output("/usr/bin/tmux", "-V"); err != nil {
 		return d, errors.New("terminal administration baseline is incomplete")
 	}
-	if _, err = output("/usr/local/lib/codalinux/coda-sandbox", "--help"); err != nil {
+	if _, err = output("/usr/lib/baseline/baseline-sandbox", "--help"); err != nil {
 		return d, errors.New("sandbox controller cannot start with the selected core libraries")
 	}
 	passwd, err := os.ReadFile("/etc/passwd")
@@ -234,19 +234,14 @@ func healthChecks(s Store) (Deployment, error) {
 			return d, fmt.Errorf("account %s cannot write its home", fields[0])
 		}
 	}
-	if _, err = output("systemctl", "is-active", "--quiet", "greetd.service"); err != nil {
-		return d, errors.New("desktop greeter is unhealthy")
-	}
-	// A user need not log in to confirm a working greeter. The desktop and its
-	// ABI smoke test are exercised in the isolated QEMU verification session.
-	if err = desktopHealth(d, cmdline()["coda.verify"] != ""); err != nil {
+	if err = extraHealthChecks(healthDirectory, 0, cmdline()["baseline.verify"] != "", healthCheckTimeout); err != nil {
 		return d, err
 	}
 	return d, nil
 }
 
 func health() error {
-	if cmdline()["coda.verify"] != "" {
+	if cmdline()["baseline.verify"] != "" {
 		return nil
 	}
 	s := Store{Metadata}
@@ -272,7 +267,7 @@ func health() error {
 		time.Sleep(2 * time.Second)
 	}
 	if err != nil {
-		if st.Pending == cmdline()["coda.deployment"] && st.Confirmed != st.Pending {
+		if st.Pending == cmdline()["baseline.deployment"] && st.Confirmed != st.Pending {
 			return failTrial(s, &st, err)
 		}
 		return err
@@ -330,15 +325,15 @@ func health() error {
 	if err = removeDurable(trialPath(s)); err != nil {
 		return err
 	}
-	fmt.Println("Coda deployment healthy and confirmed:", d.ID)
+	fmt.Println("Baseline deployment healthy and confirmed:", d.ID)
 	return markBootHealthy(d.ID)
 }
 
 func markBootHealthy(id string) error {
-	if err := durableWrite("/run/coda-update/healthy", []byte(id+"\n"), 0600); err != nil {
+	if err := durableWrite("/run/baseline-update/healthy", []byte(id+"\n"), 0600); err != nil {
 		return err
 	}
-	return run("systemctl", "stop", "--no-block", "coda-update-watchdog.timer")
+	return run("systemctl", "stop", "--no-block", "baseline-update-watchdog.timer")
 }
 
 func failTrial(s Store, st *State, cause error) error {
@@ -377,37 +372,37 @@ func rebootFallback(id string, cause error) error {
 // machines without a working hardware watchdog cannot recover every kernel hang.
 func watchdog() error {
 	c := cmdline()
-	if c["coda.verify"] != "" || c["coda.trial"] != "1" {
+	if c["baseline.verify"] != "" || c["baseline.trial"] != "1" {
 		return nil
 	}
-	if b, err := os.ReadFile("/run/coda-update/healthy"); err == nil && strings.TrimSpace(string(b)) == c["coda.deployment"] {
+	if b, err := os.ReadFile("/run/baseline-update/healthy"); err == nil && strings.TrimSpace(string(b)) == c["baseline.deployment"] {
 		return nil
 	}
 	s := Store{Metadata}
 	if !exists(filepath.Join(s.Root, "state.json")) {
-		return rebootFallback(c["coda.fallback"], errors.New("trial state is unavailable"))
+		return rebootFallback(c["baseline.fallback"], errors.New("trial state is unavailable"))
 	}
 	lock, err := s.lock()
 	if err != nil {
 		// Stop any blocked health writers before restoring boot selection.
-		_ = run("systemctl", "kill", "--signal=KILL", "--kill-whom=all", "coda-update-health.service")
-		return rebootFallback(c["coda.fallback"], errors.New("trial health exceeded its deadline"))
+		_ = run("systemctl", "kill", "--signal=KILL", "--kill-whom=all", "baseline-update-health.service")
+		return rebootFallback(c["baseline.fallback"], errors.New("trial health exceeded its deadline"))
 	}
 	defer lock.Close()
 	st, err := s.state()
 	if err != nil {
 		// The one-shot selection was consumed before this kernel started, so
 		// even unavailable data does not require changing the fallback default.
-		return rebootFallback(c["coda.fallback"], errors.New("trial state cannot be read"))
+		return rebootFallback(c["baseline.fallback"], errors.New("trial state cannot be read"))
 	}
-	if st.Pending == c["coda.deployment"] {
+	if st.Pending == c["baseline.deployment"] {
 		return failTrial(s, &st, errors.New("trial exceeded its boot-health deadline"))
 	}
 	return nil
 }
 
 func guestVerify() error {
-	if cmdline()["coda.verify"] == "" {
+	if cmdline()["baseline.verify"] == "" {
 		return errors.New("guest verification is available only in the isolated verifier VM")
 	}
 	s := Store{Metadata}
@@ -415,6 +410,6 @@ func guestVerify() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("CODA_VERIFIED %s %s\n", d.ID, cmdline()["coda.verify"])
+	fmt.Printf("BASELINE_VERIFIED %s %s\n", d.ID, cmdline()["baseline.verify"])
 	return nil
 }

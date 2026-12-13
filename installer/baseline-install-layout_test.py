@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 
 _SPEC = importlib.util.spec_from_file_location(
-    "coda_install_layout",
-    Path(__file__).with_name("coda-install-layout.py"),
+    "baseline_install_layout",
+    Path(__file__).with_name("baseline-install-layout.py"),
 )
 mod = importlib.util.module_from_spec(_SPEC)
 assert _SPEC.loader is not None

@@ -35,7 +35,7 @@ type runResult struct {
 
 func (m *Manager) unitPrefix(name string) string {
 	h := sha256.Sum256([]byte(m.Store))
-	return "coda-sandbox-" + hex.EncodeToString(h[:4]) + "-" + name + "-"
+	return "baseline-sandbox-" + hex.EncodeToString(h[:4]) + "-" + name + "-"
 }
 func userCommand(name string, args ...string) *exec.Cmd { return exec.Command(name, args...) }
 func (m *Manager) units(name string) ([]string, error) {
@@ -269,7 +269,7 @@ func runtimeMain(path string) (retErr error) {
 		return err
 	}
 	defer filter.Close()
-	args := []string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL", "--ro-bind", r.Root, "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/coda-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/coda", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/coda-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/coda", "--perms", "0700", "--dir", "/run/user/1000", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3"}
+	args := []string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL", "--ro-bind", r.Root, "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/baseline-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/baseline", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/baseline-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/baseline", "--perms", "0700", "--dir", "/run/user/1000", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3"}
 	args = append(args, "--tmpfs", "/mnt")
 	if r.Term != "" {
 		args = append(args, "--setenv", "TERM", r.Term)
@@ -342,7 +342,7 @@ func runtimeMain(path string) (retErr error) {
 		return err
 	}
 	defer blockW.Close()
-	dns, err := os.CreateTemp("", "coda-dns-")
+	dns, err := os.CreateTemp("", "baseline-dns-")
 	if err != nil {
 		return err
 	}
@@ -354,9 +354,9 @@ func runtimeMain(path string) (retErr error) {
 	if err != nil {
 		return err
 	}
-	gate := filepath.Join(filepath.Dir(self), "coda-sandbox-init")
+	gate := filepath.Join(filepath.Dir(self), "baseline-sandbox-init")
 	if _, err = os.Stat(gate); err != nil {
-		return errors.New("mandatory coda-sandbox-init gate is missing")
+		return errors.New("mandatory baseline-sandbox-init gate is missing")
 	}
 	startFile := filepath.Join(filepath.Dir(path), "start")
 	if err = os.WriteFile(startFile, []byte("waiting\n"), 0400); err != nil {
@@ -366,11 +366,11 @@ func runtimeMain(path string) (retErr error) {
 	if err = os.WriteFile(namespaceReady, nil, 0600); err != nil {
 		return err
 	}
-	args = append(args, "--ro-bind", gate, "/run/coda-init", "--ro-bind", startFile, "/run/coda-start")
-	args = append(args, "--bind", namespaceReady, "/run/coda-namespace-ready")
+	args = append(args, "--ro-bind", gate, "/run/baseline-init", "--ro-bind", startFile, "/run/baseline-start")
+	args = append(args, "--bind", namespaceReady, "/run/baseline-namespace-ready")
 	args = append(args, "--info-fd", "4", "--block-fd", "5", "--ro-bind-data", "6", "/etc/resolv.conf")
 	args = append(args, "--")
-	args = append(args, "/run/coda-init")
+	args = append(args, "/run/baseline-init")
 	args = append(args, r.Args...)
 	c := exec.Command("bwrap", args...)
 	c.ExtraFiles = []*os.File{filter, infoW, blockR, dns}

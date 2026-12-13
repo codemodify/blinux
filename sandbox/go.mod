@@ -1,3 +1,3 @@
-module github.com/codemodify/codalinux/core/sandbox
+module github.com/codemodify/baselinelinux/sandbox
 
 go 1.22.2

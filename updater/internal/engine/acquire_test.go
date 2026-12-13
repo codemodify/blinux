@@ -69,13 +69,13 @@ func TestAcquisitionRetriesFrozenPlanAndIgnoresUnrelatedCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("CODA_PACKAGE_CACHE", cache)
-	t.Setenv("CODA_ACQUIRE_TRACE", filepath.Join(dir, "trace"))
-	t.Setenv("CODA_ACQUIRE_COUNT", filepath.Join(dir, "count"))
+	t.Setenv("BASELINE_PACKAGE_CACHE", cache)
+	t.Setenv("BASELINE_ACQUIRE_TRACE", filepath.Join(dir, "trace"))
+	t.Setenv("BASELINE_ACQUIRE_COUNT", filepath.Join(dir, "count"))
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	script := `#!/bin/sh
 set -eu
-printf '%s\n' "$*" >> "$CODA_ACQUIRE_TRACE"
+printf '%s\n' "$*" >> "$BASELINE_ACQUIRE_TRACE"
 db=""
 mode=""
 while [ "$#" -gt 0 ]; do
@@ -86,10 +86,10 @@ case "$mode" in
  -Sy) mkdir -p "$db/sync"; printf 'fixed-index' > "$db/sync/core.db";;
  -Sp) for n in 1 2 3 4 5; do printf 'https://mirror.example/pkg%s-1-1-x86_64.pkg.tar.zst\n' "$n"; done;;
  -Sw)
-  count=0; [ ! -f "$CODA_ACQUIRE_COUNT" ] || count=$(cat "$CODA_ACQUIRE_COUNT")
-  count=$((count+1)); printf '%s' "$count" > "$CODA_ACQUIRE_COUNT"
+  count=0; [ ! -f "$BASELINE_ACQUIRE_COUNT" ] || count=$(cat "$BASELINE_ACQUIRE_COUNT")
+  count=$((count+1)); printf '%s' "$count" > "$BASELINE_ACQUIRE_COUNT"
   [ "$count" -ge 3 ] || exit 42
-  for n in 1 2 3 4 5; do printf 'authenticated-fixture' > "$CODA_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst"; printf 'fixture-signature' > "$CODA_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst.sig"; done
+  for n in 1 2 3 4 5; do printf 'authenticated-fixture' > "$BASELINE_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst"; printf 'fixture-signature' > "$BASELINE_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst.sig"; done
  ;;
  *) exit 99;;
 esac
@@ -140,47 +140,5 @@ exit 1
 	}
 	if strings.Contains(got, "mirror1.example") || strings.Count(got, "\n") > 1 {
 		t.Fatalf("per-mirror failure transcript escaped: %q", got)
-	}
-}
-
-func TestDesktopPathsPreserveEmptyDirectoriesAndExcludeCoreFiles(t *testing.T) {
-	root := t.TempDir()
-	for name, paths := range map[string][]string{"base": {"usr/", "usr/lib/", "usr/lib/core.so"}, "desktop": {"usr/", "usr/lib/", "usr/lib/core.so", "usr/lib/desktop.so", "usr/share/empty-desktop/"}} {
-		dir := filepath.Join(root, "var/lib/pacman/local", name+"-1")
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "desc"), []byte("%NAME%\n"+name+"\n\n%VERSION%\n1\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "files"), []byte("%FILES%\n"+strings.Join(paths, "\n")+"\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range paths {
-			full := filepath.Join(root, p)
-			if strings.HasSuffix(p, "/") {
-				if err := os.MkdirAll(full, 0755); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(full, []byte("file"), 0644); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-	}
-	paths, err := desktopPaths(root, map[string]string{"base": "1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	set := map[string]bool{}
-	for _, p := range paths {
-		set[p] = true
-	}
-	if set["usr/lib/core.so"] || !set["usr/lib/desktop.so"] || !set["usr/share/empty-desktop"] {
-		t.Fatalf("incorrect split: %v", paths)
 	}
 }

@@ -49,7 +49,7 @@ func qga(sock string, request any) (map[string]any, error) {
 }
 
 func guestCommand(sock string) (string, error) {
-	r, err := qga(sock, map[string]any{"execute": "guest-exec", "arguments": map[string]any{"path": "/usr/local/bin/coda-update", "arg": []string{"internal-verify"}, "capture-output": true}})
+	r, err := qga(sock, map[string]any{"execute": "guest-exec", "arguments": map[string]any{"path": "/usr/bin/baseline-update", "arg": []string{"internal-verify"}, "capture-output": true}})
 	if err != nil {
 		return "", err
 	}
@@ -197,17 +197,17 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if err = copyTree("/boot/EFI", filepath.Join(esp, "EFI")); err != nil {
 		return err
 	}
-	bootSource := filepath.Join(work, "boot/coda", d.Core)
+	bootSource := filepath.Join(work, "boot/baseline", d.Core)
 	if !exists(bootSource) {
-		bootSource = filepath.Join("/boot/coda", d.Core)
+		bootSource = filepath.Join("/boot/baseline", d.Core)
 	}
-	if err = copyTree(bootSource, filepath.Join(esp, "coda", d.Core)); err != nil {
+	if err = copyTree(bootSource, filepath.Join(esp, "baseline", d.Core)); err != nil {
 		return err
 	}
-	if err = durableWrite(filepath.Join(esp, "loader/entries", "coda-"+d.ID+".conf"), []byte(strings.TrimSuffix(entryText(*d), "\n")+" coda.verify="+nonce+"\n"), 0644); err != nil {
+	if err = durableWrite(filepath.Join(esp, "loader/entries", "baseline-"+d.ID+".conf"), []byte(strings.TrimSuffix(entryText(*d), "\n")+" baseline.verify="+nonce+"\n"), 0644); err != nil {
 		return err
 	}
-	if err = durableWrite(filepath.Join(esp, "loader/loader.conf"), []byte("default coda-"+d.ID+".conf\ntimeout 0\n"), 0644); err != nil {
+	if err = durableWrite(filepath.Join(esp, "loader/loader.conf"), []byte("default baseline-"+d.ID+".conf\ntimeout 0\n"), 0644); err != nil {
 		return err
 	}
 	if err = fixtureState(s, *d, data); err != nil {
@@ -277,7 +277,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if err = copyFile(vars, varsCopy); err != nil {
 		return err
 	}
-	uidText, err := output("id", "-u", "coda-verify")
+	uidText, err := output("id", "-u", "baseline-verify")
 	if err != nil {
 		return errors.New("dedicated verifier account is missing")
 	}
@@ -293,7 +293,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if !ok {
 		return errors.New("cannot inspect KVM access")
 	}
-	runtime, err := os.MkdirTemp("/run", "coda-verify-")
+	runtime, err := os.MkdirTemp("/run", "baseline-verify-")
 	if err != nil {
 		return err
 	}
@@ -325,8 +325,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	args := []string{"--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--die-with-parent", "--new-session", "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--dev", "/dev", "--dev-bind", "/dev/kvm", "/dev/kvm", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/etc", "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache", "--bind", runtime, "/work", "--bind", raw, "/work/disk.raw", "--bind", varsCopy, "/work/VARS.fd", "--ro-bind", code, "/firmware.fd", "--cap-drop", "ALL", "--cap-add", "CAP_SETUID", "--cap-add", "CAP_SETGID", "--cap-add", "CAP_SETPCAP", "--chdir", "/", "/usr/bin/setpriv", "--reuid", uidText, "--regid", strconv.FormatUint(uint64(kvmStat.Gid), 10), "--clear-groups", "--bounding-set=-all", "--inh-caps=-all", "--ambient-caps=-all", "--no-new-privs", "--"}
 	// Arch's modular QEMU 11.1 virtio-vga device crashes under nested KVM before
 	// firmware starts. The emulated VGA device still gives the candidate a real
-	// display adapter and exercises the graphical boot target without that host
-	// QEMU defect.
+	// display adapter without that host QEMU defect.
 	qemuArgs := []string{"/usr/bin/qemu-system-x86_64", "-nodefaults", "-no-user-config", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "2", "-m", "3072", "-drive", "if=pflash,format=raw,readonly=on,file=/firmware.fd", "-drive", "if=pflash,format=raw,file=/work/VARS.fd", "-drive", "if=virtio,format=raw,file=/work/disk.raw", "-device", "VGA"}
 	qemuArgs = append(qemuArgs, "-display", "none", "-serial", "file:/work/serial.log", "-device", "virtio-serial-pci", "-chardev", "socket,path=/work/qga.sock,server=on,wait=off,id=qga", "-device", "virtserialport,chardev=qga,name=org.qemu.guest_agent.0", "-netdev", "user,id=net0,restrict=on", "-device", "virtio-net-pci,netdev=net0")
 	args = append(args, qemuArgs...)
@@ -347,7 +346,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 		default:
 		}
 		out, e := guestCommand(sock)
-		if e == nil && strings.Contains(out, "CODA_VERIFIED "+d.ID+" "+nonce) {
+		if e == nil && strings.Contains(out, "BASELINE_VERIFIED "+d.ID+" "+nonce) {
 			resultPath := filepath.Join(vm, "result.json")
 			return writeJSON(resultPath, map[string]any{"deployment": d.ID, "nonce": nonce, "passed": true, "core_hash": d.CoreHash, "boot_hashes": d.BootHashes, "time": time.Now().UTC()})
 		}
@@ -480,14 +479,8 @@ func fixtureState(s Store, d Deployment, data string) error {
 		if err = os.Chown(home, uid, gid); err != nil {
 			return err
 		}
-		if uid >= 1000 && uid < 65534 {
-			conf := "[terminal]\nvt = 1\n[default_session]\ncommand = \"/usr/bin/agreety --cmd /bin/bash\"\nuser = \"greeter\"\n[initial_session]\ncommand = \"/usr/local/bin/coda-hyprland\"\nuser = \"" + f[0] + "\"\n"
-			if err = durableWrite(filepath.Join(state, "etc-overrides/greetd/config.toml"), []byte(conf), 0600); err != nil {
-				return err
-			}
-		}
 	}
-	vmStore := Store{filepath.Join(data, "coda/update")}
+	vmStore := Store{filepath.Join(data, "update")}
 	if err = vmStore.put(d); err != nil {
 		return err
 	}

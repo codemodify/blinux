@@ -20,8 +20,8 @@ import (
 )
 
 const Schema = 1
-const Data = "/coda/data"
-const Metadata = Data + "/coda/update"
+const Data = "/baseline"
+const Metadata = Data + "/update"
 
 var sharedVarPaths = []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "log"}
 
@@ -40,7 +40,6 @@ type Deployment struct {
 	State           string            `json:"state_generation,omitempty"`
 	Slot            string            `json:"slot"`
 	PartUUID        string            `json:"partuuid"`
-	Desktop         string            `json:"desktop,omitempty"`
 	Kernel          string            `json:"kernel"`
 	Packages        map[string]string `json:"packages"`
 	BootHashes      map[string]string `json:"boot_hashes"`
@@ -55,16 +54,6 @@ func (d Deployment) StateOrCore() string {
 		return d.State
 	}
 	return d.Core
-}
-
-type Desktop struct {
-	Schema             int               `json:"schema"`
-	ID                 string            `json:"id"`
-	Packages           map[string]string `json:"packages"`
-	CorePackages       map[string]string `json:"core_packages"`
-	TreeHash           string            `json:"tree_hash"`
-	Managed            bool              `json:"managed"`
-	NativeDependencies map[string]string `json:"native_dependencies,omitempty"`
 }
 
 type Operation struct {
@@ -123,7 +112,7 @@ func durableWrite(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".coda-write-")
+	f, err := os.CreateTemp(filepath.Dir(path), ".baseline-write-")
 	if err != nil {
 		return err
 	}
@@ -198,11 +187,6 @@ func (s Store) deployment(id string) (Deployment, error) {
 	}
 	if err := idOK(d.StateOrCore()); err != nil {
 		return d, err
-	}
-	if d.Desktop != "" {
-		if err := idOK(d.Desktop); err != nil {
-			return d, err
-		}
 	}
 	return d, nil
 }
