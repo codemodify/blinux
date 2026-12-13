@@ -155,8 +155,18 @@ func TestRiskyChange(t *testing.T) {
 	change()
 	d.Press("enter") // Keep is the main answer
 	gone(t, d, "Keep this change?")
-	if _, pending, _ := w.service.History(context.Background()); pending != nil || m.zone() != "Europe/Paris" {
-		t.Fatal(pending, m.zone())
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+		d.Settle()
+		_, pending, _ := w.service.History(context.Background())
+		if pending == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not kept", pending)
+		}
+	}
+	if m.zone() != "Europe/Paris" {
+		t.Fatal(m.zone())
 	}
 }
 

@@ -13,15 +13,19 @@ import (
 
 const iwd = "net.connman.iwd"
 
-// station is the first Wi-Fi device, or "".
+// station is the Wi-Fi device to use, the first that can join networks, or "".
+// withStation is empty while it is switched off.
 func station(all objects) (device, withStation dbus.ObjectPath) {
 	for path, interfaces := range all {
-		if _, ok := interfaces[iwd+".Device"]; !ok || device != "" && path > device {
+		if _, ok := interfaces[iwd+".Device"]; !ok {
 			continue
 		}
-		device, withStation = path, ""
-		if _, ok := interfaces[iwd+".Station"]; ok {
-			withStation = path
+		_, joins := interfaces[iwd+".Station"]
+		if device == "" || joins && withStation == "" || joins == (withStation != "") && path < device {
+			device, withStation = path, ""
+			if joins {
+				withStation = path
+			}
 		}
 	}
 	return device, withStation
