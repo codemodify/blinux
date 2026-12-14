@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -225,9 +227,41 @@ func (s Store) lock() (*os.File, error) {
 	}
 	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		return nil, fmt.Errorf("another update or boot assessment is in progress: %w", err)
+		return nil, fmt.Errorf("another update, or the check after starting, is running: %w", err)
 	}
 	return f, nil
+}
+
+// lockAfterStart is lock for a person's command. Right after starting, the machine still
+// checks itself; the command waits for that instead of failing.
+func (s Store) lockAfterStart(checking func() bool, pause time.Duration) (*os.File, error) {
+	for told := false; ; told = true {
+		busy := checking() // asked first: a check that ends in between leaves the lock free
+		lock, err := s.lock()
+		if err == nil || !busy {
+			return lock, err
+		}
+		if !told {
+			fmt.Println("The system is still checking itself after starting. Waiting for that to finish.")
+		}
+		time.Sleep(pause)
+	}
+}
+
+// startCheck says whether the check after starting is running or about to. systemd ends
+// it after some minutes at the latest.
+func startCheck() bool {
+	out, err := exec.Command("systemctl", "show", "-P", "ActiveState", "-P", "Job", "baseline-update-health.service").Output()
+	return err == nil && checkRunning(string(out))
+}
+
+func checkRunning(shown string) bool {
+	for _, value := range strings.Fields(shown) {
+		if n, err := strconv.Atoi(value); value == "activating" || err == nil && n != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func hashFile(path string) (string, error) {

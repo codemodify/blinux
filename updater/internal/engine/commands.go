@@ -147,7 +147,7 @@ func Main(args []string) error {
 	if err := rootOnly(); err != nil {
 		return err
 	}
-	lock, err := s.lock()
+	lock, err := s.lockAfterStart(startCheck, time.Second)
 	if err != nil {
 		return err
 	}

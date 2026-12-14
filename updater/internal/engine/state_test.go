@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func testStore(t *testing.T) (Store, State, Deployment) {
@@ -103,6 +104,34 @@ func TestLockRejectsConcurrentWriter(t *testing.T) {
 	if other, err := s.lock(); err == nil {
 		other.Close()
 		t.Fatal("concurrent lock accepted")
+	}
+}
+
+func TestCommandWaitsForStartCheck(t *testing.T) {
+	s, _, _ := testStore(t)
+	held, err := s.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	got, err := s.lockAfterStart(func() bool {
+		if asked++; asked == 3 {
+			held.Close()
+		}
+		return asked < 4
+	}, time.Millisecond)
+	if err != nil || asked != 3 {
+		t.Fatalf("asked %d times: %v", asked, err)
+	}
+	defer got.Close()
+	if other, err := s.lockAfterStart(func() bool { return false }, time.Millisecond); err == nil {
+		other.Close()
+		t.Fatal("did not refuse beside another update")
+	}
+	for shown, want := range map[string]bool{"activating\n": true, "inactive\n52\n": true, "inactive\n0\n": false, "active\n\n": false, "failed\n": false, "": false} {
+		if checkRunning(shown) != want {
+			t.Errorf("%q: not %v", shown, want)
+		}
 	}
 }
 
