@@ -52,9 +52,11 @@ changes are numbered `u1`, `u2` and so on. Without that service, as for root, th
 interface does the work itself.
 
 Screens and the mouse are set through the window manager. `internal/linux/desktop.go` says
-what one must offer; `hyprland.go` does it for Hyprland. These two areas are only there
-where a window manager is installed, and only answer while it runs. Its own settings file
-must load what was set, with the line given in `hyprland.go`.
+what one must offer. `direct.go` does it for one that takes settings itself, through the
+socket `desktop-settings` in the session's folder, as CodaLinux's own does; what to say
+there is written in that file. `hyprland.go` does it for Hyprland, whose own settings file
+must load what was set, with the line given there. These two areas are only there where a
+window manager is installed, and only answer while it runs.
 
 When to lock and darken the screen is done by hypridle. The distribution runs it as
 `hypridle.service` with the rules from `~/.config/system-config/hypridle.conf`, or from

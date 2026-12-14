@@ -26,8 +26,11 @@ func Machine(h *Host) []settings.Part {
 // User are the settings of the user who runs the interface.
 func User(h *Host) []settings.Part {
 	var parts []settings.Part
-	if _, err := exec.LookPath("hyprctl"); err == nil {
-		parts = append(parts, screens{h, hyprland{h}}, pointer{h, hyprland{h}})
+	for _, program := range []string{"coda-display", "hyprctl"} {
+		if _, err := exec.LookPath(program); err == nil {
+			parts = append(parts, screens{h, running{h}}, pointer{h, running{h}})
+			break
+		}
 	}
 	if hasLook() {
 		parts = append(parts, look{h})

@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/codemodify/baselinelinux/system-config/engine"
 	"github.com/codemodify/baselinelinux/system-config/settings"
@@ -176,3 +178,31 @@ func modeTitle(mode string) string {
 	width, height, _ := strings.Cut(size, "x")
 	return fmt.Sprintf("%s × %s, %s Hz", width, height, strings.TrimSuffix(strings.TrimRight(rate, "0"), "."))
 }
+
+// settled waits until the screens show what was asked. A screen that can not do
+// it is left as it was, without an error from the desktop.
+func settled(ctx context.Context, d desktop, w wanted) error {
+	for try := 0; ; try++ {
+		all, err := d.screens(ctx)
+		if err != nil {
+			return err
+		}
+		wrong := ""
+		for _, s := range all {
+			if asked, ok := w.Screens[s.key()]; ok && (asked.On != s.On || asked.On && (asked.Mode != s.Mode || math.Abs(asked.Scale-s.Scale) > 0.01)) {
+				wrong = s.Name
+			}
+		}
+		if wrong == "" {
+			return nil
+		}
+		if try == settleTries {
+			return settings.Errorf("", "%s did not accept this", wrong)
+		}
+		time.Sleep(settleWait)
+	}
+}
+
+const settleTries = 20
+
+var settleWait = 150 * time.Millisecond

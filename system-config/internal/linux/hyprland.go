@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	. "github.com/codemodify/baselinelinux/system-config/settings"
 )
@@ -255,33 +254,5 @@ func (p hyprland) show(ctx context.Context, all, now wanted, replace bool) error
 	} else if out = strings.TrimSpace(out); out != "ok" {
 		return Errorf("", "the desktop refused this: %s", out)
 	}
-	return p.settled(ctx, now)
+	return settled(ctx, p, now)
 }
-
-// settled waits until the screens show what was asked. A screen that can not do
-// it is left as it was, without an error from the desktop.
-func (p hyprland) settled(ctx context.Context, w wanted) error {
-	for try := 0; ; try++ {
-		all, err := p.screens(ctx)
-		if err != nil {
-			return err
-		}
-		wrong := ""
-		for _, s := range all {
-			if asked, ok := w.Screens[s.key()]; ok && (asked.On != s.On || asked.On && (asked.Mode != s.Mode || math.Abs(asked.Scale-s.Scale) > 0.01)) {
-				wrong = s.Name
-			}
-		}
-		if wrong == "" {
-			return nil
-		}
-		if try == settleTries {
-			return Errorf("", "%s did not accept this", wrong)
-		}
-		time.Sleep(settleWait)
-	}
-}
-
-const settleTries = 20
-
-var settleWait = 150 * time.Millisecond
