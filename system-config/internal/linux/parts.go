@@ -9,6 +9,9 @@ import (
 // Machine are the settings only an administrator changes.
 func Machine(h *Host) []settings.Part {
 	parts := []settings.Part{machine{h}, hardware{h}, network{h}, bluetooth{h}, clock{h}, language{h}, users{h}, power{h}, firewall{h}, services{h}}
+	if _, err := exec.LookPath("lpadmin"); err == nil {
+		parts = append(parts, printers{h, &foundPrinters{}})
+	}
 	if _, err := exec.LookPath("baseline-update"); err == nil {
 		parts = append(parts, updates{h})
 	}

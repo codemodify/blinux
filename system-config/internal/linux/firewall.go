@@ -25,6 +25,8 @@ type firewallRules struct {
 	Enabled bool          `json:"enabled"`
 	SSH     bool          `json:"remote_login"`
 	Allowed []allowedPort `json:"allowed"`
+	// Discovery lets in what devices on this network say about themselves.
+	Discovery bool `json:"discovery,omitempty"`
 }
 
 type allowedPort struct {
@@ -80,6 +82,9 @@ func (r firewallRules) ruleset() (string, error) {
 `)
 	if r.SSH {
 		b.WriteString("\t\ttcp dport 22 accept\n")
+	}
+	if r.Discovery {
+		b.WriteString("\t\tudp dport 5353 ip daddr 224.0.0.251 accept\n\t\tudp dport 5353 ip6 daddr ff02::fb accept\n")
 	}
 	for _, a := range r.Allowed {
 		if !validPorts(a.Ports) {
@@ -139,6 +144,22 @@ func portFields() []Field {
 		{ID: "protocol", Title: "Protocol", Kind: Choice, Required: true, Options: Titled("tcp", "TCP", "udp", "UDP", "both", "TCP and UDP")}}
 }
 
+// put makes rules hold now and from the next start on.
+func (p firewall) put(ctx context.Context, r firewallRules) error {
+	rules, err := r.ruleset()
+	if err != nil {
+		return err
+	}
+	text, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if _, err = p.h.Run(ctx, rules, "nft", "--file", "-"); err != nil {
+		return err
+	}
+	return p.h.write(firewallFile, string(text)+"\n", 0o644)
+}
+
 func (p firewall) Apply(ctx context.Context, c Change) (undo *Request, err error) {
 	r, err := p.rules()
 	if err != nil {
@@ -168,18 +189,7 @@ func (p firewall) Apply(ctx context.Context, c Change) (undo *Request, err error
 			Values: Values{"name": c.Key, "ports": c.Before["ports"], "protocol": c.Before["protocol"]}}
 		r.Allowed = slices.Delete(r.Allowed, i, i+1)
 	}
-	rules, err := r.ruleset()
-	if err != nil {
-		return nil, err
-	}
-	text, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	if _, err = p.h.Run(ctx, rules, "nft", "--file", "-"); err != nil {
-		return nil, err
-	}
-	if err = p.h.write(firewallFile, string(text)+"\n", 0o644); err != nil {
+	if err = p.put(ctx, r); err != nil {
 		return nil, err
 	}
 	if c.Section == "protection" && c.Changed("ssh") {

@@ -65,8 +65,12 @@ gets it as it is, and then each time it looks different. The service reads a wat
 once for all who watch it, every two seconds, or less often where reading is slow. Nothing
 is read while nobody watches.
 
+Printers are there where CUPS is installed. They are used over IPP, without drivers. Finding
+them on the network is off at first, as it needs an opening in the firewall: port 5353,
+only for what devices send to everyone on the network.
+
 A new setting is added in `internal/linux/` only. Both interfaces then show it.
 
 ## Not there yet
 
-Printers, Wi-Fi with a company login (802.1X), and operating systems other than Linux.
+Printers that need a driver, hibernation, Wi-Fi with a company login (802.1X), and operating systems other than Linux.

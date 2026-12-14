@@ -6,8 +6,8 @@ prototype in the sibling repository `codalinux`.
 **State:** steps 1 and 2 work in a virtual machine: install from a window without a
 network, change settings, update, reject a bad update, go back. Nothing has run on a
 physical machine yet. Bluetooth and sound are tested only against stand-ins. CodaLinux
-is built on it through a definition file. Disk encryption, Secure Boot and printer
-settings are not built.
+is built on it through a definition file. Printing is tested
+with a stand-in. Disk encryption, Secure Boot and hibernation are not built.
 
 ## Goals
 

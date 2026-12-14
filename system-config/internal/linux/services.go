@@ -19,7 +19,7 @@ func (services) About() Area {
 // with settings of their own are changed there.
 func essential(name string) bool {
 	for _, prefix := range []string{"systemd-", "dbus", "polkit", "system-config", "baseline-", "getty", "autovt", "serial-getty",
-		"console-getty", "container-getty", "sshd", "iwd", "bluetooth", "nftables", "iptables", "ip6tables", "emergency", "rescue", "user@", "debug-shell"} {
+		"console-getty", "container-getty", "sshd", "avahi-daemon", "iwd", "bluetooth", "nftables", "iptables", "ip6tables", "emergency", "rescue", "user@", "debug-shell"} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}
