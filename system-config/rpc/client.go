@@ -19,38 +19,49 @@ type Remote struct {
 	Prepare func(ctx context.Context) error
 }
 
-func (r Remote) call(ctx context.Context, q request, progress func(string)) (reply, error) {
+// stream sends a request and gives each reply to heard until that is satisfied.
+func (r Remote) stream(ctx context.Context, q request, heard func(reply) bool) error {
 	var dialer net.Dialer
 	c, err := dialer.DialContext(ctx, "unix", r.Path)
 	if err != nil {
-		return reply{}, errors.New("the settings service is not running (system-configd): " + err.Error())
+		return errors.New("the settings service is not running (system-configd): " + err.Error())
 	}
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	if err = json.NewEncoder(c).Encode(q); err != nil {
-		return reply{}, err
+		return err
 	}
 	in := json.NewDecoder(c)
 	for {
 		var a reply
 		if err = in.Decode(&a); err != nil {
 			if ctx.Err() != nil {
-				return reply{}, ctx.Err()
+				return ctx.Err()
 			}
-			return reply{}, errors.New("the settings service stopped answering")
-		}
-		if a.Output != "" {
-			if progress != nil {
-				progress(a.Output)
-			}
-			continue
+			return errors.New("the settings service stopped answering")
 		}
 		if a.Error != nil {
-			return reply{}, a.Error
+			return a.Error
 		}
-		return a, nil
+		if heard(a) {
+			return nil
+		}
 	}
+}
+
+func (r Remote) call(ctx context.Context, q request, progress func(string)) (last reply, err error) {
+	err = r.stream(ctx, q, func(a reply) bool {
+		if a.Output == "" {
+			last = a
+			return true
+		}
+		if progress != nil {
+			progress(a.Output)
+		}
+		return false
+	})
+	return last, err
 }
 
 func (r Remote) change(ctx context.Context, q request, progress func(string)) (reply, error) {
@@ -76,6 +87,15 @@ func (r Remote) Read(ctx context.Context, area string) (settings.Area, error) {
 		return settings.Area{}, errors.New("the settings service sent no area")
 	}
 	return a.Areas[0], nil
+}
+
+func (r Remote) Watch(ctx context.Context, area string, show func(settings.Area)) error {
+	return r.stream(ctx, request{Op: "watch", Area: area}, func(a reply) bool {
+		if len(a.Areas) == 1 {
+			show(a.Areas[0])
+		}
+		return false
+	})
 }
 
 func (r Remote) Apply(ctx context.Context, change settings.Request, progress func(string)) (*engine.Pending, error) {
@@ -104,6 +124,9 @@ type Local struct{ Engine *engine.Engine }
 func (l Local) Areas(context.Context) ([]settings.Area, error) { return l.Engine.Areas(), nil }
 func (l Local) Read(ctx context.Context, area string) (settings.Area, error) {
 	return l.Engine.Read(ctx, area)
+}
+func (l Local) Watch(ctx context.Context, area string, show func(settings.Area)) error {
+	return l.Engine.Watch(ctx, area, show)
 }
 func (l Local) Apply(ctx context.Context, change settings.Request, progress func(string)) (*engine.Pending, error) {
 	name := ""
@@ -154,6 +177,11 @@ func (b Both) of(ctx context.Context, area string) (Service, bool) {
 func (b Both) Read(ctx context.Context, area string) (settings.Area, error) {
 	service, _ := b.of(ctx, area)
 	return service.Read(ctx, area)
+}
+
+func (b Both) Watch(ctx context.Context, area string, show func(settings.Area)) error {
+	service, _ := b.of(ctx, area)
+	return service.Watch(ctx, area, show)
 }
 
 func (b Both) Apply(ctx context.Context, change settings.Request, progress func(string)) (*engine.Pending, error) {

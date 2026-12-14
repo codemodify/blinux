@@ -57,6 +57,10 @@ type Engine struct {
 	mu    sync.Mutex // guards what follows
 	state state
 	timer *time.Timer
+
+	watching sync.Mutex // guards watched
+	watched  map[string]*watch
+	look     time.Duration
 }
 
 // New opens the engine's record in dir. A change that was waiting to be kept
@@ -65,7 +69,7 @@ func New(dir string, parts ...settings.Part) (*Engine, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	e := &Engine{parts: parts, path: filepath.Join(dir, "history.json"), now: time.Now, areas: map[string]*sync.Mutex{}}
+	e := &Engine{parts: parts, path: filepath.Join(dir, "history.json"), now: time.Now, areas: map[string]*sync.Mutex{}, watched: map[string]*watch{}, look: lookEvery}
 	for _, p := range parts {
 		e.areas[p.About().ID] = &sync.Mutex{}
 	}
@@ -78,6 +82,8 @@ func New(dir string, parts ...settings.Part) (*Engine, error) {
 		return nil, fmt.Errorf("reading the record of changes: %w", err)
 	}
 	if e.state.Pending != nil {
+		e.mu.Lock() // its time may have passed, and then it starts at once
+		defer e.mu.Unlock()
 		e.schedule()
 	}
 	return e, nil
@@ -123,6 +129,7 @@ func (e *Engine) Apply(ctx context.Context, user string, request settings.Reques
 	if !lock.TryLock() {
 		return nil, &settings.Error{Code: settings.Waiting, Message: "another change to " + p.About().Title + " is still running"}
 	}
+	defer e.changed()
 	defer lock.Unlock()
 	_, pending, err := e.apply(ctx, p, user, request, output, true)
 	return pending, err
@@ -397,6 +404,7 @@ func (e *Engine) Undo(ctx context.Context, id int, replace bool) error {
 	}
 	lock := e.areas[entry.Undo.Area]
 	lock.Lock()
+	defer e.changed()
 	defer lock.Unlock()
 	if !replace && entry.After != nil {
 		sections, err := p.Read(ctx)

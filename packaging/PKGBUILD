@@ -71,7 +71,7 @@ package_baseline-keyring() {
 
 package_system-config() {
   pkgdesc="Shows and changes a machine's settings from a terminal"
-  depends=(iproute2 nftables polkit systemd util-linux)
+  depends=(iproute2 nftables pciutils polkit systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'udisks2: USB drives' 'glibc-locales: all languages')
   local from="$BASELINE_SOURCE/system-config"
   install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui"

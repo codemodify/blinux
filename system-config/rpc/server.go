@@ -23,6 +23,7 @@ type Authorize func(ctx context.Context, who peer.Peer) error
 // read; every change asks authorize.
 func Serve(listener net.Listener, e *engine.Engine, authorize Authorize) error {
 	slots := make(chan struct{}, 32)
+	watchers := &watchers{of: map[string]int{}}
 	for {
 		c, err := listener.Accept()
 		if err != nil {
@@ -31,8 +32,11 @@ func Serve(listener net.Listener, e *engine.Engine, authorize Authorize) error {
 		select {
 		case slots <- struct{}{}:
 			go func() {
-				defer func() { c.Close(); <-slots }()
-				handle(c, e, authorize)
+				defer c.Close()
+				// Who watches stays long, and must not keep others out.
+				leave := sync.OnceFunc(func() { <-slots })
+				defer leave()
+				handle(c, e, authorize, watchers, leave)
 			}()
 		default:
 			c.Close()
@@ -40,7 +44,52 @@ func Serve(listener net.Listener, e *engine.Engine, authorize Authorize) error {
 	}
 }
 
-func handle(c net.Conn, e *engine.Engine, authorize Authorize) {
+// watchers counts the open watches of each user, as anyone may start one.
+type watchers struct {
+	mu sync.Mutex
+	of map[string]int
+}
+
+const watchesEach = 16
+
+func (w *watchers) enter(uid string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.of[uid] >= watchesEach {
+		return false
+	}
+	w.of[uid]++
+	return true
+}
+
+func (w *watchers) leave(uid string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.of[uid]--; w.of[uid] == 0 {
+		delete(w.of, uid)
+	}
+}
+
+// watch sends an area now and after each change, until the interface hangs up.
+func watch(c net.Conn, e *engine.Engine, area string, out *progress) error {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() {
+		_, _ = c.Read(make([]byte, 1)) // nothing more is said on this side
+		stop()
+	}()
+	err := e.Watch(ctx, area, func(a settings.Area) {
+		if out.send(reply{Areas: []settings.Area{a}}) != nil {
+			stop()
+		}
+	})
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+func handle(c net.Conn, e *engine.Engine, authorize Authorize, watchers *watchers, leave func()) {
 	_ = c.SetReadDeadline(time.Now().Add(15 * time.Second))
 	line, err := bufio.NewReader(io.LimitReader(c, maxRequest)).ReadBytes('\n')
 	if err != nil {
@@ -57,7 +106,17 @@ func handle(c net.Conn, e *engine.Engine, authorize Authorize) {
 	if err != nil {
 		return
 	}
-	answer, err := answer(who, e, authorize, r, out)
+	var result reply
+	if r.Op != "watch" {
+		result, err = answer(who, e, authorize, r, out)
+	} else if leave(); !watchers.enter(who.UID) {
+		err = settings.Errorf("", "too many programs of yours are watching settings")
+	} else {
+		defer watchers.leave(who.UID)
+		if err = watch(c, e, r.Area, out); err == nil {
+			return
+		}
+	}
 	if err != nil {
 		var known *settings.Error
 		if !errors.As(err, &known) || known.Message != err.Error() {
@@ -67,9 +126,9 @@ func handle(c net.Conn, e *engine.Engine, authorize Authorize) {
 			}
 			known = &settings.Error{Code: code, Field: field, Message: err.Error()}
 		}
-		answer = reply{Error: known}
+		result = reply{Error: known}
 	}
-	out.send(answer)
+	_ = out.send(result)
 }
 
 func answer(who peer.Peer, e *engine.Engine, authorize Authorize, r request, out io.Writer) (reply, error) {
@@ -113,7 +172,7 @@ type progress struct {
 	c  net.Conn
 }
 
-func (p *progress) send(r reply) {
+func (p *progress) send(r reply) error {
 	line, err := json.Marshal(r)
 	if err != nil {
 		line, _ = json.Marshal(reply{Error: &settings.Error{Message: err.Error()}})
@@ -121,13 +180,14 @@ func (p *progress) send(r reply) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	_ = p.c.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	_, _ = p.c.Write(append(line, '\n'))
+	_, err = p.c.Write(append(line, '\n'))
+	return err
 }
 
 // Write never fails, so that a closed interface does not stop a running change.
 func (p *progress) Write(b []byte) (int, error) {
 	if len(b) > 0 {
-		p.send(reply{Output: string(b)})
+		_ = p.send(reply{Output: string(b)})
 	}
 	return len(b), nil
 }

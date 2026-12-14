@@ -9,6 +9,8 @@ system-config show network                      # what is set now
 system-config choices language keyboard         # what a setting accepts
 system-config set time zone=Europe/Lisbon
 system-config do network/wifi/Home join         # asks for the password
+system-config show hardware                     # what the machine is made of
+system-config watch network                     # now, and each change from here on
 system-config history                           # every change, newest first
 system-config undo                              # reverse the newest one
 system-config export setup.json                 # without passwords
@@ -24,6 +26,8 @@ system-config import setup.json
 - **A change that could cut you off reverses itself.** This covers network connections,
   the firewall and screens. Confirm it within 60 seconds (20 for screens), or the old
   setting returns, even if the interface is gone or the settings service stops meanwhile.
+- **Open windows stay true.** A page follows what changes, whether another program, a
+  key or a plugged-in device did it, usually within two seconds.
 - **Hand edits are respected.** If someone edited the file behind a setting, the change
   is refused until you agree to replace it (`--replace`).
 - **Some changes are final:** removing a user, changing a password, setting the clock,
@@ -51,6 +55,11 @@ Screens and the mouse are set through the window manager. `internal/linux/deskto
 what one must offer; `hyprland.go` does it for Hyprland. These two areas are only there
 where a window manager is installed, and only answer while it runs. Its own settings file
 must load what was set, with the line given in `hyprland.go`.
+
+An interface does not read an area again and again: it asks the service to `watch` one,
+gets it as it is, and then each time it looks different. The service reads a watched area
+once for all who watch it, every two seconds, or less often where reading is slow. Nothing
+is read while nobody watches.
 
 A new setting is added in `internal/linux/` only. Both interfaces then show it.
 

@@ -34,13 +34,6 @@ func (p machine) Read(ctx context.Context) ([]Section, error) {
 			system = strings.Trim(v, `"`)
 		}
 	}
-	memory := ""
-	for _, line := range strings.Split(p.h.read("proc/meminfo"), "\n") {
-		if f := strings.Fields(line); len(f) > 1 && f[0] == "MemTotal:" {
-			kib, _ := strconv.ParseInt(f[1], 10, 64)
-			memory = size(kib << 10)
-		}
-	}
 	return []Section{{ID: "name", Title: "This machine", Fields: []Field{
 		{ID: "name", Title: "Name", Help: "How the machine appears on the network: letters, digits and hyphens", Kind: Text, Required: true},
 		{ID: "system", Title: "System", Kind: Text, ReadOnly: true},
@@ -48,7 +41,7 @@ func (p machine) Read(ctx context.Context) ([]Section, error) {
 		{ID: "processors", Title: "Processors", Kind: Text, ReadOnly: true},
 		{ID: "memory", Title: "Memory", Kind: Text, ReadOnly: true},
 	}, Records: single(Values{"name": name, "system": system, "kernel": strings.TrimSpace(p.h.read("proc/sys/kernel/osrelease")),
-		"processors": strconv.Itoa(runtime.NumCPU()), "memory": memory})}}, nil
+		"processors": strconv.Itoa(runtime.NumCPU()), "memory": p.h.memory()})}}, nil
 }
 
 func (p machine) Apply(ctx context.Context, c Change) (*Request, error) {

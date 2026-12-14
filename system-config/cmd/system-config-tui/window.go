@@ -27,6 +27,7 @@ type window struct {
 	status  *widgets.Label
 	current string // the area shown
 	asked   int    // counts pages asked for, so that a late one is dropped
+	leave   func() // stops watching the area shown
 	waiting bool   // the question whether to keep a change shows
 }
 
@@ -129,26 +130,51 @@ func (w *window) show(area string) {
 	w.asked++
 	asked := w.asked
 	w.status.SetText("Reading… ")
-	w.background(func(ctx context.Context) func() {
-		a, err := w.service.Read(ctx, area)
-		return func() {
-			if asked != w.asked {
+	if w.leave != nil {
+		w.leave()
+	}
+	watching, leave := context.WithCancel(context.Background())
+	w.leave = leave
+	// say runs on the screen's goroutine, unless another page was asked for since.
+	say := func(show func()) {
+		w.app.Do(func() {
+			if asked == w.asked {
+				w.status.SetText("")
+				show()
+			}
+		})
+	}
+	w.app.Go(func(app context.Context) {
+		defer context.AfterFunc(app, leave)()
+		for {
+			err := w.service.Watch(watching, area, func(a settings.Area) {
+				say(func() {
+					w.draw(a, again)
+					again = true
+				})
+			})
+			if watching.Err() != nil {
 				return
 			}
-			w.status.SetText("")
-			if err != nil {
+			say(func() {
+				a := settings.Area{Title: area}
 				for _, known := range w.areas {
 					if known.ID == area {
 						a = known
 					}
 				}
 				w.message(err.Error(), a)
+			})
+			select { // it may come back, as after an update
+			case <-watching.Done():
 				return
+			case <-time.After(tryAgain):
 			}
-			w.draw(a, again)
 		}
 	})
 }
+
+const tryAgain = 3 * time.Second
 
 func (w *window) message(text string, a settings.Area) {
 	w.scroll.SetBorder(true, a.Title)

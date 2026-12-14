@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	. "github.com/codemodify/baselinelinux/system-config/settings"
@@ -320,26 +321,27 @@ func TestWifi(t *testing.T) {
 	h, _ := host(t, map[string]string{"sys/class/net/wlan0/device/x": ""}, nil)
 	service := bus(t, h, iwd)
 	const device, home = dbus.ObjectPath("/w/0"), dbus.ObjectPath("/w/0/home")
-	connected, agent := false, ""
+	var connected atomic.Bool
+	var agent atomic.Value
 	export(t, service, "/", dbus.Interface{Name: "org.freedesktop.DBus.ObjectManager", Methods: map[string]any{"GetManagedObjects": func() objects {
 		v := dbus.MakeVariant
 		return objects{device: {iwd + ".Device": {"Powered": v(true)}, iwd + ".Station": {"State": v("disconnected")}},
-			home: {iwd + ".Network": {"Name": v("Home"), "Type": v("psk"), "Connected": v(connected)}},
+			home: {iwd + ".Network": {"Name": v("Home"), "Type": v("psk"), "Connected": v(connected.Load())}},
 			"/k": {iwd + ".KnownNetwork": {"Name": v("Café"), "Type": v("open")}}}
 	}}})
 	export(t, service, device, dbus.Interface{Name: iwd + ".Station", Methods: map[string]any{"GetOrderedNetworks": func() []seen { return []seen{{home, -5000}} }}})
 	export(t, service, "/net/connman/iwd", dbus.Interface{Name: iwd + ".AgentManager", Methods: map[string]any{
-		"RegisterAgent":   func(m *dbus.Message, _ dbus.ObjectPath) { agent = m.Sender },
-		"UnregisterAgent": func(dbus.ObjectPath) { agent = "" }}})
+		"RegisterAgent":   func(m *dbus.Message, _ dbus.ObjectPath) { agent.Store(m.Sender) },
+		"UnregisterAgent": func(dbus.ObjectPath) { agent.Store("") }}})
 	export(t, service, home, dbus.Interface{Name: iwd + ".Network", Methods: map[string]any{"Connect": func(ctx context.Context) error {
 		var password string
-		if err := service.Object(agent, agentPath).Call(ctx, iwd+".Agent.RequestPassphrase", home).Store(&password); err != nil {
+		if err := service.Object(agent.Load().(string), agentPath).Call(ctx, iwd+".Agent.RequestPassphrase", home).Store(&password); err != nil {
 			return &dbus.Error{Name: iwd + ".Aborted"}
 		}
 		if password != "right one" {
 			return &dbus.Error{Name: iwd + ".Failed", Body: []any{"Operation failed"}}
 		}
-		connected = true
+		connected.Store(true)
 		return nil
 	}}})
 	p := network{h}
@@ -352,11 +354,11 @@ func TestWifi(t *testing.T) {
 	}
 	join := Request{Section: "wifi", Key: "Home", Action: "join", Values: Values{"password": "wrong one"}}
 	var known *Error
-	if err = apply(t, p, join); !errors.As(err, &known) || known.Field != "password" || connected {
+	if err = apply(t, p, join); !errors.As(err, &known) || known.Field != "password" || connected.Load() {
 		t.Fatal("a wrong password", err)
 	}
 	join.Values["password"] = "right one"
-	if err = apply(t, p, join); err != nil || !connected {
+	if err = apply(t, p, join); err != nil || !connected.Load() {
 		t.Fatal(err)
 	}
 }
@@ -365,23 +367,24 @@ func TestBluetoothPairing(t *testing.T) {
 	h, _ := host(t, map[string]string{"sys/class/bluetooth/x": ""}, nil)
 	service := bus(t, h, bluez)
 	const adapter, keyboard = dbus.ObjectPath("/b"), dbus.ObjectPath("/b/k")
-	agent, paired := "", false
+	var agent atomic.Value
+	var paired atomic.Bool
 	export(t, service, "/", dbus.Interface{Name: "org.freedesktop.DBus.ObjectManager", Methods: map[string]any{"GetManagedObjects": func() objects {
 		v := dbus.MakeVariant
 		return objects{adapter: {bluez + ".Adapter1": {"Powered": v(true)}},
-			keyboard: {bluez + ".Device1": {"Address": v("02:00:00:00:00:01"), "Alias": v("Keys"), "Paired": v(paired)}}}
+			keyboard: {bluez + ".Device1": {"Address": v("02:00:00:00:00:01"), "Alias": v("Keys"), "Paired": v(paired.Load())}}}
 	}}})
 	export(t, service, "/org/bluez", dbus.Interface{Name: bluez + ".AgentManager1", Methods: map[string]any{
-		"RegisterAgent":   func(m *dbus.Message, _ dbus.ObjectPath, _ string) { agent = m.Sender },
+		"RegisterAgent":   func(m *dbus.Message, _ dbus.ObjectPath, _ string) { agent.Store(m.Sender) },
 		"UnregisterAgent": func(dbus.ObjectPath) {}}})
 	export(t, service, keyboard, dbus.Interface{Name: bluez + ".Device1", Methods: map[string]any{
 		"Pair": func(ctx context.Context) error {
-			paired = true
-			return service.Object(agent, agentPath).Call(ctx, bluez+".Agent1.DisplayPasskey", keyboard, uint32(42), uint16(0)).Err
+			paired.Store(true)
+			return service.Object(agent.Load().(string), agentPath).Call(ctx, bluez+".Agent1.DisplayPasskey", keyboard, uint32(42), uint16(0)).Err
 		}, "Connect": func() {}}, Properties: map[string]dbus.Property{"Trusted": {Value: false, Writable: true}}})
 	var out strings.Builder
 	p := bluetooth{h}
-	if _, err := p.Apply(ctx, Change{Request: Request{Section: "devices", Key: "02:00:00:00:00:01", Action: "pair"}, Output: &out}); err != nil || !paired || !strings.Contains(out.String(), "000042") {
+	if _, err := p.Apply(ctx, Change{Request: Request{Section: "devices", Key: "02:00:00:00:00:01", Action: "pair"}, Output: &out}); err != nil || !paired.Load() || !strings.Contains(out.String(), "000042") {
 		t.Fatal(err, out.String())
 	}
 }

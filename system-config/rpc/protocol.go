@@ -3,7 +3,8 @@
 // logged in.
 //
 // A connection carries one request, a line of JSON, and its replies, lines of
-// JSON: any number with Output, then one without.
+// JSON: any number with Output, then one without. To a watch there is a reply
+// with the area now and after each change, until either side hangs up.
 package rpc
 
 import (
@@ -31,7 +32,7 @@ func UserSocket() string {
 const maxRequest = 1 << 20
 
 type request struct {
-	Op      string            `json:"op"` // areas, read, apply, keep, undo, history
+	Op      string            `json:"op"` // areas, read, watch, apply, keep, undo, history
 	Area    string            `json:"area,omitempty"`
 	Change  *settings.Request `json:"change,omitempty"`
 	ID      int               `json:"id,omitempty"`
@@ -51,6 +52,9 @@ type Service interface {
 	// Areas lists the areas, without their sections.
 	Areas(ctx context.Context) ([]settings.Area, error)
 	Read(ctx context.Context, area string) (settings.Area, error)
+	// Watch calls show with the area as it is now, and again whenever it looks
+	// different, until ctx ends or the service stops.
+	Watch(ctx context.Context, area string, show func(settings.Area)) error
 	// Apply makes a change. progress, which may be nil, gets the output of long
 	// actions. A pending result must be kept in time or it is reversed.
 	Apply(ctx context.Context, change settings.Request, progress func(string)) (*engine.Pending, error)

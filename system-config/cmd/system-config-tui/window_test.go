@@ -230,3 +230,11 @@ func TestAskingForThePassword(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestChangesFromOutside(t *testing.T) {
+	m, _, d := start(t, 0)
+	m.mu.Lock()
+	m.clock["now"] = "midnight"
+	m.mu.Unlock()
+	see(t, d, "midnight")
+}

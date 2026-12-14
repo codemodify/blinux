@@ -18,6 +18,9 @@ type globalFlags struct {
 type showFlags struct {
 	What string `argName:"what" flagDescription:"An area, or area/section, or area/section/name"`
 }
+type watchFlags struct {
+	What string `argName:"what" flagRequired:"true" flagDescription:"An area, or area/section, or area/section/name"`
+}
 type choicesFlags struct {
 	What  string `argName:"what" flagRequired:"true" flagDescription:"An area, or area/section"`
 	Field string `argName:"setting" flagRequired:"true" flagDescription:"The setting"`
@@ -45,6 +48,8 @@ func commands() (*cliflags.Command, error) {
 	err := root.AddCommand(
 		&cliflags.Command{Name: "show", Description: "Show settings, and what can be done", Flags: &showFlags{},
 			Handler: with(func(c *cli, i *cliflags.Invocation) error { return c.show(i.Flags.(*showFlags).What) })},
+		&cliflags.Command{Name: "watch", Description: "Show settings, then each change to them, whoever makes it", Flags: &watchFlags{},
+			Handler: with(func(c *cli, i *cliflags.Invocation) error { return c.watch(i.Flags.(*watchFlags).What) })},
 		&cliflags.Command{Name: "choices", Description: "List the values a setting can have", Flags: &choicesFlags{},
 			Handler: with(func(c *cli, i *cliflags.Invocation) error {
 				f := i.Flags.(*choicesFlags)

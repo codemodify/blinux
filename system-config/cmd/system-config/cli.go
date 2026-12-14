@@ -112,26 +112,39 @@ func (c *cli) show(what string) error {
 		return nil
 	}
 	a, err := c.service.Read(c.ctx, area)
+	if err == nil {
+		a, err = pick(a, sectionID, key)
+	}
 	if err != nil {
 		return err
 	}
+	if c.flags.JSON {
+		return c.json(a)
+	}
+	c.print(a)
+	return nil
+}
+
+// pick leaves what was asked for of an area.
+func pick(a settings.Area, sectionID, key string) (settings.Area, error) {
 	if sectionID != "" {
 		s, ok := a.Section(sectionID)
 		if !ok {
-			return fmt.Errorf("%s has no section %q", area, sectionID)
+			return a, fmt.Errorf("%s has no section %q", a.ID, sectionID)
 		}
 		if key != "" {
 			r, ok := s.Record(key)
 			if !ok {
-				return fmt.Errorf("%s/%s has no %q", area, sectionID, key)
+				return a, fmt.Errorf("%s/%s has no %q", a.ID, sectionID, key)
 			}
 			s.Records = []settings.Record{r}
 		}
 		a.Sections = []settings.Section{s}
 	}
-	if c.flags.JSON {
-		return c.json(a)
-	}
+	return a, nil
+}
+
+func (c *cli) print(a settings.Area) {
 	if len(a.Sections) == 0 {
 		c.printf("This machine has nothing to set here.\n")
 	}
@@ -170,7 +183,63 @@ func (c *cli) show(what string) error {
 		}
 		c.actions("  ", s.Actions)
 	}
-	return nil
+}
+
+// watch shows settings, then what changes about them, until it is stopped.
+func (c *cli) watch(what string) error {
+	area, sectionID, key := address(what)
+	var last map[string]string
+	var order []string
+	err := c.service.Watch(c.ctx, area, func(a settings.Area) {
+		a, err := pick(a, sectionID, key)
+		if err != nil { // it went away, or is not there yet
+			a.Sections = nil
+		}
+		if c.flags.JSON {
+			_ = json.NewEncoder(c.out).Encode(a) // each on a line of its own
+			return
+		}
+		now, lines := facts(a)
+		if last == nil {
+			c.print(a)
+		}
+		for _, path := range order {
+			if _, here := now[path]; !here && last != nil {
+				c.printf("%s  gone\n", path)
+			}
+		}
+		for _, path := range lines {
+			if before, known := last[path]; last != nil && (!known || before != now[path]) {
+				c.printf("%s  %s\n", path, now[path])
+			}
+		}
+		last, order = now, lines
+	})
+	if c.ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// facts are the values of an area by their address, and the order they come in.
+func facts(a settings.Area) (map[string]string, []string) {
+	values, order := map[string]string{}, []string{}
+	for _, s := range a.Sections {
+		for _, r := range s.Records {
+			at := a.ID + "/" + s.ID
+			if s.List {
+				at += "/" + r.Key
+				values[at], order = r.Title, append(order, at)
+			}
+			for _, f := range s.Fields {
+				if f.Kind != settings.Secret {
+					path := at + " " + f.ID
+					values[path], order = f.Show(r.Values[f.ID]), append(order, path)
+				}
+			}
+		}
+	}
+	return values, order
 }
 
 func (c *cli) actions(indent string, actions []settings.Action) {
