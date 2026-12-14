@@ -120,7 +120,7 @@ class VM:
                 "-drive", f"if=pflash,format=raw,readonly=on,file={cfg['firmware']}",
                 "-drive", f"if=pflash,format=raw,file={self.out / 'OVMF_VARS.fd'}",
                 "-drive", f"if=virtio,format=qcow2,cache=writeback,file={drive_path}",
-                "-device", "virtio-vga", "-display", cfg.get("display", "none"), "-device", "virtio-serial-pci",
+                "-device", cfg.get("video", "virtio-vga"), "-display", cfg.get("display", "none"), "-device", "virtio-serial-pci",
                 "-chardev", f"socket,path={cfg['qga']},server=on,wait=off,id=qga0",
                 "-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
                 "-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
