@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -21,8 +22,10 @@ type Profile struct {
 	Access   []string `json:"access"`
 	// Own lists names the app may take on the session bus, so that starting it
 	// again reaches the running copy.
-	Own    []string `json:"own,omitempty"`
-	Limits *Limits  `json:"limits,omitempty"`
+	Own []string `json:"own,omitempty"`
+	// Start is the launcher entry that opens the app, where it has several.
+	Start  string  `json:"start,omitempty"`
+	Limits *Limits `json:"limits,omitempty"`
 }
 
 // App says which profile an environment came from.
@@ -30,6 +33,7 @@ type App struct {
 	Name  string   `json:"name"`
 	Title string   `json:"title"`
 	Own   []string `json:"own,omitempty"`
+	Start string   `json:"start,omitempty"`
 }
 
 // Limits apply to each start. Zero CPU (percent of one processor) or Tasks is no limit.
@@ -226,15 +230,39 @@ func guessAccess(plan Plan) []string {
 	return nil
 }
 
+// needs is what an app without a profile does not bring: letters and graphics drivers.
+func needs(access []string) []string {
+	var out []string
+	if slices.Contains(access, "screen") {
+		out = append(out, "noto-fonts")
+	}
+	if slices.Contains(access, "graphics") {
+		out = append(out, "mesa")
+	}
+	return out
+}
+
+// errGuessed stops an installation to begin again with the guessed access.
+var errGuessed = errors.New("access was guessed")
+
 // add installs an app in an environment of its own, asking once.
 func (m *Manager) add(name string, access []string) error {
 	profile, err := readProfile(name)
 	if err != nil {
 		return err
 	}
-	guess := profile == nil && access == nil
 	if profile == nil {
-		profile = &Profile{Title: name, Packages: []string{name}}
+		if access == nil {
+			err = m.change(name, "new", []string{name}, func(plan Plan, _ *Metadata) (string, error) {
+				access = guessAccess(plan)
+				return "", errGuessed
+			})
+			if !errors.Is(err, errGuessed) {
+				return err
+			}
+			fmt.Fprintf(m.Out, "Baseline has no profile for %s. This access is proposed from its packages; add more with --access.\n", name)
+		}
+		profile = &Profile{Title: name, Packages: append([]string{name}, needs(access)...), Access: access}
 	}
 	if access == nil {
 		access = profile.Access
@@ -247,16 +275,12 @@ func (m *Manager) add(name string, access []string) error {
 		limits = *profile.Limits
 	}
 	return m.change(name, "new", profile.Packages, func(plan Plan, meta *Metadata) (string, error) {
-		if guess {
-			access = guessAccess(plan)
-			fmt.Fprintf(m.Out, "Baseline has no profile for %s. This access is proposed from its packages; add more with --access.\n", name)
-		}
 		p, err := accessPermissions(access)
 		if err != nil {
 			return "", err
 		}
 		meta.Permissions, meta.Limits = p, &limits
-		meta.App = &App{Name: name, Title: profile.Title, Own: profile.Own}
+		meta.App = &App{Name: name, Title: profile.Title, Own: profile.Own, Start: profile.Start}
 		fmt.Fprintf(m.Out, "%s: download %.0f MB, %.0f MB installed.\nIt may use: %s.\n", profile.Title, float64(plan.Download)/1e6, float64(plan.Installed)/1e6, describeAccess(access))
 		return "Install " + profile.Title + " with this access?", nil
 	})
@@ -288,6 +312,11 @@ func (m *Manager) open(name string, args []string) error {
 				return fmt.Errorf("%s has no app with a window; use run", name)
 			}
 			command = entries[0].command()
+			for _, e := range entries {
+				if meta.App != nil && e.file == meta.App.Start+".desktop" {
+					command = e.command()
+				}
+			}
 		}
 		if len(command) == 0 {
 			return errors.New("open requires a command after --")

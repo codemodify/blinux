@@ -1,0 +1,6 @@
+{
+  "title": "GIMP",
+  "packages": ["gimp", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"],
+  "access": ["screen", "graphics", "pictures", "downloads"],
+  "own": ["org.gimp.GIMP.*"]
+}

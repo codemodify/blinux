@@ -36,7 +36,7 @@ func New(fields []settings.Field, values settings.Values) *Form {
 		if field.Help != "" {
 			item.Help(field.Help)
 		}
-		_ = item.SetValue(toWidget(field, values[field.ID]))
+		_ = item.SetValue(toWidget(field, field.Start(values)))
 		item.Validate(func(value any) error {
 			err := field.Check(toSetting(field, value))
 			var known *settings.Error

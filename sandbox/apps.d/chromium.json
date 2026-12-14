@@ -1,0 +1,5 @@
+{
+  "title": "Chromium",
+  "packages": ["chromium", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "libnotify"],
+  "access": ["internet", "screen", "graphics", "sound", "notifications", "downloads"]
+}

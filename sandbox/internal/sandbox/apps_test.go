@@ -183,3 +183,51 @@ func TestLimitsAndProfiles(t *testing.T) {
 		f.Close()
 	}
 }
+
+func TestOwnNames(t *testing.T) {
+	var entries []desktopEntry
+	for _, f := range []string{"gimp.desktop", "org.gnome.Papers.desktop", "org.freedesktop.Notifications.desktop", "org.gnome.desktop"} {
+		entries = append(entries, desktopEntry{file: f})
+	}
+	if got := ownNames(entries); !reflect.DeepEqual(got, []string{"org.gnome.Papers.*"}) {
+		t.Fatal(got)
+	}
+	if !busPattern.MatchString("org.gnome.Papers.*") {
+		t.Fatal("the launch refuses the name")
+	}
+}
+
+func TestUsesGTK(t *testing.T) {
+	root := t.TempDir()
+	if usesGTK(root) {
+		t.Fatal("found GTK in an empty folder")
+	}
+	write(t, filepath.Join(root, "usr/lib/libgtk-3.so.0"), "")
+	if !usesGTK(root) {
+		t.Fatal("did not find GTK")
+	}
+}
+
+func TestLinksStayInTheSandbox(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(dir, "usr/lib/office/start.desktop"), "inside")
+	write(t, filepath.Join(outside, "secret"), "secret")
+	for name, to := range map[string]string{"good": "/usr/lib/office/start.desktop", "evil": filepath.Join(outside, "secret"), "up": "../../" + outside + "/secret", "loop": "/loop"} {
+		if err := os.Symlink(to, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if b, err := readWithin(root, "good"); err != nil || string(b) != "inside" {
+		t.Error(string(b), err)
+	}
+	for _, name := range []string{"evil", "up", "loop"} {
+		if b, err := readWithin(root, name); err == nil {
+			t.Error(name, string(b))
+		}
+	}
+}

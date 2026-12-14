@@ -25,7 +25,16 @@ baseline-sandbox open firefox https://archlinux.org
 `/usr/share/baseline/apps.d/NAME.json` (or `/etc/baseline/apps.d`, which wins) lists its
 packages, the access it needs, names it may own on the session bus, and its limits.
 Without a profile, an app with a window is offered the screen and graphics, and
-nothing else; `--access` chooses.
+nothing else; `--access` chooses. Letters and graphics drivers are added with them.
+
+Ready-made profiles: Celluloid, Chromium, Code, Firefox, GIMP, Inkscape, KeePassXC,
+LibreOffice, Papers, Signal, Telegram and Thunderbird. Each was installed and opened in
+a virtual machine. VLC is not among them: its window needs X11, which no sandbox gets.
+
+An app with the screen follows the desktop's dark or light look. It may read the
+portal's appearance settings, and own the bus name its launcher entry is named after
+(`org.gnome.Papers`), never one of `org.freedesktop`. An app with GTK and a plain entry
+name gets no bus unless its profile lists its name, since it would refuse to start.
 
 Every environment that may use the screen has its apps in the desktop's launcher.
 The entries are written anew after each change and removed with the environment.
@@ -156,7 +165,7 @@ unrestricted session or system bus. Without a sound service
 or a graphics card, the app starts without it and its log says so. A missing screen
 or protection tool stops the launch.
 
-Desktop portals, trusted portal application identity, file-picker grants,
+Desktop portals other than the appearance settings, trusted portal application identity, file-picker grants,
 per-app sound permissions and worldR integration are not implemented. A Wayland
 socket grant does not automatically provide those features.
 

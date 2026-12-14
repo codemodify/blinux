@@ -1,0 +1,6 @@
+{
+  "title": "LibreOffice",
+  "packages": ["libreoffice-fresh", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "gtk3", "hunspell-en_us", "ttf-liberation"],
+  "access": ["screen", "graphics", "documents", "downloads"],
+  "start": "libreoffice-startcenter"
+}

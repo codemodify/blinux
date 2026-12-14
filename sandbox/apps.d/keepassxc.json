@@ -1,0 +1,5 @@
+{
+  "title": "KeePassXC",
+  "packages": ["keepassxc", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "qt6-wayland"],
+  "access": ["screen", "graphics", "documents"]
+}

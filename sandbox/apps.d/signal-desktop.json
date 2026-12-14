@@ -1,0 +1,5 @@
+{
+  "title": "Signal",
+  "packages": ["signal-desktop", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"],
+  "access": ["internet", "screen", "graphics", "sound", "notifications", "downloads"]
+}

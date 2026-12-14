@@ -1,0 +1,5 @@
+{
+  "title": "Celluloid, for videos and music",
+  "packages": ["celluloid", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"],
+  "access": ["internet", "screen", "graphics", "sound", "videos", "music", "downloads"]
+}

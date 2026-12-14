@@ -1,0 +1,5 @@
+{
+  "title": "Code, the editor",
+  "packages": ["code", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "git"],
+  "access": ["internet", "screen", "graphics", "notifications", "documents"]
+}

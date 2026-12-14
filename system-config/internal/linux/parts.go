@@ -24,6 +24,9 @@ func User(h *Host) []settings.Part {
 	if _, err := exec.LookPath("hyprctl"); err == nil {
 		parts = append(parts, screens{h, hyprland{h}}, pointer{h, hyprland{h}})
 	}
+	if hasLook() {
+		parts = append(parts, look{h})
+	}
 	parts = append(parts, sound{h}, disks{h})
 	if _, err := exec.LookPath(sandboxTool); err == nil {
 		parts = append(parts, apps{h})

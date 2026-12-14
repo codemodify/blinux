@@ -202,7 +202,7 @@ func TestExtraPackages(t *testing.T) {
 }
 
 func TestSandboxes(t *testing.T) {
-	status := `{"name":"web","permissions":{"network":"offline","audio":true,"folders":[{"source":"/home/me/Pictures","target":"/mnt/Pictures"}]}}`
+	status := `{"name":"web","app":{"title":"The Web"},"permissions":{"network":"offline","audio":true,"folders":[{"source":"/home/me/Pictures","target":"/mnt/Pictures"}]}}`
 	answers := map[string]string{"baseline-sandbox list": "web abc\n", "baseline-sandbox status web": status + "\nNo running managed processes.\n"}
 	h, calls := host(t, nil, answers)
 	p := apps{h}
@@ -212,6 +212,9 @@ func TestSandboxes(t *testing.T) {
 	}
 	if v := sections[0].Records[0].Values; v["sound"] != On || v["screen"] != Off || v["running"] != Off || v["folders"] != "/home/me/Pictures (read only)" {
 		t.Fatal(v)
+	}
+	if r := sections[0].Records[0]; r.Title != "The Web" || r.Key != "web" {
+		t.Fatal(r)
 	}
 	change := Request{Section: "sandboxes", Key: "web", Values: Values{"network": "internet", "sound": Off, "screen": On}}
 	if err = apply(t, p, change); err != nil {
@@ -225,6 +228,39 @@ func TestSandboxes(t *testing.T) {
 	answers["baseline-sandbox status web"] = status + "\nbaseline-sandbox-web.service\n"
 	if err = apply(t, p, change); err == nil {
 		t.Error("changed the access of running apps")
+	}
+	for want, values := range map[string]Values{
+		"add gimp":                          {"name": "gimp"},
+		"add gimp --access none":            {"name": "gimp", "screen": Off},
+		"add gimp --access screen,pictures": {"name": "gimp", "screen": On, "graphics": Off, "pictures": On},
+	} {
+		if err = apply(t, p, Request{Section: "sandboxes", Action: "add", Values: values}); err != nil || (*calls)[len(*calls)-1] != "baseline-sandbox --yes "+want {
+			t.Error(want, err, (*calls)[len(*calls)-1])
+		}
+	}
+	add, _ := sections[0].Action("", "add")
+	if screen, _ := FindField(add.Fields, "screen"); screen.Start(nil) != On || screen.Start(Values{"screen": Off}) != Off {
+		t.Error("the screen is not proposed")
+	}
+}
+
+func TestLook(t *testing.T) {
+	answers := map[string]string{"gsettings get org.gnome.desktop.interface color-scheme": "'prefer-dark'\n", "gsettings get org.gnome.desktop.interface gtk-theme": "'Adwaita-dark'\n"}
+	h, calls := host(t, nil, answers)
+	p := look{h}
+	sections, err := p.Read(ctx)
+	if err != nil || sections[0].Records[0].Values["style"] != "dark" {
+		t.Fatal(sections, err)
+	}
+	set := "gsettings set org.gnome.desktop.interface "
+	if err = apply(t, p, Request{Section: "style", Values: Values{"style": "light"}}); err != nil ||
+		!slices.Contains(*calls, set+"color-scheme prefer-light") || !slices.Contains(*calls, set+"gtk-theme Adwaita") {
+		t.Fatal(err, *calls)
+	}
+	answers["gsettings get org.gnome.desktop.interface gtk-theme"] = "'Mine'\n"
+	*calls = nil
+	if err = apply(t, p, Request{Section: "style", Values: Values{"style": "light"}}); err != nil || slices.ContainsFunc(*calls, func(c string) bool { return strings.HasPrefix(c, set+"gtk-theme") }) {
+		t.Fatal("replaced a chosen theme", err, *calls)
 	}
 }
 

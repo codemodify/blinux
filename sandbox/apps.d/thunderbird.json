@@ -1,0 +1,6 @@
+{
+  "title": "Thunderbird",
+  "packages": ["thunderbird", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "libnotify", "hunspell-en_us"],
+  "access": ["internet", "screen", "graphics", "sound", "notifications", "downloads"],
+  "own": ["org.mozilla.thunderbird.*"]
+}

@@ -1,0 +1,6 @@
+{
+  "title": "Inkscape",
+  "packages": ["inkscape", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"],
+  "access": ["screen", "graphics", "pictures", "documents"],
+  "own": ["org.inkscape.Inkscape.*"]
+}

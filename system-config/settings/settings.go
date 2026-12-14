@@ -76,6 +76,17 @@ type Field struct {
 	Options  []Option `json:"options,omitempty"`
 	Min      int64    `json:"min,omitempty"`
 	Max      int64    `json:"max,omitempty"`
+	// Default is what a form begins with where there is no value yet, as in an
+	// action's. It is only a proposal: a request without the field stays without.
+	Default string `json:"default,omitempty"`
+}
+
+// Start is the value a form shows first.
+func (f Field) Start(values Values) string {
+	if v, ok := values[f.ID]; ok {
+		return v
+	}
+	return f.Default
 }
 
 // FindOption finds a choice by its value.

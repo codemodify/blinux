@@ -95,7 +95,9 @@ func runEngine(work string, req engineRequest, stdout, stderr io.Writer) (Plan, 
 		return plan, err
 	}
 	root := filepath.Join(work, "root")
-	args := []string{"bwrap", "--unshare-ipc", "--unshare-uts", "--unshare-pid", "--hostname", "baseline-installer", "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", "/tmp", "--dir", "/etc", "--symlink", "/proc/self/mounts", "/etc/mtab", "--ro-bind", "/etc/ssl", "/etc/ssl", "--ro-bind", "/etc/ca-certificates", "/etc/ca-certificates", "--bind", root, "/target", "--proc", "/target/proc", "--dev", "/target/dev", "--tmpfs", "/target/run", "--tmpfs", "/target/tmp", "--bind", filepath.Join(work, "keyring"), "/keyring", "--bind", filepath.Join(work, "cache"), "/cache", "--ro-bind", filepath.Join(work, "request.json"), "/request", "--bind", result, "/result", "--ro-bind", binary, "/engine", "--clearenv", "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--chdir", "/"}
+	// A sandbox has no service manager. Package scripts that talk to one are told that
+	// all is well, unless the sandbox has the real program.
+	args := []string{"bwrap", "--unshare-ipc", "--unshare-uts", "--unshare-pid", "--hostname", "baseline-installer", "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", "/tmp", "--dir", "/etc", "--symlink", "/proc/self/mounts", "/etc/mtab", "--ro-bind", "/etc/ssl", "/etc/ssl", "--ro-bind", "/etc/ca-certificates", "/etc/ca-certificates", "--bind", root, "/target", "--proc", "/target/proc", "--dev", "/target/dev", "--tmpfs", "/target/run", "--symlink", "/usr/bin/true", "/target/run/baseline/systemctl", "--tmpfs", "/target/tmp", "--bind", filepath.Join(work, "keyring"), "/keyring", "--bind", filepath.Join(work, "cache"), "/cache", "--ro-bind", filepath.Join(work, "request.json"), "/request", "--bind", result, "/result", "--ro-bind", binary, "/engine", "--clearenv", "--setenv", "PATH", "/usr/bin:/run/baseline", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--chdir", "/"}
 	if req.Phase == "apply" || req.Operation == "remove" {
 		args = append(args, "--unshare-net")
 	} else {
@@ -251,6 +253,10 @@ func (m *Manager) change(name, op string, pkgs []string, review func(Plan, *Meta
 	gen := token()
 	dest := filepath.Join(publish, "generations", gen)
 	if err = os.Mkdir(dest, 0700); err != nil {
+		return err
+	}
+	// Some packages take away the right to write to /, which moving it needs.
+	if err = os.Chmod(root, 0755); err != nil {
 		return err
 	}
 	if err = os.Rename(root, filepath.Join(dest, "root")); err != nil {

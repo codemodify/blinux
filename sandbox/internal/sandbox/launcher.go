@@ -97,6 +97,14 @@ func parseDesktop(file, text string) desktopEntry {
 }
 
 func readWithin(root *os.Root, path string) ([]byte, error) {
+	// An absolute link means a place in the sandbox's root, not in ours.
+	for range 5 {
+		to, err := root.Readlink(path)
+		if err != nil || !filepath.IsAbs(to) {
+			break
+		}
+		path = strings.TrimPrefix(filepath.Clean(to), "/")
+	}
 	f, err := root.Open(path)
 	if err != nil {
 		return nil, err

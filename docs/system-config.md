@@ -46,7 +46,7 @@ system-config import setup.json
 | `open/`, `form/` | For interfaces: opening the settings, and forms drawn from descriptions |
 | `cmd/system-config/`, `cmd/system-config-tui/` | The command line and the window |
 
-Screens, mouse, sound, disks and sandboxes belong to the logged-in user. A second service,
+Screens, mouse, dark or light look, sound, disks and apps belong to the logged-in user. A second service,
 `system-configd user`, runs as that user from login on and answers nobody else. Their
 changes are numbered `u1`, `u2` and so on. Without that service, as for root, the
 interface does the work itself.

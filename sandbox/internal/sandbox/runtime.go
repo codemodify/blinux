@@ -149,6 +149,11 @@ func (m *Manager) run(name string, args []string, background bool) error {
 	if meta.App != nil {
 		req.Own = meta.App.Own
 	}
+	if meta.Permissions.Wayland {
+		// An app that cannot be read has no names.
+		entries, _ := desktopEntries(req.Root)
+		req.Own = append(append([]string(nil), req.Own...), ownNames(entries)...)
+	}
 	limits := defaultLimits
 	if meta.Limits != nil {
 		limits = *meta.Limits
@@ -289,6 +294,9 @@ func runtimeMain(path string) (retErr error) {
 	defer filter.Close()
 	args := []string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL", "--ro-bind", r.Root, "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/baseline-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/baseline", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/baseline-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/baseline", "--perms", "0700", "--dir", "/run/user/1000", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3"}
 	args = append(args, "--tmpfs", "/mnt", "--tmpfs", "/sys")
+	// GNOME programs keep their settings in a file in their home. The desktop's
+	// settings service is out of reach, and without this nothing would be saved.
+	args = append(args, "--setenv", "GSETTINGS_BACKEND", "keyfile")
 	if r.Term != "" {
 		args = append(args, "--setenv", "TERM", r.Term)
 	}
@@ -319,8 +327,14 @@ func runtimeMain(path string) (retErr error) {
 		}
 		args = append(args, flag, strconv.Itoa(6+len(grantFiles)), grant.Target)
 	}
-	if r.Permissions.Notifications || len(r.Own) > 0 {
-		var rules []string
+	work := filepath.Dir(path)
+	var rules []string
+	if r.Permissions.Wayland && (len(r.Own) > 0 || !usesGTK(r.Root)) {
+		if st, err := os.Stat(filepath.Join(r.Runtime, "bus")); err == nil && st.Mode()&os.ModeSocket != 0 {
+			rules = append(rules, lookRules...)
+		}
+	}
+	if r.Permissions.Notifications || len(r.Own) > 0 || len(rules) > 0 {
 		if r.Permissions.Notifications {
 			rules = append(rules, "--talk=org.freedesktop.Notifications")
 		}
@@ -330,12 +344,12 @@ func runtimeMain(path string) (retErr error) {
 			}
 			rules = append(rules, "--own="+name)
 		}
-		proxy, done, err := startProxy(r.Runtime, filepath.Join(filepath.Dir(path), "session-bus"), rules)
+		proxy, done, err := startProxy(r.Runtime, filepath.Join(work, "session-bus"), rules)
 		if err != nil {
 			return err
 		}
 		defer func() { proxy.Process.Kill(); <-done }()
-		args = append(args, "--ro-bind", filepath.Join(filepath.Dir(path), "session-bus"), "/run/user/1000/bus", "--setenv", "DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+		args = append(args, "--ro-bind", filepath.Join(work, "session-bus"), "/run/user/1000/bus", "--setenv", "DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
 	}
 	if r.Permissions.Wayland {
 		if r.Runtime == "" || r.Wayland == "" || filepath.Base(r.Wayland) != r.Wayland {
@@ -346,7 +360,14 @@ func runtimeMain(path string) (retErr error) {
 		if err != nil || st.Mode()&os.ModeSocket == 0 {
 			return errors.New("Wayland socket unavailable")
 		}
-		args = append(args, "--ro-bind", sock, "/run/user/1000/wayland-0", "--setenv", "WAYLAND_DISPLAY", "wayland-0")
+		args = append(args, "--ro-bind", sock, "/run/user/1000/wayland-0", "--setenv", "WAYLAND_DISPLAY", "wayland-0", "--setenv", "XDG_SESSION_TYPE", "wayland")
+		if prefersDark() {
+			look := filepath.Join(work, "look")
+			if err = writeLook(look); err != nil {
+				return err
+			}
+			args = append(args, "--ro-bind", look, "/run/baseline-look", "--setenv", "XDG_CONFIG_DIRS", "/run/baseline-look:/etc/xdg")
+		}
 	}
 	if r.Permissions.Audio {
 		sock := filepath.Join(r.Runtime, "pulse/native")

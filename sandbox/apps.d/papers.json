@@ -1,0 +1,5 @@
+{
+  "title": "Papers, for PDF documents",
+  "packages": ["papers", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"],
+  "access": ["screen", "graphics", "documents", "downloads"]
+}

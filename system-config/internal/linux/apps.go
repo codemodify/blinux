@@ -13,16 +13,20 @@ import (
 type apps struct{ h *Host }
 
 func (apps) About() Area {
-	return Area{ID: "apps", Title: "App sandboxes", Help: "Separate places for apps, and what they can reach"}
+	return Area{ID: "apps", Title: "Apps", Help: "Each app runs in a place of its own, and reaches only what you allow"}
 }
 
 // addApp begins the action that installs an app with a ready-made profile.
 const addApp = "add-"
 
-// access that is offered for an app without a profile, in the tool's words.
-var access = []struct{ word, title string }{
-	{"screen", "May use the screen"}, {"graphics", "May use graphics acceleration"}, {"internet", "May use the internet"},
-	{"sound", "May use sound and the microphone"}, {"notifications", "May show notifications"}, {"downloads", "May use the Downloads folder"},
+// access that is offered for an app without a profile, in the tool's words. An app
+// with a window needs the first two.
+var access = []struct{ word, title, start string }{
+	{"screen", "May use the screen", On}, {"graphics", "May use graphics acceleration", On},
+	{"internet", "May use the internet", ""}, {"local", "May use the local network", ""},
+	{"sound", "May use sound and the microphone", ""}, {"notifications", "May show notifications", ""},
+	{"downloads", "May use the Downloads folder", ""}, {"documents", "May use the Documents folder", ""},
+	{"pictures", "May use the Pictures folder", ""}, {"music", "May use the Music folder", ""}, {"videos", "May use the Videos folder", ""},
 }
 
 const sandboxTool = "baseline-sandbox"
@@ -41,7 +45,7 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		return nil, err
 	}
 	packages := Field{ID: "packages", Title: "Packages", Help: "Arch package names. Separate several with spaces", Kind: Text, Required: true}
-	s := Section{ID: "sandboxes", Title: "App sandboxes", List: true, Fields: []Field{
+	s := Section{ID: "sandboxes", Title: "Installed apps", List: true, Fields: []Field{
 		{ID: "running", Title: "Running", Kind: Switch, ReadOnly: true},
 		{ID: "network", Title: "Network", Kind: Choice, Required: true, Options: Titled("offline", "None", "internet", "Internet",
 			"internet,local", "Internet and the local network", "internet,local,host", "Everything, this machine included")}},
@@ -67,7 +71,7 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 	other := Action{ID: "add", Title: "Install another app", Long: true, Fields: []Field{
 		{ID: "name", Title: "Arch package", Kind: Text, Required: true}}}
 	for _, a := range access {
-		other.Fields = append(other.Fields, Field{ID: a.word, Title: a.title, Kind: Switch})
+		other.Fields = append(other.Fields, Field{ID: a.word, Title: a.title, Kind: Switch, Default: a.start})
 	}
 	s.Actions = append(append(offers, other), s.Actions...)
 	for _, g := range grants {
@@ -83,7 +87,9 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		if err != nil {
 			r = Record{Values: Values{"folders": "unreadable: " + err.Error()}}
 		}
-		r.Key, r.Title = name, name
+		if r.Key = name; r.Title == "" {
+			r.Title = name
+		}
 		r.Actions = []Action{
 			{ID: "install", Title: "Install apps", Long: true, Fields: []Field{packages}},
 			{ID: "uninstall", Title: "Remove apps", Long: true, Fields: []Field{packages}},
@@ -108,6 +114,9 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 
 type sandboxStatus struct {
 	Permissions map[string]json.RawMessage `json:"permissions"`
+	App         struct {
+		Title string `json:"title"`
+	} `json:"app"`
 }
 
 func (p apps) sandbox(ctx context.Context, name string) (Record, error) {
@@ -145,7 +154,7 @@ func (p apps) sandbox(ctx context.Context, name string) (Record, error) {
 		names = append(names, f.Source+mode)
 	}
 	v["folders"] = strings.Join(names, ", ")
-	return Record{Values: v}, nil
+	return Record{Title: status.App.Title, Values: v}, nil
 }
 
 func (p apps) Apply(ctx context.Context, c Change) (*Request, error) {
@@ -172,16 +181,21 @@ func (p apps) Apply(ctx context.Context, c Change) (*Request, error) {
 	target := "/mnt/" + filepath.Base(folder)
 	switch c.Action {
 	case "add":
-		var words []string
+		// Without a word about access, the tool proposes it from the app's packages.
+		args, said, words := []string{"add", c.Values["name"]}, false, []string{}
 		for _, a := range access {
-			if c.Values[a.word] == On {
+			value, ok := c.Values[a.word]
+			said = said || ok
+			if value == On {
 				words = append(words, a.word)
 			}
 		}
-		if len(words) == 0 {
-			words = []string{"none"}
+		if len(words) > 0 {
+			args = append(args, "--access", strings.Join(words, ","))
+		} else if said {
+			args = append(args, "--access", "none")
 		}
-		return nil, run("add", c.Values["name"], "--access", strings.Join(words, ","))
+		return nil, run(args...)
 	case "new":
 		return nil, run("new", c.Values["name"])
 	case "install":
