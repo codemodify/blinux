@@ -1,0 +1,14 @@
+[Unit]
+Description=Your own settings: sound, screens, mouse, drives and app sandboxes
+Documentation=https://github.com/codemodify/baselinelinux
+# The login screen and other system accounts have none.
+ConditionUser=!@system
+
+[Service]
+ExecStart=/usr/bin/system-configd user
+Restart=on-failure
+# Installing an app runs inside this service.
+TasksMax=infinity
+
+[Install]
+WantedBy=default.target

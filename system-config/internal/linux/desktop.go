@@ -1,0 +1,163 @@
+package linux
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/codemodify/baselinelinux/system-config/engine"
+	"github.com/codemodify/baselinelinux/system-config/settings"
+)
+
+// desktop is the program that draws the screens and reads the mouse and keyboard.
+// Screens and input belong to the person who is logged in, and only exist while
+// their desktop runs.
+type desktop interface {
+	screens(ctx context.Context) ([]screen, error)
+	input(ctx context.Context) (input, error)
+	// show makes now so at once, and all of it at every later start.
+	show(ctx context.Context, all, now wanted, replace bool) error
+}
+
+type screen struct {
+	Name  string   // the socket: eDP-1, DP-2
+	Model string   // the same wherever it is plugged in; "" when not known
+	Modes []string // 1920x1080@60.00
+	screenSetup
+}
+
+type screenSetup struct {
+	On       bool    `json:"on"`
+	Mode     string  `json:"mode"`
+	Scale    float64 `json:"scale"`
+	X        int     `json:"x"`
+	Y        int     `json:"y"`
+	Rotation int     `json:"rotation"` // quarter turns
+}
+
+// key names a screen in the saved settings.
+func (s screen) key() string {
+	if s.Model != "" {
+		return "desc:" + s.Model
+	}
+	return s.Name
+}
+
+type input struct {
+	Speed       float64 `json:"speed"` // -1 to 1
+	Flat        bool    `json:"flat"`  // the same distance at any speed
+	LeftHanded  bool    `json:"left_handed"`
+	Natural     bool    `json:"natural"`
+	PadTap      bool    `json:"pad_tap"`
+	PadNatural  bool    `json:"pad_natural"`
+	PadQuiet    bool    `json:"pad_quiet"` // off while typing
+	RepeatRate  int     `json:"repeat_rate"`
+	RepeatDelay int     `json:"repeat_delay"`
+	NumLock     bool    `json:"num_lock"`
+	touchpad    bool
+}
+
+// wanted is what was set with this tool. What was never set stays the desktop's.
+type wanted struct {
+	Screens map[string]screenSetup `json:"screens,omitempty"`
+	Input   *input                 `json:"input,omitempty"`
+}
+
+func (h *Host) wantedFile() string { return filepath.Join(h.State, "desktop.json") }
+
+func (h *Host) wanted() (wanted, error) {
+	w := wanted{}
+	text, err := os.ReadFile(h.wantedFile())
+	if err == nil {
+		if err = json.Unmarshal(text, &w); err != nil {
+			return w, fmt.Errorf("%s: %w", h.wantedFile(), err)
+		}
+	} else if !os.IsNotExist(err) {
+		return w, err
+	}
+	if w.Screens == nil {
+		w.Screens = map[string]screenSetup{}
+	}
+	return w, nil
+}
+
+// want adds to what is saved, and shows what was added.
+func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) error {
+	old, err := h.wanted()
+	if err != nil {
+		return err
+	}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input}
+	maps.Copy(w.Screens, now.Screens)
+	if now.Input != nil {
+		w.Input = now.Input
+	}
+	if err = d.show(ctx, w, now, replace); err != nil {
+		var known *settings.Error
+		if errors.As(err, &known) && known.Code == settings.ByHand {
+			return err
+		}
+		// What was refused must not be tried again at the next start.
+		return errors.Join(err, d.show(ctx, old, wanted{}, true))
+	}
+	text, err := json.MarshalIndent(w, "", "  ")
+	if err != nil {
+		return err
+	}
+	return engine.WriteFile(h.wantedFile(), append(text, '\n'), 0o600)
+}
+
+// size is the screen's width and height as windows see it.
+func (s screenSetup) size() (int, int) {
+	var width, height int
+	fmt.Sscanf(s.Mode, "%dx%d", &width, &height)
+	if s.Rotation%2 == 1 {
+		width, height = height, width
+	}
+	if s.Scale > 0 {
+		width, height = int(float64(width)/s.Scale+0.5), int(float64(height)/s.Scale+0.5)
+	}
+	return width, height
+}
+
+// Scales are multiples of 1/120, the steps Wayland has.
+const scaleStep = 120
+
+// scales are those a resolution divides into whole points with. Others blur.
+func scales(mode string) []int {
+	var width, height int
+	if n, _ := fmt.Sscanf(mode, "%dx%d", &width, &height); n != 2 {
+		return []int{scaleStep}
+	}
+	var out []int
+	for s := scaleStep; s <= 3*scaleStep; s++ {
+		// Less than this is too small for the windows of a desktop.
+		if width*scaleStep%s == 0 && height*scaleStep%s == 0 && (s == scaleStep || min(width, height)*scaleStep/s >= 480) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func percent(scale int) string { return strconv.Itoa((scale*100 + scaleStep/2) / scaleStep) }
+
+func steps(scale float64) int { return int(scale*scaleStep + 0.5) }
+
+func nearest(all []int, scale float64) int {
+	want := steps(scale)
+	return slices.MinFunc(all, func(a, b int) int { return max(a-want, want-a) - max(b-want, want-b) })
+}
+
+// modeTitle writes 1920x1080@59.94 for people.
+func modeTitle(mode string) string {
+	size, rate, _ := strings.Cut(mode, "@")
+	width, height, _ := strings.Cut(size, "x")
+	return fmt.Sprintf("%s × %s, %s Hz", width, height, strings.TrimSuffix(strings.TrimRight(rate, "0"), "."))
+}

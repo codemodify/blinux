@@ -1,0 +1,272 @@
+package linux
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	. "github.com/codemodify/baselinelinux/system-config/settings"
+)
+
+// screens are the monitors of the person who is logged in.
+type screens struct {
+	h *Host
+	d desktop
+}
+
+func (screens) About() Area {
+	return Area{ID: "screens", Title: "Screens", Help: "Resolution, size of text, and how screens stand together"}
+}
+
+var rotations = Titled("0", "Upright", "1", "Turned left", "2", "Upside down", "3", "Turned right")
+
+// A screen that shows nothing can not be answered on, so it returns by itself.
+const screenKeepWithin = 20
+
+func (p screens) Read(ctx context.Context) ([]Section, error) {
+	all, err := p.d.screens(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s := Section{ID: "screens", Title: "Screens", List: true, KeepWithin: screenKeepWithin, Fields: []Field{
+		{ID: "on", Title: "On", Kind: Switch},
+		{ID: "mode", Title: "Resolution", Kind: Choice, Required: true},
+		{ID: "scale", Title: "Size of text and windows", Kind: Choice, Required: true},
+		{ID: "rotation", Title: "Rotation", Kind: Choice, Required: true, Options: rotations},
+	}}
+	modes, sizes, places := &s.Fields[1], &s.Fields[2], []Option{{Value: "", Title: "By itself"}}
+	for _, one := range all {
+		for _, m := range one.Modes {
+			addOption(&modes.Options, m, modeTitle(m))
+		}
+		addOption(&modes.Options, one.Mode, modeTitle(one.Mode))
+		for _, n := range scales(one.Mode) {
+			addOption(&sizes.Options, percent(n), percent(n)+"%")
+		}
+		addOption(&sizes.Options, percent(steps(one.Scale)), percent(steps(one.Scale))+"%")
+		for _, side := range sides {
+			places = append(places, Option{Value: side.id + ":" + one.Name, Title: side.title + " " + one.Name})
+		}
+	}
+	slices.SortFunc(sizes.Options, func(a, b Option) int {
+		x, _ := strconv.Atoi(a.Value)
+		y, _ := strconv.Atoi(b.Value)
+		return cmp.Compare(x, y)
+	})
+	if len(all) > 1 {
+		s.Fields = append(s.Fields, Field{ID: "place", Title: "Place", Kind: Choice, Options: places})
+	}
+	for _, one := range all {
+		title := one.Name
+		if one.Model != "" {
+			title = one.Model + " (" + one.Name + ")"
+		}
+		v := Values{"on": SwitchValue(one.On), "mode": one.Mode, "scale": percent(steps(one.Scale)), "rotation": strconv.Itoa(one.Rotation)}
+		if len(all) > 1 {
+			v["place"] = place(one, all)
+		}
+		s.Records = append(s.Records, Record{Key: one.Name, Title: title, Values: v})
+	}
+	return []Section{s}, nil
+}
+
+func addOption(all *[]Option, value, title string) {
+	if _, known := FindOption(*all, value); !known && value != "" {
+		*all = append(*all, Option{Value: value, Title: title})
+	}
+}
+
+var sides = []struct{ id, title string }{{"right", "Right of"}, {"left", "Left of"}, {"above", "Above"}, {"below", "Below"}}
+
+// beside is where a screen of this size goes on a side of another.
+func beside(side string, s, other screenSetup) (int, int) {
+	width, height := s.size()
+	w, h := other.size()
+	switch side {
+	case "left":
+		return other.X - width, other.Y
+	case "above":
+		return other.X, other.Y - height
+	case "below":
+		return other.X, other.Y + h
+	}
+	return other.X + w, other.Y
+}
+
+// place says where a screen stands, when that is exactly beside another one.
+func place(s screen, all []screen) string {
+	for _, other := range all {
+		if other.Name == s.Name || !other.On || !s.On {
+			continue
+		}
+		for _, side := range sides {
+			if x, y := beside(side.id, s.screenSetup, other.screenSetup); x == s.X && y == s.Y {
+				return side.id + ":" + other.Name
+			}
+		}
+	}
+	return ""
+}
+
+func (p screens) Apply(ctx context.Context, c Change) (*Request, error) {
+	all, err := p.d.screens(ctx)
+	if err != nil {
+		return nil, err
+	}
+	before := slices.Clone(all)
+	var s *screen
+	on := 0
+	for i := range all {
+		if all[i].Name == c.Key {
+			s = &all[i]
+		} else if all[i].On {
+			on++
+		}
+	}
+	if s == nil || c.Action != "" {
+		return nil, wrongRequest(c)
+	}
+	if c.Values["on"] == Off && on == 0 {
+		return nil, Errorf("on", "this is the only screen that is on")
+	}
+	if c.Changed("mode") && !slices.Contains(s.Modes, c.Values["mode"]) {
+		return nil, Errorf("mode", "%s can not show %s", s.Name, modeTitle(c.Values["mode"]))
+	}
+	asked, err := strconv.ParseFloat(c.Values["scale"], 64)
+	if err != nil {
+		return nil, wrongRequest(c)
+	}
+	scale := steps(s.Scale)
+	s.On, s.Mode = c.Values["on"] == On, c.Values["mode"]
+	if fits := scales(s.Mode); c.Changed("mode") || c.Changed("scale") {
+		n := nearest(fits, asked/100)
+		if c.Changed("scale") && percent(n) != c.Values["scale"] {
+			return nil, Errorf("scale", "%s%% does not fit this resolution. The nearest that does is %s%%", c.Values["scale"], percent(n))
+		}
+		scale = n
+	}
+	s.Scale = float64(scale) / scaleStep
+	s.Rotation, _ = strconv.Atoi(c.Values["rotation"])
+	if side, name, ok := strings.Cut(c.Values["place"], ":"); ok {
+		if name == s.Name {
+			return nil, Errorf("place", "a screen can not stand beside itself")
+		}
+		for _, other := range all {
+			if other.Name == name {
+				s.X, s.Y = beside(side, s.screenSetup, other.screenSetup)
+			}
+		}
+	}
+	if !c.Changed("place") {
+		follow(before, all, s.Name)
+	}
+	for _, other := range all {
+		if other.Name == s.Name || !s.On || !other.On || !overlap(s.screenSetup, other.screenSetup) {
+			continue
+		}
+		if c.Changed("place") {
+			return nil, Errorf("place", "%s is already there", other.Name)
+		}
+		// Turned on where another stands: after the last one.
+		for _, o := range all {
+			if width, _ := o.size(); o.On && o.Name != s.Name {
+				s.X, s.Y = max(s.X, o.X+width), o.Y
+			}
+		}
+	}
+	now := wanted{Screens: map[string]screenSetup{}}
+	for _, one := range all {
+		// The others too: without a saved place they would move with this one.
+		now.Screens[one.key()] = one.screenSetup
+	}
+	return nil, p.h.want(ctx, p.d, c.Replace, now)
+}
+
+// follow moves the screens that stood beside a changed one, and those beside them.
+func follow(before, all []screen, changed string) {
+	done := map[string]bool{changed: true}
+	for again := true; again; {
+		again = false
+		for i := range all {
+			if done[all[i].Name] || !all[i].On {
+				continue
+			}
+			for j := range all {
+				if !done[all[j].Name] || !before[j].On || !all[j].On || done[all[i].Name] {
+					continue
+				}
+				for _, side := range sides {
+					if x, y := beside(side.id, before[i].screenSetup, before[j].screenSetup); x == before[i].X && y == before[i].Y {
+						all[i].X, all[i].Y = beside(side.id, all[i].screenSetup, all[j].screenSetup)
+						done[all[i].Name], again = true, true
+						break
+					}
+				}
+			}
+		}
+	}
+}
+
+func overlap(a, b screenSetup) bool {
+	aw, ah := a.size()
+	bw, bh := b.size()
+	return a.X < b.X+bw && b.X < a.X+aw && a.Y < b.Y+bh && b.Y < a.Y+ah
+}
+
+// pointer is the mouse, the touchpad and the keyboard's feel.
+type pointer struct {
+	h *Host
+	d desktop
+}
+
+func (pointer) About() Area {
+	return Area{ID: "input", Title: "Mouse and keyboard", Help: "Speed, scrolling, touchpad and key repeat"}
+}
+
+func (p pointer) Read(ctx context.Context) ([]Section, error) {
+	i, err := p.d.input(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []Section{{ID: "mouse", Title: "Mouse", Export: true, Fields: []Field{
+		{ID: "speed", Title: "Speed", Help: "From -100, slow, to 100, fast", Kind: Number, Min: -100, Max: 100, Required: true},
+		{ID: "flat", Title: "Same speed for slow and fast moves", Kind: Switch},
+		{ID: "natural", Title: "Scroll as on a phone", Help: "The page follows the fingers", Kind: Switch},
+		{ID: "left", Title: "Left-handed", Kind: Switch},
+	}, Records: single(Values{"speed": fmt.Sprintf("%.0f", i.Speed*100), "flat": SwitchValue(i.Flat), "natural": SwitchValue(i.Natural), "left": SwitchValue(i.LeftHanded)})}}
+	if i.touchpad {
+		out = append(out, Section{ID: "touchpad", Title: "Touchpad", Export: true, Fields: []Field{
+			{ID: "tap", Title: "Tap to click", Kind: Switch},
+			{ID: "natural", Title: "Scroll as on a phone", Help: "The page follows the fingers", Kind: Switch},
+			{ID: "quiet", Title: "Off while typing", Kind: Switch},
+		}, Records: single(Values{"tap": SwitchValue(i.PadTap), "natural": SwitchValue(i.PadNatural), "quiet": SwitchValue(i.PadQuiet)})})
+	}
+	return append(out, Section{ID: "keys", Title: "Keyboard", Export: true, Fields: []Field{
+		{ID: "delay", Title: "Wait before a held key repeats", Help: "Milliseconds", Kind: Number, Min: 100, Max: 2000, Required: true},
+		{ID: "rate", Title: "Repeats in a second", Kind: Number, Min: 1, Max: 100, Required: true},
+		{ID: "numlock", Title: "Num Lock at start", Kind: Switch},
+	}, Records: single(Values{"delay": strconv.Itoa(i.RepeatDelay), "rate": strconv.Itoa(i.RepeatRate), "numlock": SwitchValue(i.NumLock)})}), nil
+}
+
+func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
+	i, err := p.d.input(ctx)
+	if err != nil {
+		return nil, err
+	}
+	on := func(field string) bool { return c.Values[field] == On }
+	number := func(field string) int { n, _ := strconv.Atoi(c.Values[field]); return n }
+	switch c.Section {
+	case "mouse":
+		i.Speed, i.Flat, i.Natural, i.LeftHanded = float64(number("speed"))/100, on("flat"), on("natural"), on("left")
+	case "touchpad":
+		i.PadTap, i.PadNatural, i.PadQuiet = on("tap"), on("natural"), on("quiet")
+	case "keys":
+		i.RepeatDelay, i.RepeatRate, i.NumLock = number("delay"), number("rate"), on("numlock")
+	default:
+		return nil, wrongRequest(c)
+	}
+	return nil, p.h.want(ctx, p.d, c.Replace, wanted{Input: &i})
+}

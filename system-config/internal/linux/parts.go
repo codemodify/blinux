@@ -17,7 +17,11 @@ func Machine(h *Host) []settings.Part {
 
 // User are the settings of the user who runs the interface.
 func User(h *Host) []settings.Part {
-	parts := []settings.Part{sound{h}, disks{h}}
+	var parts []settings.Part
+	if _, err := exec.LookPath("hyprctl"); err == nil {
+		parts = append(parts, screens{h, hyprland{h}}, pointer{h, hyprland{h}})
+	}
+	parts = append(parts, sound{h}, disks{h})
 	if _, err := exec.LookPath(sandboxTool); err == nil {
 		parts = append(parts, apps{h})
 	}

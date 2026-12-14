@@ -47,7 +47,7 @@ func NewHost(state string) *Host {
 
 func environment() []string {
 	env := []string{"LANG=C.UTF-8", "LC_ALL=C.UTF-8", "PATH=/usr/bin"}
-	for _, name := range []string{"HOME", "USER", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"} {
+	for _, name := range []string{"HOME", "USER", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HYPRLAND_INSTANCE_SIGNATURE"} {
 		if v := os.Getenv(name); v != "" {
 			env = append(env, name+"="+v)
 		}

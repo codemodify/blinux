@@ -1,5 +1,6 @@
-// Package rpc connects interfaces to the settings engines: the machine's, which
-// runs as root behind a Unix socket, and the user's own, in the same process.
+// Package rpc connects interfaces to the settings engines, each in a service behind
+// a Unix socket: the machine's, which runs as root, and the one of the user who is
+// logged in.
 //
 // A connection carries one request, a line of JSON, and its replies, lines of
 // JSON: any number with Output, then one without.
@@ -7,6 +8,8 @@ package rpc
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 
 	"github.com/codemodify/baselinelinux/system-config/engine"
 	"github.com/codemodify/baselinelinux/system-config/settings"
@@ -14,6 +17,16 @@ import (
 
 // Socket is where the machine's settings service listens.
 const Socket = "/run/system-config/socket"
+
+// UserSocket is where the service of this process's user listens, or "" without a
+// session.
+func UserSocket() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if !filepath.IsAbs(dir) {
+		return ""
+	}
+	return filepath.Join(dir, "system-config/socket")
+}
 
 const maxRequest = 1 << 20
 

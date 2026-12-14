@@ -3,6 +3,7 @@ package open
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -36,11 +37,7 @@ func stateDir() (string, error) {
 // Settings connects to the machine's settings and opens the user's own. ask is
 // used when a change needs an administrator's password.
 func Settings(ask Ask) (rpc.Service, error) {
-	state, err := stateDir()
-	if err != nil {
-		return nil, err
-	}
-	own, err := engine.New(state, linux.User(linux.NewHost(state))...)
+	own, err := user()
 	if err != nil {
 		return nil, err
 	}
@@ -60,5 +57,30 @@ func Settings(ask Ask) (rpc.Service, error) {
 			return err
 		}
 	}
-	return rpc.Both{Machine: machine, User: rpc.Local{Engine: own}}, nil
+	return rpc.Both{Machine: machine, User: own}, nil
+}
+
+// user is the user's settings service. Where none runs, as for root or before a
+// login, this process does the work.
+func user() (rpc.Service, error) {
+	if path := rpc.UserSocket(); path != "" && os.Geteuid() != 0 {
+		if c, err := net.Dial("unix", path); err == nil {
+			c.Close()
+			return rpc.Remote{Path: path}, nil
+		}
+	}
+	e, err := UserEngine()
+	if err != nil {
+		return nil, err
+	}
+	return rpc.Local{Engine: e}, nil
+}
+
+// UserEngine changes the settings of this process's user.
+func UserEngine() (*engine.Engine, error) {
+	state, err := stateDir()
+	if err != nil {
+		return nil, err
+	}
+	return engine.New(state, linux.User(linux.NewHost(state))...)
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/codemodify/baselinelinux/system-config/settings"
 )
 
-// Remote is the machine's settings service.
+// Remote is a settings service: the machine's or the user's.
 type Remote struct {
 	Path string
 	// Prepare runs before each request that needs an administrator's approval.
@@ -142,24 +142,53 @@ func (b Both) Areas(ctx context.Context) ([]settings.Area, error) {
 	return append(machine, own...), err
 }
 
-func (b Both) of(ctx context.Context, area string) Service {
+// of is the service an area belongs to, and whether that is the user's.
+func (b Both) of(ctx context.Context, area string) (Service, bool) {
 	own, _ := b.User.Areas(ctx)
 	if slices.ContainsFunc(own, func(a settings.Area) bool { return a.ID == area }) {
-		return b.User
+		return b.User, true
 	}
-	return b.Machine
+	return b.Machine, false
 }
 
 func (b Both) Read(ctx context.Context, area string) (settings.Area, error) {
-	return b.of(ctx, area).Read(ctx, area)
+	service, _ := b.of(ctx, area)
+	return service.Read(ctx, area)
 }
 
 func (b Both) Apply(ctx context.Context, change settings.Request, progress func(string)) (*engine.Pending, error) {
-	return b.of(ctx, change.Area).Apply(ctx, change, progress)
+	// Only one change waits at a time, so that the question is always about it.
+	_, waiting, err := b.History(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if waiting != nil {
+		return nil, &settings.Error{Code: settings.Waiting, Message: "first keep or undo the last change: " + waiting.Title}
+	}
+	service, users := b.of(ctx, change.Area)
+	pending, err := service.Apply(ctx, change, progress)
+	if users {
+		pending = own(pending)
+	}
+	return pending, err
 }
 
-// Keep is for the machine: the user's own settings never cut off access.
-func (b Both) Keep(ctx context.Context) error { return b.Machine.Keep(ctx) }
+// own gives the user's waiting change its negative ID.
+func own(p *engine.Pending) *engine.Pending {
+	if p == nil {
+		return nil
+	}
+	mine := *p
+	mine.ID = -p.ID
+	return &mine
+}
+
+func (b Both) Keep(ctx context.Context) error {
+	if _, waiting, err := b.User.History(ctx); err == nil && waiting != nil {
+		return b.User.Keep(ctx)
+	}
+	return b.Machine.Keep(ctx)
+}
 
 func (b Both) Undo(ctx context.Context, id int, replace bool) error {
 	if id == 0 {
@@ -184,11 +213,14 @@ func (b Both) History(ctx context.Context) ([]engine.Entry, *engine.Pending, err
 	if err != nil {
 		return nil, nil, err
 	}
-	own, _, err := b.User.History(ctx)
-	for i := range own {
-		own[i].ID = -own[i].ID
+	mine, waiting, err := b.User.History(ctx)
+	for i := range mine {
+		mine[i].ID = -mine[i].ID
 	}
-	return merge(machine, own), pending, err
+	if waiting != nil {
+		pending = own(waiting)
+	}
+	return merge(machine, mine), pending, err
 }
 
 // merge joins two histories, newest first. Each keeps its own order, as the

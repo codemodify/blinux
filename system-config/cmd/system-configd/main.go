@@ -1,5 +1,6 @@
-// system-configd is the part of system-config that runs as root. It offers a
-// fixed set of changes on a socket and asks polkit about each caller.
+// system-configd reads and changes settings for every interface. As root it offers
+// the machine's on a socket and asks polkit about each caller. As "system-configd
+// user" it offers those of the user it runs as, to that user alone.
 package main
 
 import (
@@ -9,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/codemodify/baselinelinux/system-config/engine"
 	"github.com/codemodify/baselinelinux/system-config/internal/linux"
 	"github.com/codemodify/baselinelinux/system-config/internal/polkit"
+	"github.com/codemodify/baselinelinux/system-config/open"
 	"github.com/codemodify/baselinelinux/system-config/rpc"
 	"goframework.io/networking-connections/peer"
 )
@@ -32,29 +35,56 @@ func main() {
 func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	if len(args) == 1 && args[0] == "user" {
+		return serveUser(ctx)
+	}
 	if os.Geteuid() != 0 {
-		return errors.New("this is the machine's settings service; it runs as root")
+		return errors.New("the machine's settings service runs as root; system-configd user is yours")
 	}
 	host := linux.NewHost(stateDir)
 	if len(args) == 1 && args[0] == "firewall" {
 		return linux.LoadFirewall(ctx, host)
 	}
 	if len(args) != 0 {
-		return errors.New("usage: system-configd [firewall]")
+		return errors.New("usage: system-configd [firewall | user]")
 	}
 	e, err := engine.New(stateDir, linux.Machine(host)...)
 	if err != nil {
 		return err
 	}
-	if err = os.Remove(rpc.Socket); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	// Anyone may ask; what they may change is decided for each request.
+	return serve(ctx, rpc.Socket, 0o666, e, authorize)
+}
+
+func serveUser(ctx context.Context) error {
+	path, me := rpc.UserSocket(), os.Geteuid()
+	if path == "" || me == 0 {
+		return errors.New("system-configd user runs in the session of a user other than root")
 	}
-	listener, err := net.Listen("unix", rpc.Socket)
+	e, err := open.UserEngine()
 	if err != nil {
 		return err
 	}
-	// Anyone may ask; what they may change is decided for each request.
-	if err = os.Chmod(rpc.Socket, 0o666); err != nil {
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return serve(ctx, path, 0o600, e, func(_ context.Context, who peer.Peer) error {
+		if who.UID != strconv.Itoa(me) {
+			return errors.New("these are another user's settings")
+		}
+		return nil
+	})
+}
+
+func serve(ctx context.Context, path string, mode os.FileMode, e *engine.Engine, authorize rpc.Authorize) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	if err = os.Chmod(path, mode); err != nil {
 		return err
 	}
 	context.AfterFunc(ctx, func() { listener.Close() })
