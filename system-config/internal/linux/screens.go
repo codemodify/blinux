@@ -71,8 +71,8 @@ func (p screens) Read(ctx context.Context) ([]Section, error) {
 		}
 		s.Records = append(s.Records, Record{Key: one.Name, Title: title, Values: v})
 	}
-	lock := Section{ID: "lock", Title: "Lock", Actions: []Action{{ID: "lock", Title: "Lock now"}}}
-	return []Section{s, lock}, nil
+	lock, err := p.idle()
+	return []Section{s, lock}, err
 }
 
 func addOption(all *[]Option, value, title string) {
@@ -113,6 +113,33 @@ func place(s screen, all []screen) string {
 	return ""
 }
 
+// idle is the section about locking, and what happens when nobody is there.
+func (p screens) idle() (Section, error) {
+	s := Section{ID: "lock", Title: "Lock", Actions: []Action{{ID: "lock", Title: "Lock now"}}}
+	if !p.d.idles() {
+		return s, nil
+	}
+	now := usualIdle
+	saved, err := p.h.wanted()
+	if saved.Idle != nil {
+		now = *saved.Idle
+	}
+	s.Export = true
+	s.Fields = []Field{
+		{ID: "lock_after", Title: "Lock when nobody is there", Help: "A film that plays counts as somebody. The screen always locks before the machine sleeps", Kind: Choice, Required: true, Options: afterMinutes(now.Lock)},
+		{ID: "dark_after", Title: "Turn the screen off", Kind: Choice, Required: true, Options: afterMinutes(now.Dark)}}
+	s.Records = single(Values{"lock_after": strconv.Itoa(now.Lock), "dark_after": strconv.Itoa(now.Dark)})
+	return s, err
+}
+
+func afterMinutes(now int) []Option {
+	all := []Option{{Value: "0", Title: "Never"}, {Value: "1", Title: "After a minute"}}
+	for _, n := range []int{2, 5, 10, 15, 30, 60, now} {
+		addOption(&all, strconv.Itoa(n), fmt.Sprintf("After %d minutes", n))
+	}
+	return all
+}
+
 // lock asks the desktop of this user to lock. It is told through logind, as before a
 // sleep, so that whatever locks here is the same each time.
 func (p screens) lock(ctx context.Context) error {
@@ -131,6 +158,14 @@ func (p screens) lock(ctx context.Context) error {
 func (p screens) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Section == "lock" && c.Action == "lock" {
 		return nil, p.lock(ctx)
+	}
+	if c.Section == "lock" && c.Action == "" {
+		lock, err := strconv.Atoi(c.Values["lock_after"])
+		dark, err2 := strconv.Atoi(c.Values["dark_after"])
+		if err != nil || err2 != nil {
+			return nil, wrongRequest(c)
+		}
+		return nil, p.h.want(ctx, p.d, c.Replace, wanted{Idle: &idle{Lock: lock, Dark: dark}})
 	}
 	all, err := p.d.screens(ctx)
 	if err != nil {

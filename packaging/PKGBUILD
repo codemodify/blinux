@@ -82,6 +82,8 @@ package_system-config() {
   ln -s ../system-configd.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-configd.service"
   install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" "$from/policy/org.baselinelinux.system-config.policy"
   # An update without working settings or firewall is refused.
+  # Rules for hypridle until a person sets their own.
+  install -Dm644 "$from/share/hypridle.conf" "$pkgdir/usr/share/system-config/hypridle.conf"
   install -Dm755 "$from/health/20-system-config" "$pkgdir/usr/lib/baseline/health.d/20-system-config"
 }
 

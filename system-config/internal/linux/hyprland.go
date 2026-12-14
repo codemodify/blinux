@@ -177,7 +177,7 @@ func hyprlandLines(w wanted) []string {
 	return out
 }
 
-func (p hyprland) file() (string, error) {
+func (hyprland) file(name string) (string, error) {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(dir) {
 		home, err := os.UserHomeDir()
@@ -186,11 +186,59 @@ func (p hyprland) file() (string, error) {
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "system-config/hyprland.lua"), nil
+	return filepath.Join(dir, "system-config", name), nil
+}
+
+const idleService = "hypridle.service"
+
+func (p hyprland) idles() bool { return p.h.exists("usr/bin/hypridle") }
+
+// idleLines are rules for hypridle. The distribution runs it as hypridle.service with
+// its own settings followed by these, or by idleDefaults where there are none.
+func idleLines(i idle) string {
+	var b strings.Builder
+	rule := func(minutes int, do, undo string) {
+		if minutes > 0 {
+			fmt.Fprintf(&b, "\nlistener {\n    timeout = %d\n    on-timeout = %s\n", minutes*60, do)
+			if undo != "" {
+				fmt.Fprintf(&b, "    on-resume = %s\n", undo)
+			}
+			b.WriteString("}\n")
+		}
+	}
+	rule(i.Lock, "loginctl lock-session", "")
+	rule(i.Dark, `hyprctl dispatch 'hl.dsp.dpms({action = "off"})'`, `hyprctl dispatch 'hl.dsp.dpms({action = "on"})'`)
+	return b.String()
+}
+
+func (p hyprland) showIdle(ctx context.Context, i *idle, replace bool) error {
+	if !p.idles() {
+		return nil
+	}
+	name, err := p.file("hypridle.conf")
+	if err != nil {
+		return err
+	}
+	if i == nil {
+		if !p.h.exists(name) {
+			return nil
+		}
+		i = &usualIdle
+	}
+	if err = p.h.writeOwned(name, generated+idleLines(*i), replace); err != nil {
+		return err
+	}
+	_, err = p.h.Run(ctx, "", "systemctl", "--user", "restart", idleService)
+	return err
 }
 
 func (p hyprland) show(ctx context.Context, all, now wanted, replace bool) error {
-	name, err := p.file()
+	if now.Idle != nil || now.Input == nil && len(now.Screens) == 0 {
+		if err := p.showIdle(ctx, all.Idle, replace); err != nil || now.Idle != nil {
+			return err
+		}
+	}
+	name, err := p.file("hyprland.lua")
 	if err != nil {
 		return err
 	}

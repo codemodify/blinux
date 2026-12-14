@@ -22,6 +22,8 @@ import (
 type desktop interface {
 	screens(ctx context.Context) ([]screen, error)
 	input(ctx context.Context) (input, error)
+	// idles reports whether it can lock and darken when nobody is there.
+	idles() bool
 	// show makes now so at once, and all of it at every later start.
 	show(ctx context.Context, all, now wanted, replace bool) error
 }
@@ -68,7 +70,17 @@ type input struct {
 type wanted struct {
 	Screens map[string]screenSetup `json:"screens,omitempty"`
 	Input   *input                 `json:"input,omitempty"`
+	Idle    *idle                  `json:"idle,omitempty"`
 }
+
+// idle is what happens when nobody touches the machine, in minutes; 0 is never.
+type idle struct {
+	Lock int `json:"lock"`
+	Dark int `json:"dark"`
+}
+
+// usualIdle holds until something else is set.
+var usualIdle = idle{Lock: 10, Dark: 15}
 
 func (h *Host) wantedFile() string { return filepath.Join(h.State, "desktop.json") }
 
@@ -94,10 +106,13 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
+	}
+	if now.Idle != nil {
+		w.Idle = now.Idle
 	}
 	if err = d.show(ctx, w, now, replace); err != nil {
 		var known *settings.Error

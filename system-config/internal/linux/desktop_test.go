@@ -22,6 +22,7 @@ type fakeDesktop struct {
 
 func (d *fakeDesktop) screens(context.Context) ([]screen, error) { return slices.Clone(d.all), nil }
 func (d *fakeDesktop) input(context.Context) (input, error)      { return d.in, nil }
+func (d *fakeDesktop) idles() bool                               { return true }
 func (d *fakeDesktop) show(_ context.Context, all, now wanted, _ bool) error {
 	d.saved, d.shown = all, append(d.shown, now)
 	if d.fail != nil && (now.Input != nil || now.Screens != nil) {
@@ -192,5 +193,41 @@ func TestHyprland(t *testing.T) {
 	}
 	if now, _ := os.ReadFile(file); !strings.HasSuffix(string(now), "-- mine\n") {
 		t.Fatal("a hand edit was lost")
+	}
+}
+
+func TestIdle(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/config")
+	t.Setenv("HYPRLAND_INSTANCE_SIGNATURE", "one")
+	shipped, err := os.ReadFile("../../share/hypridle.conf")
+	if err != nil || !strings.HasSuffix(string(shipped), idleLines(usualIdle)) {
+		t.Fatal("the shipped rules are not what is shown as set", err)
+	}
+	h, calls := host(t, map[string]string{"usr/bin/hypridle": ""}, map[string]string{"hyprctl -j monitors all": hyprMonitors})
+	p := screens{h, hyprland{h}}
+	if err = apply(t, p, Request{Section: "lock", Values: Values{"lock_after": "0", "dark_after": "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	text := h.read("config/system-config/hypridle.conf")
+	if strings.Contains(text, "lock-session") || !strings.Contains(text, "timeout = 120\n") || !slices.Contains(*calls, "systemctl --user restart hypridle.service") {
+		t.Fatal(text, *calls)
+	}
+	if h.exists("config/system-config/hyprland.lua") {
+		t.Fatal("the screens were touched")
+	}
+	sections, err := p.Read(ctx)
+	if v := sections[1].Records[0].Values; err != nil || v["lock_after"] != "0" || v["dark_after"] != "2" {
+		t.Fatal(v, err)
+	}
+	// A restart that fails puts the old rules back.
+	run := h.Run
+	h.Run = func(ctx context.Context, input, name string, args ...string) (string, error) {
+		if name == "systemctl" {
+			return "", os.ErrInvalid
+		}
+		return run(ctx, input, name, args...)
+	}
+	if err = apply(t, p, Request{Section: "lock", Values: Values{"lock_after": "5"}}); err == nil || h.read("config/system-config/hypridle.conf") != text {
+		t.Fatal("refused rules stay", err)
 	}
 }

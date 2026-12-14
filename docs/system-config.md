@@ -56,6 +56,10 @@ what one must offer; `hyprland.go` does it for Hyprland. These two areas are onl
 where a window manager is installed, and only answer while it runs. Its own settings file
 must load what was set, with the line given in `hyprland.go`.
 
+When to lock and darken the screen is done by hypridle. The distribution runs it as
+`hypridle.service` with the rules from `~/.config/system-config/hypridle.conf`, or from
+`/usr/share/system-config/hypridle.conf` where a person has set none.
+
 An interface does not read an area again and again: it asks the service to `watch` one,
 gets it as it is, and then each time it looks different. The service reads a watched area
 once for all who watch it, every two seconds, or less often where reading is slow. Nothing
