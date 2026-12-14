@@ -65,8 +65,15 @@ type input struct {
 	RepeatRate  int     `json:"repeat_rate"`
 	RepeatDelay int     `json:"repeat_delay"`
 	NumLock     bool    `json:"num_lock"`
-	touchpad    bool
+	// Languages can be typed in besides those of the machine's keyboard.
+	Languages []string `json:"languages,omitempty"`
+
+	touchpad bool
+	known    []typed // the languages there are; none where the desktop has no choice
 }
+
+// typed is a language to type in, as the desktop calls it and as people do.
+type typed struct{ ID, Name string }
 
 // wanted is what was set with this tool. What was never set stays the desktop's.
 type wanted struct {

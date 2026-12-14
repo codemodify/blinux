@@ -16,7 +16,8 @@ import (
 // direct is a desktop that takes settings itself and keeps them, through the socket
 // desktop-settings in the session's folder. A request and its answer are a line of JSON:
 //
-//	{"ask": true}                            {"screens": [...], "input": {...}, "touchpad": true}
+//	{"ask": true}                            {"screens": [...], "input": {...}, "touchpad": true,
+//	                                          "languages": [{"id": "ru", "name": "Russian"}]}
 //	{"set": {"screens": {}, "input": {}, "idle": {}}}    {} or {"error": "why not"}
 //
 // Set is everything that was ever set, in the form of wanted; nothing else holds any more.
@@ -31,8 +32,9 @@ type directAnswer struct {
 		Modes       []string
 		screenSetup
 	}
-	Input    input
-	Touchpad bool
+	Input     input
+	Touchpad  bool
+	Languages []typed
 }
 
 func (direct) talk(ctx context.Context, request any) (a directAnswer, err error) {
@@ -78,7 +80,7 @@ func (d direct) screens(ctx context.Context) ([]screen, error) {
 
 func (d direct) input(ctx context.Context) (input, error) {
 	a, err := d.talk(ctx, map[string]bool{"ask": true})
-	a.Input.touchpad = a.Touchpad
+	a.Input.touchpad, a.Input.known = a.Touchpad, a.Languages
 	return a.Input, err
 }
 

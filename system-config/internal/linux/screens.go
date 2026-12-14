@@ -299,11 +299,34 @@ func (p pointer) Read(ctx context.Context) ([]Section, error) {
 			{ID: "quiet", Title: "Off while typing", Kind: Switch},
 		}, Records: single(Values{"tap": SwitchValue(i.PadTap), "natural": SwitchValue(i.PadNatural), "quiet": SwitchValue(i.PadQuiet)})})
 	}
-	return append(out, Section{ID: "keys", Title: "Keyboard", Export: true, Fields: []Field{
+	out = append(out, Section{ID: "keys", Title: "Keyboard", Export: true, Fields: []Field{
 		{ID: "delay", Title: "Wait before a held key repeats", Help: "Milliseconds", Kind: Number, Min: 100, Max: 2000, Required: true},
 		{ID: "rate", Title: "Repeats in a second", Kind: Number, Min: 1, Max: 100, Required: true},
 		{ID: "numlock", Title: "Num Lock at start", Kind: Switch},
-	}, Records: single(Values{"delay": strconv.Itoa(i.RepeatDelay), "rate": strconv.Itoa(i.RepeatRate), "numlock": SwitchValue(i.NumLock)})}), nil
+	}, Records: single(Values{"delay": strconv.Itoa(i.RepeatDelay), "rate": strconv.Itoa(i.RepeatRate), "numlock": SwitchValue(i.NumLock)})})
+	if len(i.known) > 0 {
+		out = append(out, i.languages())
+	}
+	return out, nil
+}
+
+// languages are those to type in, besides the machine's keyboard.
+func (i input) languages() Section {
+	s := Section{ID: "languages", Title: "More languages to type", List: true, Export: true, Add: "add", KeyField: "language",
+		Help: "Super+Space goes to the next one. The keyboard chosen under Language and keyboard is always the first"}
+	names := map[string]string{}
+	var options []Option
+	for _, l := range i.known {
+		names[l.ID] = l.Name
+		if !slices.Contains(i.Languages, l.ID) {
+			options = append(options, Option{Value: l.ID, Title: l.Name})
+		}
+	}
+	s.Actions = []Action{{ID: "add", Title: "Add a language", Fields: []Field{{ID: "language", Title: "Language", Kind: Choice, Required: true, Options: options}}}}
+	for _, id := range i.Languages {
+		s.Records = append(s.Records, Record{Key: id, Title: cmp.Or(names[id], id), Values: Values{}, Actions: []Action{{ID: "remove", Title: "Remove"}}})
+	}
+	return s
 }
 
 func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
@@ -313,6 +336,24 @@ func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	on := func(field string) bool { return c.Values[field] == On }
 	number := func(field string) int { n, _ := strconv.Atoi(c.Values[field]); return n }
+	if c.Section == "languages" {
+		undo := &Request{Area: "input", Section: "languages"}
+		switch at := slices.Index(i.Languages, c.Key); {
+		case c.Action == "add" && c.Values["language"] != "":
+			id := c.Values["language"]
+			if slices.Contains(i.Languages, id) {
+				return nil, Errorf("language", "this language is already there")
+			}
+			i.Languages = append(i.Languages, id)
+			undo.Key, undo.Action = id, "remove"
+		case c.Action == "remove" && at >= 0:
+			i.Languages = slices.Delete(i.Languages, at, at+1)
+			undo.Action, undo.Values = "add", Values{"language": c.Key}
+		default:
+			return nil, wrongRequest(c)
+		}
+		return undo, p.h.want(ctx, p.d, c.Replace, wanted{Input: &i})
+	}
 	switch c.Section {
 	case "mouse":
 		i.Speed, i.Flat, i.Natural, i.LeftHanded = float64(number("speed"))/100, on("flat"), on("natural"), on("left")
