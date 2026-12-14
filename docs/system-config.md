@@ -73,4 +73,4 @@ A new setting is added in `internal/linux/` only. Both interfaces then show it.
 
 ## Not there yet
 
-Printers that need a driver, hibernation, Wi-Fi with a company login (802.1X), and operating systems other than Linux.
+Printers that need a driver, a recovery key for the encrypted disk, Wi-Fi with a company login (802.1X), and operating systems other than Linux.

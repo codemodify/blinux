@@ -6,14 +6,19 @@ import (
 	"github.com/codemodify/baselinelinux/system-config/settings"
 )
 
+func hasProgram(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
 // Machine are the settings only an administrator changes.
 func Machine(h *Host) []settings.Part {
-	parts := []settings.Part{machine{h}, hardware{h}, network{h}, bluetooth{h}, clock{h}, language{h}, users{h}, power{h}, firewall{h}, services{h}}
+	parts := []settings.Part{machine{h}, hardware{h}, network{h}, bluetooth{h}, clock{h}, language{h, hasProgram(diskTool)}, users{h}, power{h, hasProgram(diskTool)}, firewall{h}, services{h}}
 	if _, err := exec.LookPath("lpadmin"); err == nil {
 		parts = append(parts, printers{h, &foundPrinters{}})
 	}
-	if _, err := exec.LookPath("baseline-update"); err == nil {
-		parts = append(parts, updates{h})
+	if hasProgram(diskTool) {
+		parts = append(parts, encryption{h}, updates{h})
 	}
 	return parts
 }

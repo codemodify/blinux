@@ -78,12 +78,17 @@ print(json.dumps({'persistent':result,'running':running,'state':state,'deploymen
 '''
 
 COPY_CACHE = r'''
-import hashlib,json,subprocess
+import hashlib,json,subprocess,sys
 from pathlib import Path
 mount=Path('/mnt/baseline-e2e-cache')
 mount.mkdir(exist_ok=True)
-assert subprocess.check_output(['blkid','-s','LABEL','-o','value','/dev/vda4'],text=True).strip()=='baseline-data'
-subprocess.run(['mount','/dev/vda4',str(mount)],check=True)
+device,password='/dev/vda4',sys.stdin.buffer.read()
+assert (subprocess.run(['cryptsetup','isLuks',device]).returncode==0)==bool(password),'the disk is not locked as asked'
+if password:
+    subprocess.run(['cryptsetup','open','--key-file=-',device,'e2e-data'],input=password,check=True)
+    device='/dev/mapper/e2e-data'
+assert subprocess.check_output(['blkid','-s','LABEL','-o','value',device],text=True).strip()=='baseline-data'
+subprocess.run(['mount',device,str(mount)],check=True)
 try:
     dest=mount/'cache/arch';dest.mkdir(parents=True,exist_ok=True)
     count=0
@@ -102,6 +107,7 @@ try:
     print(json.dumps({'retained_archives':count}))
 finally:
     subprocess.run(['umount',str(mount)],check=True)
+    if password: subprocess.run(['cryptsetup','close','e2e-data'],check=True)
 '''
 
 # Run only against the disposable /dev/vda owned by this harness. Removing this
@@ -144,9 +150,16 @@ class Harness:
         self.started = False
         self.phase = "setup"
         self.marker = secrets.token_hex(16)
-        self.password = secrets.token_urlsafe(32)
+        self.password = secrets.token_hex(16)
+        if args.encrypt:
+            self.vm.on_password = self.type_password
         count = subprocess.run(["git", "-C", str(ROOT), "rev-list", "--count", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
         self.version = "0.1." + count
+
+    def type_password(self):
+        for name in [*self.password, "ret"]:
+            self.vm.rpc(qmp=True).call("send-key", {"keys": [{"type": "qcode", "data": name}], "hold-time": 30})
+            time.sleep(0.12)
 
     def note(self, phase):
         self.phase = phase
@@ -223,6 +236,7 @@ try:
 except (OSError,ValueError,KeyError): sys.exit(1)
 '''
         while time.monotonic() < deadline:
+            self.vm.unlock()
             try:
                 code, _, _ = self.vm.execute(["/usr/bin/python3", "-c", probe], timeout=20)
                 if code == 0:
@@ -304,9 +318,9 @@ finally: subprocess.run(['umount',str(mount)],check=True)
 
         self.note("fresh-arch-install")
         self.logged(["/usr/bin/baseline-install", "--disk", "/dev/vda", "--user", self.args.user,
-                     "--yes", "--password-stdin"], "install.log",
+                     "--yes", "--password-stdin", *(["--encrypt"] if self.args.encrypt else [])], "install.log",
                     stdin=(self.password + "\n").encode(), timeout=self.args.install_timeout)
-        self.write_json("retained-cache.json", json.loads(self.python(COPY_CACHE, timeout=300)))
+        self.write_json("retained-cache.json", json.loads(self.guest(["/usr/bin/python3", "-c", COPY_CACHE], data=self.password.encode() if self.args.encrypt else b"", timeout=300)))
 
         self.note("first-boot-slot-a")
         self.boot_disk("installer")
@@ -464,6 +478,7 @@ def arguments(argv=None):
     parser.add_argument("--boot-timeout", type=int, default=600)
     parser.add_argument("--install-timeout", type=int, default=7200)
     parser.add_argument("--update-timeout", type=int, default=7200)
+    parser.add_argument("--encrypt", action="store_true", help="install with an encrypted disk and type its password at each start")
     parser.add_argument("--keep", action="store_true", help="leave the isolated VM running, including after failure")
     parser.add_argument("--dry-run", action="store_true", help="validate arguments and print the plan without builds or a VM")
     args = parser.parse_args(argv)

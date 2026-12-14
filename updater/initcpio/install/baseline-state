@@ -12,6 +12,18 @@ build() {
     add_binary cp
     add_binary mv
     add_binary sync
+    # Opening encrypted data, with the keyboard layout of the machine.
+    map add_module 'dm-crypt' 'dm-integrity'
+    add_all_modules '/crypto/'
+    map add_udev_rule '10-dm.rules' '13-dm-disk.rules' '95-dm-notify.rules'
+    add_binary cryptsetup
+    add_binary /usr/lib/libgcc_s.so.1
+    add_binary loadkeys
+    add_binary grep
+    add_binary sed
+    add_full_dir /usr/share/kbd/keymaps
+    # Continuing after hibernation.
+    add_binary /usr/lib/systemd/systemd-hibernate-resume
     add_runscript
 }
-help() { echo 'Mount Baseline deployment state before switching to the immutable core.'; }
+help() { echo 'Open and mount Baseline deployment state before switching to the immutable core.'; }

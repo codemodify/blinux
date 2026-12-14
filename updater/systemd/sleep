@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run by systemd around sleep, with pre or post. Only hibernation starts the machine anew.
+case "${SYSTEMD_SLEEP_ACTION:-$2}" in
+    hibernate | hybrid-sleep | suspend-then-hibernate | suspend-after-failed-hibernate) ;;
+    *) exit 0 ;;
+esac
+exec /usr/bin/baseline-update internal-hibernate "$1"

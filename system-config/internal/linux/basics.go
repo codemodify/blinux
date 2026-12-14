@@ -136,7 +136,11 @@ func (p clock) Apply(ctx context.Context, c Change) (*Request, error) {
 }
 
 // language is the language of programs and the keyboard of the terminal.
-type language struct{ h *Host }
+type language struct {
+	h *Host
+	// locks tells that the disk may be encrypted, with a keyboard layout of its own.
+	locks bool
+}
 
 func (language) About() Area {
 	return Area{ID: "language", Title: "Language and keyboard", Help: "Language of programs, and keyboard layout"}
@@ -202,7 +206,14 @@ func (p language) Apply(ctx context.Context, c Change) (*Request, error) {
 		}
 	}
 	if c.Changed("keyboard") {
-		return nil, p.h.call(ctx, locale1, localePath, locale1+".SetVConsoleKeyboard", []any{c.Values["keyboard"], "", true, false})
+		if err := p.h.call(ctx, locale1, localePath, locale1+".SetVConsoleKeyboard", []any{c.Values["keyboard"], "", true, false}); err != nil {
+			return nil, err
+		}
+		// The question for the disk password comes before any settings can be read.
+		if p.locks {
+			_, err := p.h.Run(ctx, "", diskTool, "disk", "keyboard", c.Values["keyboard"])
+			return nil, err
+		}
 	}
 	return nil, nil
 }

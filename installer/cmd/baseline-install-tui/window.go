@@ -63,7 +63,7 @@ var validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
 var validHostname = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
 func (w *window) questions(disks, keyboards, languages, zones []settings.Option) {
-	start := settings.Values{"keyboard": "us", "language": w.distro.Defaults.Language, "timezone": "UTC", "hostname": w.distro.Defaults.Hostname}
+	start := settings.Values{"keyboard": "us", "language": w.distro.Defaults.Language, "timezone": "UTC", "hostname": w.distro.Defaults.Hostname, "encrypt": settings.On}
 	if len(disks) == 1 {
 		start["disk"] = disks[0].Value
 	}
@@ -76,6 +76,7 @@ func (w *window) questions(disks, keyboards, languages, zones []settings.Option)
 		{ID: "password", Title: "Password", Kind: settings.Secret, Required: true},
 		{ID: "again", Title: "Password again", Kind: settings.Secret, Required: true},
 		{ID: "disk", Title: "Disk", Kind: settings.Choice, Required: true, Options: disks, Help: "Everything on it is erased"},
+		{ID: "encrypt", Title: "Encrypt the disk", Kind: settings.Choice, Required: true, Options: settings.Titled(settings.On, "Yes", settings.Off, "No"), Help: "Protects your files if the machine is lost. Asks for your password at each start; nobody can recover the files without it"},
 	}, start)
 	f.OnChoose = func(field, value string) {
 		if field == "keyboard" {

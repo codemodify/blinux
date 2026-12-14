@@ -121,8 +121,12 @@ type writer func(string)
 func (w writer) Write(b []byte) (int, error) { w(string(b)); return len(b), nil }
 
 func (live) install(ctx context.Context, v settings.Values, output func(string)) error {
-	c := exec.CommandContext(ctx, "baseline-install", "--disk", v["disk"], "--user", v["user"], "--hostname", v["hostname"],
-		"--language", v["language"], "--keyboard", v["keyboard"], "--timezone", v["timezone"], "--yes", "--password-stdin")
+	args := []string{"--disk", v["disk"], "--user", v["user"], "--hostname", v["hostname"],
+		"--language", v["language"], "--keyboard", v["keyboard"], "--timezone", v["timezone"], "--yes", "--password-stdin"}
+	if v["encrypt"] == settings.On {
+		args = append(args, "--encrypt")
+	}
+	c := exec.CommandContext(ctx, "baseline-install", args...)
 	c.Stdin = io.MultiReader(strings.NewReader(v["password"]), strings.NewReader("\n"))
 	c.Stdout = writer(output)
 	c.Stderr = c.Stdout

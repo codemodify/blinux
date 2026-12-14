@@ -7,7 +7,8 @@ prototype in the sibling repository `codalinux`.
 network, change settings, update, reject a bad update, go back. Nothing has run on a
 physical machine yet. Bluetooth and sound are tested only against stand-ins. CodaLinux
 is built on it through a definition file. Printing is tested
-with a stand-in. Disk encryption, Secure Boot and hibernation are not built.
+with a stand-in. Disk encryption and hibernation work in a virtual machine. Secure Boot
+is not built.
 
 ## Goals
 
@@ -87,9 +88,18 @@ break them. The sandbox tool links to pacman's library today and should stop.
 | System A and B | 12 GiB each | One complete system each |
 | Data | Remainder | Homes, settings, sandboxes, downloads |
 
-The layout is designed for encryption of the data part, Secure Boot and disk limits
-for sandboxes. These may ship later, but they are hard to add to an installed
-machine. Already in place for them:
+**Encryption** is a question of the installer, answered yes unless the person says no.
+It covers the data part (LUKS2). The two systems hold nothing private and stay readable,
+so a bad update can be detected and undone before anyone types a password. The early
+boot asks for the disk password, with the keyboard layout stored in the lock itself. It
+begins as the user's password and is changed separately.
+
+**Hibernation** is a switch in the settings. It reserves a file in the data part as big
+as the memory, so the saved programs are as protected as the files are. The early boot
+continues them before any partition is mounted. A waiting update keeps its turn.
+
+The layout is also designed for Secure Boot and disk limits for sandboxes. These may
+ship later, but they are hard to add to an installed machine. Already in place for them:
 
 - Password hashes live only in the data part, never in the system copies.
 - A trial start uses the same kernel command line as an accepted system, because

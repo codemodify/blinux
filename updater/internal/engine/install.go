@@ -26,6 +26,7 @@ func install(args []string) error {
 	fs.StringVar(&machine.Language, "language", "C.UTF-8", "language of programs, such as en_US.UTF-8")
 	fs.StringVar(&machine.Keyboard, "keyboard", "us", "keyboard layout of the terminal")
 	fs.StringVar(&machine.Zone, "timezone", "UTC", "time zone, such as Europe/Paris")
+	encrypt := fs.Bool("encrypt", false, "encrypt files and settings; the disk password begins as the account's")
 	passwordStdin := fs.Bool("password-stdin", false, "read account password from stdin")
 	yes := fs.Bool("yes", false, "explicitly authorize erasing the selected disk")
 	if err := fs.Parse(args); err != nil {
@@ -101,6 +102,12 @@ func install(args []string) error {
 		p, err := resolvePartition(i, uuid)
 		if err != nil {
 			return err
+		}
+		if key == "data" && *encrypt {
+			if p, err = encryptData(p, password, machine.Keyboard); err != nil {
+				return err
+			}
+			defer func() { _ = run("cryptsetup", "close", filepath.Base(p)) }()
 		}
 		parts[key] = p
 		if key == "esp" {

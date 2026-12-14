@@ -1,4 +1,52 @@
 #!/usr/bin/ash
+# Before any partition is mounted: open the encrypted data, then continue a
+# hibernated machine. Resuming with mounted partitions would damage them.
+run_hook() {
+    baseline_locked=$(baseline_find_data) || return 0
+    if cryptsetup isLuks "$baseline_locked" 2>/dev/null; then
+        baseline_unlock "$baseline_locked"
+    fi
+    # Reads what systemd left in the firmware, and does nothing without it.
+    /usr/lib/systemd/systemd-hibernate-resume || true
+}
+
+# The data partition on the disk of the chosen system. Another disk may have one too.
+baseline_find_data() {
+    baseline_system=$(resolve_device "$root") || return 1
+    baseline_disk=$(readlink -f "/sys/class/block/${baseline_system##*/}/..")
+    for baseline_part in "$baseline_disk"/*/uevent; do
+        if grep -qx 'PARTNAME=baseline-data' "$baseline_part" 2>/dev/null; then
+            baseline_name=$(sed -n 's/^DEVNAME=//p' "$baseline_part")
+            echo "/dev/$baseline_name"
+            return 0
+        fi
+    done
+    return 1
+}
+
+baseline_unlock() {
+    baseline_screen=/dev/tty1
+    [ -c "$baseline_screen" ] || baseline_screen=/dev/console
+    # The keyboard layout is kept with the lock, as token 7.
+    baseline_layout=$(cryptsetup token export --token-id 7 "$1" 2>/dev/null | sed -n 's/.*"layout" *: *"\([A-Za-z0-9_.@-]*\)".*/\1/p')
+    kbd_mode -u -C "$baseline_screen" 2>/dev/null
+    [ -z "$baseline_layout" ] || loadkeys -q -u -C "$baseline_screen" "$baseline_layout" >/dev/null 2>&1
+    echo 4 > /proc/sys/kernel/printk
+    echo 'The disk waits for its password, on the screen.' > /dev/console
+    printf '\033c\n  This machine is encrypted.\n\n' > "$baseline_screen"
+    while :; do
+        printf '  Disk password: ' > "$baseline_screen"
+        IFS= read -rs baseline_password < "$baseline_screen"
+        printf '\n  One moment...\n' > "$baseline_screen"
+        if printf '%s' "$baseline_password" | cryptsetup open --type luks --key-file=- "$1" baseline-data >/dev/null 2>&1; then
+            unset baseline_password
+            printf '\033c' > "$baseline_screen"
+            return 0
+        fi
+        printf '\n  That is not the password. Try again.\n\n' > "$baseline_screen"
+    done
+}
+
 run_latehook() {
     if ! baseline_mount_state; then
         err 'Baseline state could not be mounted. Rebooting to the protected fallback.'
@@ -19,7 +67,12 @@ baseline_mount_state() {
     case "$baseline_core" in ''|*[!a-zA-Z0-9._-]*) err 'Invalid Baseline core identity'; return 1;; esac
     case "$baseline_state_id" in ''|*[!a-zA-Z0-9._-]*) err 'Invalid Baseline state identity'; return 1;; esac
     case "$baseline_data_uuid" in ''|*[!a-fA-F0-9-]*) err 'Invalid Baseline data identity'; return 1;; esac
-    mount -t ext4 -o rw "/dev/disk/by-partuuid/${baseline_data_uuid}" "${baseline_root}/baseline" || return 1
+    baseline_data="/dev/disk/by-partuuid/${baseline_data_uuid}"
+    if [ -b /dev/mapper/baseline-data ]; then
+        [ "$(readlink -f "$baseline_data")" = "$(readlink -f "$baseline_locked")" ] || { err 'The opened data belongs to another system'; return 1; }
+        baseline_data=/dev/mapper/baseline-data
+    fi
+    mount -t ext4 -o rw "$baseline_data" "${baseline_root}/baseline" || return 1
     baseline_state="${baseline_root}/baseline/state"
     [ -d "${baseline_state}/cores/${baseline_state_id}/var/lib/pacman" ] || { err 'Baseline generation state is missing'; return 1; }
     baseline_merge_accounts || return 1

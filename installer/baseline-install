@@ -2,12 +2,12 @@
 # Fresh installation only. Interactively select a reviewed disk or accept an
 # explicit --disk for automation. Never infer a target or ship credentials.
 set -euo pipefail
-disk="" user_name="user" confirm=0 password_stdin=0 machine=()
+disk="" user_name="user" confirm=0 password_stdin=0 encrypt=0 machine=()
 usage() {
   cat <<'EOF'
 Usage: baseline-install [--disk /dev/DEVICE] [--user NAME] [--yes] [--password-stdin]
                         [--hostname NAME] [--language en_US.UTF-8] [--keyboard us]
-                        [--timezone Europe/Paris]
+                        [--timezone Europe/Paris] [--encrypt]
 
 baseline-install-tui asks the same in a window.
 
@@ -16,6 +16,8 @@ to erase. Automation must pass --disk explicitly.
 
 Fresh installation from the signed packages on the installer image.
 Creates EFI + two immutable 12 GiB system slots + persistent data; erases the chosen disk.
+With --encrypt, files and settings are encrypted. The machine then asks for the disk
+password at each start; it begins as the user's password.
 Use --yes only after reviewing that disk. With --password-stdin, provide one line
 containing the initial user's password. Otherwise a terminal securely prompts.
 Root login is locked.
@@ -26,6 +28,7 @@ while (($#)); do
     --disk) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; disk="$2"; shift 2 ;;
     --user) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; user_name="$2"; shift 2 ;;
     --hostname|--language|--keyboard|--timezone) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; machine+=("$1" "$2"); shift 2 ;;
+    --encrypt) machine+=("$1"); encrypt=1; shift ;;
     --yes) confirm=1; shift ;;
     --password-stdin) password_stdin=1; shift ;;
     --help|-h) usage; exit 0 ;;
@@ -73,6 +76,10 @@ if [[ "$password_stdin" -eq 1 ]]; then
   exec "$engine" internal-install --disk "$disk" --user "$user_name" "${machine[@]}" --yes --password-stdin
 fi
 [[ -t 0 ]] || { printf '%s\n' 'Use --password-stdin when no terminal is available.' >&2; exit 2; }
+if [[ "$encrypt" -ne 1 ]]; then
+  read -r -p 'Encrypt your files and settings? The machine then asks for a password at each start [Y/n]: ' answer
+  [[ "$answer" == [nN]* ]] || machine+=(--encrypt)
+fi
 read -r -s -p "Password for $user_name: " password
 printf '\n'
 read -r -s -p 'Repeat password: ' repeated

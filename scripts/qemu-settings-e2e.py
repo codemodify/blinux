@@ -49,6 +49,7 @@ class Settings:
         self.distro = json.loads(distro.read_text()) if distro else {"id": "baselinelinux", "name": "Baseline Linux", "packages": []}
         self.vm = fixture.VM(out)
         self.shots = 0
+        self.vm.on_password = lambda: (self.screen("disk-password"), self.type(PASSWORD + "\n"))
 
     def step(self, text):
         print("settings-e2e:", text, flush=True)

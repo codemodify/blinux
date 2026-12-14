@@ -314,7 +314,7 @@ func TestServices(t *testing.T) {
 func TestPower(t *testing.T) {
 	h, calls := host(t, map[string]string{"sys/class/power_supply/BAT0/type": "Battery\n", "sys/class/power_supply/BAT0/capacity": "80\n", "sys/class/power_supply/BAT0/status": "Charging\n",
 		"sys/class/backlight/x/brightness": "500\n", "sys/class/backlight/x/max_brightness": "1000\n"}, nil)
-	p := power{h}
+	p := power{h: h}
 	sections, _ := p.Read(ctx)
 	if len(sections) != 2 || sections[0].Records[0].Values["battery"] != "80%, charging" || sections[1].Records[0].Values["brightness"] != "50" {
 		t.Fatal(sections)
@@ -327,6 +327,47 @@ func TestPower(t *testing.T) {
 	}
 	if sections, _ = p.Read(ctx); sections[0].Records[0].Values["lid"] != "ignore" || sections[0].Records[0].Values["button"] != "poweroff" {
 		t.Fatal(sections[0].Records)
+	}
+}
+
+func TestHibernation(t *testing.T) {
+	answers := map[string]string{"baseline-update disk status --json": `{"encrypted":true,"hibernation":false,"hibernation_bytes":17179869184}`}
+	h, calls := host(t, nil, answers)
+	p := power{h, true}
+	sections, err := p.Read(ctx)
+	if err != nil || len(sections) != 2 || sections[1].Records[0].Values["on"] != Off || !strings.Contains(sections[1].Fields[0].Help, "16 GB") {
+		t.Fatal(sections, err)
+	}
+	if _, offered := FindOption(sections[0].Fields[0].Options, "hibernate"); sections[0].Fields[0].ID != "lid" || offered {
+		t.Fatal("the lid hibernates without room for it")
+	}
+	if err = apply(t, p, Request{Section: "hibernation", Values: Values{"on": On}}); err != nil || (*calls)[len(*calls)-1] != "baseline-update disk hibernation on" {
+		t.Fatal(err, *calls)
+	}
+	answers["baseline-update disk status --json"] = `{"hibernation":true}`
+	if err = apply(t, p, Request{Section: "power", Values: Values{"lid": "hibernate"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = apply(t, p, Request{Section: "hibernation", Values: Values{"on": Off}}); err == nil {
+		t.Fatal("took the room away that the lid uses")
+	}
+}
+
+func TestEncryption(t *testing.T) {
+	answers := map[string]string{"baseline-update disk status --json": `{"encrypted":false}`}
+	h, calls := host(t, nil, answers)
+	p := encryption{h}
+	if sections, err := p.Read(ctx); err != nil || len(sections[0].Actions) != 0 {
+		t.Fatal(sections, err)
+	}
+	answers["baseline-update disk status --json"] = `{"encrypted":true}`
+	change := Request{Section: "disk", Action: "password", Values: Values{"old": "a", "new": "b", "again": "c"}}
+	if err := apply(t, p, change); err == nil {
+		t.Fatal("accepted passwords that differ")
+	}
+	change.Values["again"] = "b"
+	if err := apply(t, p, change); err != nil || !strings.HasPrefix((*calls)[len(*calls)-1], "baseline-update disk password") {
+		t.Fatal(err, *calls)
 	}
 }
 

@@ -10,6 +10,7 @@ intel-ucode
 mkinitcpio
 efibootmgr
 e2fsprogs
+cryptsetup
 dosfstools
 gptfdisk
 parted

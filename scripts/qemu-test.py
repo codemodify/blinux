@@ -111,6 +111,7 @@ class VM:
         for key in ("qga", "qmp"):
             Path(cfg[key]).unlink(missing_ok=True)
         (self.out / "qemu.pid").unlink(missing_ok=True)
+        self.answered = 0  # the log of the console starts anew
         drive_path = str(self.out / "disk.qcow2")
         if not Path(drive_path).is_file():
             raise RuntimeError("test disk must be a regular file")
@@ -145,6 +146,7 @@ class VM:
         deadline = time.monotonic() + timeout
         last = ""
         while time.monotonic() < deadline:
+            self.unlock()
             try:
                 self.rpc().call("guest-ping")
                 return
@@ -152,6 +154,18 @@ class VM:
                 last = str(err)
                 time.sleep(1)
         raise RuntimeError(f"QGA did not become ready: {last}; see serial logs in {self.out}")
+
+    # Types the disk password of an encrypted machine; set by tests that install one.
+    on_password = None
+    answered = 0
+
+    def unlock(self):
+        log = self.out / "serial-disk.log"
+        asked = log.read_bytes().count(b"The disk waits for its password") if log.exists() else 0
+        if self.on_password and asked > self.answered:
+            time.sleep(2)
+            self.on_password()
+            self.answered = asked
 
     def execute(self, args, data=None, timeout=600):
         payload = {"path": args[0], "arg": args[1:], "capture-output": True}

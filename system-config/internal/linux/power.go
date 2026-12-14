@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,7 +13,11 @@ import (
 )
 
 // power is the battery, the screen's brightness, and when the machine sleeps.
-type power struct{ h *Host }
+type power struct {
+	h *Host
+	// hibernates tells that the machine has the tool that makes room for it.
+	hibernates bool
+}
 
 func (power) About() Area {
 	return Area{ID: "power", Title: "Power", Help: "Battery, brightness, sleep, restart"}
@@ -38,8 +43,18 @@ func (p power) backlight() string {
 	return ""
 }
 
-func (p power) Read(context.Context) ([]Section, error) {
+func (p power) Read(ctx context.Context) ([]Section, error) {
 	does := Titled("suspend", "Sleep", "poweroff", "Turn off", "ignore", "Do nothing")
+	var disk diskState
+	if p.hibernates {
+		var err error
+		if disk, err = p.h.diskState(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if disk.Hibernation {
+		does = append(does, Titled("hibernate", "Hibernate", "suspend-then-hibernate", "Sleep, and hibernate later")...)
+	}
 	s := Section{ID: "power", Title: "Power", Export: true, Actions: []Action{
 		{ID: "sleep", Title: "Sleep now"},
 		{ID: "restart", Title: "Restart", Confirm: "Restart the machine now?"},
@@ -67,8 +82,16 @@ func (p power) Read(context.Context) ([]Section, error) {
 			v[k.field] = saved[k.key]
 		}
 	}
+	if disk.Hibernation {
+		s.Actions = slices.Insert(s.Actions, 1, Action{ID: "hibernate", Title: "Hibernate now"})
+	}
 	s.Records = single(v)
 	out := []Section{s}
+	if p.hibernates {
+		out = append(out, Section{ID: "hibernation", Title: "Hibernation", Fields: []Field{{ID: "on", Title: "Allow hibernation", Kind: Switch,
+			Help: fmt.Sprintf("Turns the machine off and brings your open programs back at the next start. Takes %d GB of the disk", disk.Needs>>30)}},
+			Records: single(Values{"on": SwitchValue(disk.Hibernation)})})
+	}
 	if light := p.backlight(); light != "" {
 		if most := p.number(light + "/max_brightness"); most > 0 {
 			percent := math.Round(p.number(light+"/brightness") * 100 / most)
@@ -81,8 +104,15 @@ func (p power) Read(context.Context) ([]Section, error) {
 
 func (p power) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Action != "" {
-		command := map[string]string{"sleep": "suspend", "restart": "reboot", "off": "poweroff"}[c.Action]
+		command := map[string]string{"sleep": "suspend", "hibernate": "hibernate", "restart": "reboot", "off": "poweroff"}[c.Action]
 		_, err := p.h.Run(ctx, "", "systemctl", command)
+		return nil, err
+	}
+	if c.Section == "hibernation" {
+		if c.Values["on"] != On && strings.Contains(p.h.read(logindFile), "hibernate") {
+			return nil, Errorf("on", "the lid or the power button still hibernates; choose something else there first")
+		}
+		_, err := p.h.Run(ctx, "", diskTool, "disk", "hibernation", c.Values["on"])
 		return nil, err
 	}
 	if c.Section == "screen" {
