@@ -17,7 +17,7 @@ import (
 // desktop-settings in the session's folder. A request and its answer are a line of JSON:
 //
 //	{"ask": true}                            {"screens": [...], "input": {...}, "touchpad": true}
-//	{"set": {"screens": {}, "input": {}}}    {} or {"error": "why not"}
+//	{"set": {"screens": {}, "input": {}, "idle": {}}}    {} or {"error": "why not"}
 //
 // Set is everything that was ever set, in the form of wanted; nothing else holds any more.
 type direct struct{}
@@ -82,7 +82,8 @@ func (d direct) input(ctx context.Context) (input, error) {
 	return a.Input, err
 }
 
-func (direct) idles() bool { return false }
+// Locking and darkening are among its settings.
+func (direct) idles() bool { return true }
 
 func (d direct) show(ctx context.Context, all, now wanted, _ bool) error {
 	if _, err := d.talk(ctx, map[string]wanted{"set": all}); err != nil {
