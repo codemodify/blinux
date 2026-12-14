@@ -162,6 +162,16 @@ func (h *Host) setProperty(ctx context.Context, service string, path dbus.Object
 	return explain(conn.Object(service, path).SetProperty(ctx, name, value))
 }
 
+// entries are the paths of what a folder holds.
+func (h *Host) entries(dir string) []string {
+	all, _ := os.ReadDir(h.path(dir))
+	var out []string
+	for _, e := range all {
+		out = append(out, dir+"/"+e.Name())
+	}
+	return out
+}
+
 // objects is what a service's ObjectManager lists: path, interface, property.
 type objects map[dbus.ObjectPath]map[string]map[string]dbus.Variant
 

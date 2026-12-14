@@ -24,7 +24,7 @@ system-config import setup.json
 - **Anyone can look. A change needs an administrator**, whose password is asked for.
   After three wrong passwords the account is locked for ten minutes, as with `sudo`.
 - **A change that could cut you off reverses itself.** This covers network connections,
-  the firewall and screens. Confirm it within 60 seconds (20 for screens), or the old
+  the firewall, airplane mode and screens. Confirm it within 60 seconds (20 for screens), or the old
   setting returns, even if the interface is gone or the settings service stops meanwhile.
 - **Open windows stay true.** A page follows what changes, whether another program, a
   key or a plugged-in device did it, usually within two seconds.

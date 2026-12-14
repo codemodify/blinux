@@ -5,8 +5,9 @@ prototype in the sibling repository `codalinux`.
 
 **State:** steps 1 and 2 work in a virtual machine: install from a window without a
 network, change settings, update, reject a bad update, go back. Nothing has run on a
-physical machine yet. Bluetooth and sound are tested only against stand-ins.
-The definition file, disk encryption, Secure Boot and printer settings are not built.
+physical machine yet. Bluetooth and sound are tested only against stand-ins. CodaLinux
+is built on it through a definition file. Disk encryption, Secure Boot and printer
+settings are not built.
 
 ## Goals
 
@@ -135,8 +136,14 @@ command line    terminal UI    graphical and web UIs (spinoffs)
 - **Portable by design.** Settings never mention systemd, file paths or Linux. The
   Linux part is written now. FreeBSD and others are not started until Linux works
   well. The tool does not depend on the rest of Baseline.
-- **Desktop settings come from the desktop.** Screen layout and pointer behavior are
-  handled by a part that the spinoff supplies. It runs as the user, never as root.
+- **It owns every setting**, screens, mouse and keyboard included. A spinoff adds
+  interfaces, not settings of its own. The window manager is reached through a small
+  adapter, so another one needs only another adapter.
+- **Two services.** One runs as root for the machine. One runs as each user, for what is
+  theirs: screens, mouse, sound, sandboxes. Every interface talks to both as if they
+  were one.
+- **It reports as well as sets:** what the machine is made of, and each change as it
+  happens, whoever made it.
 - **Undo.** Each change can be reversed. A network change reverts by itself unless
   the user confirms it.
 - **Export and import.** A machine's setup can be saved and applied to another.

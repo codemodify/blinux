@@ -26,22 +26,13 @@ var logindKeys = []struct{ field, key, standard string }{
 	{"button", "HandlePowerKey", "poweroff"},
 }
 
-func (p power) entries(dir string) []string {
-	all, _ := os.ReadDir(p.h.path(dir))
-	var out []string
-	for _, e := range all {
-		out = append(out, dir+"/"+e.Name())
-	}
-	return out
-}
-
 func (p power) number(name string) float64 {
 	n, _ := strconv.ParseFloat(strings.TrimSpace(p.h.read(name)), 64)
 	return n
 }
 
 func (p power) backlight() string {
-	if all := p.entries("sys/class/backlight"); len(all) > 0 {
+	if all := p.h.entries("sys/class/backlight"); len(all) > 0 {
 		return all[0]
 	}
 	return ""
@@ -54,7 +45,7 @@ func (p power) Read(context.Context) ([]Section, error) {
 		{ID: "restart", Title: "Restart", Confirm: "Restart the machine now?"},
 		{ID: "off", Title: "Turn off", Confirm: "Turn the machine off now?"}}}
 	v := Values{}
-	for _, battery := range p.entries("sys/class/power_supply") {
+	for _, battery := range p.h.entries("sys/class/power_supply") {
 		if strings.TrimSpace(p.h.read(battery+"/type")) != "Battery" || strings.TrimSpace(p.h.read(battery+"/scope")) == "Device" {
 			continue
 		}

@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -39,6 +40,7 @@ func (p users) Read(context.Context) ([]Section, error) {
 		{ID: "full_name", Title: "Full name", Kind: Text},
 		{ID: "admin", Title: "Administrator", Help: "May change the machine's settings and use sudo, from the next login", Kind: Switch},
 		{ID: "login", Title: "Can log in", Kind: Switch, ReadOnly: true},
+		{ID: "shell", Title: "Shell", Help: "What a terminal starts with, from the next login", Kind: Choice, Required: true, Options: p.shells()},
 	}, Actions: []Action{{ID: "add", Title: "Add a user", Fields: []Field{
 		{ID: "name", Title: "User name", Help: "Lowercase letters, digits, _ and -", Kind: Text, Required: true},
 		{ID: "full_name", Title: "Full name", Kind: Text},
@@ -52,16 +54,35 @@ func (p users) Read(context.Context) ([]Section, error) {
 			continue
 		}
 		full, _, _ := strings.Cut(f[4], ",")
+		shell := f[6]
+		if path.Dir(shell) == "/bin" || path.Dir(shell) == "/usr/bin" {
+			shell = path.Base(shell)
+		}
+		addOption(&s.Fields[3].Options, shell, "")
 		password := passwordField
 		password.Required, password.Help = true, ""
 		s.Records = append(s.Records, Record{Key: f[0], Title: f[0],
-			Values: Values{"full_name": full, "admin": SwitchValue(slices.Contains(administrators, f[0])), "login": SwitchValue(ready[f[0]])},
+			Values: Values{"full_name": full, "admin": SwitchValue(slices.Contains(administrators, f[0])), "login": SwitchValue(ready[f[0]]), "shell": shell},
 			Actions: []Action{
 				{ID: "password", Title: "Set the password", Fields: []Field{password}},
 				{ID: "remove", Title: "Remove", Confirm: "Remove the user " + f[0] + "? This can not be undone.", Fields: []Field{
 					{ID: "files", Title: "Delete the user's files too", Kind: Switch}}}}})
 	}
 	return []Section{s}, nil
+}
+
+// shells are the installed ones a person would choose, by name.
+func (p users) shells() []Option {
+	var out []Option
+	for _, line := range strings.Fields(p.h.read("etc/shells")) {
+		name := path.Base(line)
+		// The first two are for programs, the others for accounts with little access.
+		odd := slices.Contains([]string{"sh", "systemd-home-fallback-shell", "git-shell", "rbash"}, name)
+		if path.IsAbs(line) && !odd && p.h.exists("usr/bin/"+name) {
+			addOption(&out, name, "")
+		}
+	}
+	return out
 }
 
 func (p users) lastAdministrator(ctx context.Context, name string) (bool, error) {
@@ -148,6 +169,15 @@ func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	if c.Changed("full_name") {
 		if err := run("usermod", "--comment", c.Values["full_name"], c.Key); err != nil {
+			return nil, err
+		}
+	}
+	if c.Changed("shell") {
+		shell := c.Values["shell"]
+		if !path.IsAbs(shell) {
+			shell = "/usr/bin/" + shell
+		}
+		if err := run("usermod", "--shell", shell, c.Key); err != nil {
 			return nil, err
 		}
 	}

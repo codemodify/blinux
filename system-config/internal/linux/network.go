@@ -51,7 +51,7 @@ func (p network) Read(ctx context.Context) ([]Section, error) {
 		links.Records = append(links.Records, Record{Key: name, Title: name, Values: v})
 	}
 	wireless, err := p.wifi(ctx)
-	return append(wireless, links), err
+	return append(append(p.airplane(), wireless...), links), err
 }
 
 // links are the machine's real network devices, not bridges or tunnels.
@@ -154,7 +154,11 @@ func writeNetwork(link string, v Values) (string, error) {
 }
 
 func (p network) Apply(ctx context.Context, c Change) (*Request, error) {
-	if c.Section != "links" {
+	switch c.Section {
+	case "links":
+	case "airplane":
+		return nil, p.applyAirplane(ctx, c)
+	default:
 		return p.applyWifi(ctx, c)
 	}
 	if c.Action != "" {

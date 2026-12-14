@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,7 +71,8 @@ func (p screens) Read(ctx context.Context) ([]Section, error) {
 		}
 		s.Records = append(s.Records, Record{Key: one.Name, Title: title, Values: v})
 	}
-	return []Section{s}, nil
+	lock := Section{ID: "lock", Title: "Lock", Actions: []Action{{ID: "lock", Title: "Lock now"}}}
+	return []Section{s, lock}, nil
 }
 
 func addOption(all *[]Option, value, title string) {
@@ -111,7 +113,25 @@ func place(s screen, all []screen) string {
 	return ""
 }
 
+// lock asks the desktop of this user to lock. It is told through logind, as before a
+// sleep, so that whatever locks here is the same each time.
+func (p screens) lock(ctx context.Context) error {
+	out, err := p.h.Run(ctx, "", "loginctl", "show-user", strconv.Itoa(os.Getuid()), "--property=Display", "--value")
+	if err != nil {
+		return err
+	}
+	session := strings.TrimSpace(out)
+	if session == "" {
+		return Errorf("", "you have no desktop running here")
+	}
+	_, err = p.h.Run(ctx, "", "loginctl", "lock-session", session)
+	return err
+}
+
 func (p screens) Apply(ctx context.Context, c Change) (*Request, error) {
+	if c.Section == "lock" && c.Action == "lock" {
+		return nil, p.lock(ctx)
+	}
 	all, err := p.d.screens(ctx)
 	if err != nil {
 		return nil, err
