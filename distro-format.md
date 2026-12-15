@@ -31,7 +31,8 @@ build the installer image and to update installed machines.
 | `id` | Yes | Lowercase letters, digits and hyphens |
 | `name` | Yes | Name shown to users |
 | `packages` | Yes | Packages added to Baseline's own. May be empty. |
-| `source` | No | Address and public key of the spinoff's signed packages. Not supported yet: the build refuses it. |
+| `source.url` | With `source` | The update channel: the http or https address of the signed repository that `scripts/build-packages.sh` makes (its `build/repository`, published as it is). Updates take Baseline's and the spinoff's packages from there. Without `source`, they take them from the copy the installer left on the machine. |
+| `source.key` | With `source` | Fingerprint of the key that signs the channel (`scripts/build-packages.sh --print-key`). The build refuses another. |
 | `start` | No | `terminal` (default) or `graphical` |
 | `installer.packages` | With `installer` | Packages the spinoff's own installer needs on the installer image. Machines do not get them. |
 | `installer.command` | With `installer` | Program the image's first console runs in place of the terminal installer: a name, or a path in `/usr/bin` or `/usr/lib`. If it fails, the terminal installer starts. |

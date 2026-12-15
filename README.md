@@ -79,3 +79,6 @@ A distribution built on Baseline is one file, see [distro-format.md](distro-form
 
 The build signs packages with a development key that it creates in `.dev-key`. That
 folder is never committed, and the key is not meant for public releases.
+`BASELINE_SIGNING_HOME` names the GnuPG folder of another key, a release key, which
+the build then signs with; it never creates one there. Machines follow an update channel
+when the definition file names one (`source`).

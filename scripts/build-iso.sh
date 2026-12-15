@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build the terminal installer image. Needs archiso and user namespaces, not root.
 #
-#   scripts/build-iso.sh [--arch-date YYYY-MM-DD] [--distro FILE [--packages DIR]]
+#   scripts/build-iso.sh [--arch-date YYYY-MM-DD] [--version V] [--distro FILE [--packages DIR]]
 #
 # --arch-date uses the Arch Linux archive of that day instead of the current
 # mirrors. Tests use it to install an older system and then update it.
+# --version is the version of Baseline's packages, see scripts/build-packages.sh.
 # --distro makes the image of a spinoff, see scripts/build-packages.sh.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,12 +13,13 @@ build="$root/build"
 # mkarchiso leaves files owned by the namespace's mapped users.
 remove_work() { unshare --user --map-auto --map-root-user -- rm -rf "$build/work"; }
 if [[ "$EUID" -ne 0 ]]; then
-  date="" distro=()
+  date="" distro=() version=()
   while (($#)); do
     case "$1" in
       --arch-date) [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo 'build-iso: --arch-date needs YYYY-MM-DD' >&2; exit 2; }; date="$2" ;;
       --distro|--packages) distro+=("$1" "${2:?}") ;;
-      *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+      --version) version=("${2:?}") ;;
+      *) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
     shift 2
   done
@@ -27,7 +29,7 @@ if [[ "$EUID" -ne 0 ]]; then
   else
     grep -E '^Server' /etc/pacman.d/mirrorlist >"$build/mirrorlist"
   fi
-  "$root/scripts/build-packages.sh" "${distro[@]}"
+  "$root/scripts/build-packages.sh" "${distro[@]}" "${version[@]}"
   # The offline package set is prepared as root of a private user namespace.
   unshare --user --map-root-user -- "$0" --stage
   remove_work

@@ -44,10 +44,27 @@ type DistroInstaller struct {
 
 var validCommand = regexp.MustCompile(`^(/usr/(lib|bin)/)?[a-z0-9][a-z0-9/._-]{0,99}$`)
 
-// DistroSource is where a spinoff's signed packages can be downloaded.
+// DistroSource is a spinoff's update channel: the address of its signed package
+// repository, and the fingerprint of the key that signs it. The build refuses a key that
+// is not the one it signs with, and machines check every package and the repository's
+// index against the keys they trust.
 type DistroSource struct {
 	URL string `json:"url"`
 	Key string `json:"key"`
+}
+
+var (
+	validSourceURL = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*/?$`)
+	validSourceKey = regexp.MustCompile(`^[0-9A-F]{40}$`)
+)
+
+// server is where updates take Baseline's and the spinoff's own packages: the update
+// channel, or else the copy the installer left on the machine.
+func (d Distro) server() string {
+	if d.Source != nil {
+		return strings.TrimSuffix(d.Source.URL, "/")
+	}
+	return "file://" + ownRepository
 }
 
 const (
@@ -117,8 +134,10 @@ func (d *Distro) complete() error {
 		return errors.New("id has lowercase letters, digits and hyphens")
 	case !validDistroName.MatchString(d.Name):
 		return errors.New("name is missing or has unusual characters")
-	case d.Source != nil:
-		return errors.New("source is not supported yet: packages are taken from the local folder")
+	case d.Source != nil && (!validSourceURL.MatchString(d.Source.URL) || strings.Contains(d.Source.URL, "/..")):
+		return errors.New("source.url is the http or https address of the repository")
+	case d.Source != nil && !validSourceKey.MatchString(d.Source.Key):
+		return errors.New("source.key is the signing key's fingerprint: 40 hexadecimal capitals")
 	case d.Start != "terminal" && d.Start != "graphical":
 		return errors.New("start is terminal or graphical")
 	case d.Disk.SystemGiB < 12 || d.Disk.SystemGiB > 200:

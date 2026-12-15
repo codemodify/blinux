@@ -126,7 +126,11 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 	if err = os.Symlink(cache, filepath.Join(work, "cache")); err != nil && !os.IsExist(err) {
 		return nil, err
 	}
-	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[baseline]\nSigLevel = Required\nServer = file://" + ownRepository + "\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+	distro, err := readDistro("/" + distroFile)
+	if err != nil {
+		return nil, err
+	}
+	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[baseline]\nSigLevel = Required\nServer = " + distro.server() + "\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
 	if err = durableWrite(filepath.Join(work, "pacman.conf"), []byte(conf), 0600); err != nil {
 		return nil, err
 	}
