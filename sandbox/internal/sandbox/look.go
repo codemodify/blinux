@@ -22,6 +22,19 @@ var lookRules = []string{
 	"--broadcast=" + portalName + "=org.freedesktop.portal.Settings.*@" + portalPath,
 }
 
+// An app that may use the screen may also see it: share it in a call, record it. The
+// desktop keeps nobody from that. The portal answers through a request and a session
+// of the app's own, and hands over the pictures itself, so no sound or camera comes
+// along with them.
+var shareRules = []string{
+	"--call=" + portalName + "=org.freedesktop.portal.ScreenCast.*@" + portalPath,
+	"--call=" + portalName + "=org.freedesktop.DBus.Properties.Get@" + portalPath,
+	"--call=" + portalName + "=org.freedesktop.portal.Request.Close@" + portalPath + "/request/*",
+	"--broadcast=" + portalName + "=org.freedesktop.portal.Request.Response@" + portalPath + "/request/*",
+	"--call=" + portalName + "=org.freedesktop.portal.Session.Close@" + portalPath + "/session/*",
+	"--broadcast=" + portalName + "=org.freedesktop.portal.Session.Closed@" + portalPath + "/session/*",
+}
+
 // prefersDark asks the desktop. Without an answer the app keeps its own look.
 func prefersDark() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

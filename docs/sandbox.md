@@ -32,7 +32,9 @@ LibreOffice, Papers, Signal, Telegram and Thunderbird. Each was installed and op
 a virtual machine. VLC is not among them: its window needs X11, which no sandbox gets.
 
 An app with the screen follows the desktop's dark or light look. It may read the
-portal's appearance settings, and own the bus name its launcher entry is named after
+portal's appearance settings, share the screen through the portal (a call, a recording:
+the desktop asks nobody, and the pictures come from the portal, so no sound or camera
+comes with them; Firefox and Chromium bring PipeWire's client for it), and own the bus name its launcher entry is named after
 (`org.gnome.Papers`), never one of `org.freedesktop`. An app with GTK and a plain entry
 name gets no bus unless its profile lists its name, since it would refuse to start.
 
@@ -165,7 +167,7 @@ unrestricted session or system bus. Without a sound service
 or a graphics card, the app starts without it and its log says so. A missing screen
 or protection tool stops the launch.
 
-Desktop portals other than the appearance settings, trusted portal application identity, file-picker grants,
+Desktop portals other than the appearance settings and screen sharing, trusted portal application identity, file-picker grants,
 per-app sound permissions and worldR integration are not implemented. A Wayland
 socket grant does not automatically provide those features.
 

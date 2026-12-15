@@ -332,6 +332,7 @@ func runtimeMain(path string) (retErr error) {
 	if r.Permissions.Wayland && (len(r.Own) > 0 || !usesGTK(r.Root)) {
 		if st, err := os.Stat(filepath.Join(r.Runtime, "bus")); err == nil && st.Mode()&os.ModeSocket != 0 {
 			rules = append(rules, lookRules...)
+			rules = append(rules, shareRules...)
 		}
 	}
 	if r.Permissions.Notifications || len(r.Own) > 0 || len(rules) > 0 {

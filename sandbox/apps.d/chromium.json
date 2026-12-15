@@ -1,5 +1,6 @@
 {
   "title": "Chromium",
-  "packages": ["chromium", "mesa", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "libnotify"],
-  "access": ["internet", "screen", "graphics", "sound", "notifications", "downloads"]
+  "packages": ["chromium", "mesa", "pipewire", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "libnotify"],
+  "access": ["internet", "screen", "graphics", "sound", "notifications", "downloads"],
+  "own": ["org.chromium.Chromium.*"]
 }
