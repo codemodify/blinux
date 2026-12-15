@@ -63,7 +63,7 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 	return all, nil
 }
 
-var turns = Titled("slide", "Slides sideways", "cube", "Turns as a cube", "none", "At once")
+var turns = Titled("slide", "Slides sideways", "cube", "Turns as a cube, sideways", "cube-up", "Turns as a cube, up and down", "none", "At once")
 
 // effects is the section about how windows come and go.
 func (p look) effects() (Section, error) {
@@ -74,6 +74,8 @@ func (p look) effects() (Section, error) {
 	}
 	turn := "none"
 	switch {
+	case now.Cube && now.Vertical:
+		turn = "cube-up"
 	case now.Cube:
 		turn = "cube"
 	case now.Slide:
@@ -95,7 +97,7 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 		if _, known := FindOption(turns, turn); !known {
 			return nil, wrongRequest(c)
 		}
-		e := effects{Fade: c.Values["fade"] == On, Slide: turn == "slide", Cube: turn == "cube", Wobbly: c.Values["wobbly"] == On}
+		e := effects{Fade: c.Values["fade"] == On, Slide: turn == "slide", Cube: turn == "cube" || turn == "cube-up", Vertical: turn == "cube-up", Wobbly: c.Values["wobbly"] == On}
 		return nil, p.h.want(ctx, p.d, c.Replace, wanted{Effects: &e})
 	}
 	scheme, theme := "prefer-light", "Adwaita"

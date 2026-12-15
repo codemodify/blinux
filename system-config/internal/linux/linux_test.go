@@ -289,6 +289,15 @@ func TestEffects(t *testing.T) {
 	if sections, _ = p.Read(ctx); sections[0].Records[0].Values["turn"] != "cube" {
 		t.Fatal("not kept:", sections[0].Records[0].Values)
 	}
+	if err = apply(t, p, Request{Section: "effects", Values: Values{"fade": On, "turn": "cube-up", "wobbly": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if want = (effects{Fade: true, Cube: true, Vertical: true}); *d.saved.Effects != want {
+		t.Fatalf("shown %+v", d.saved.Effects)
+	}
+	if sections, _ = p.Read(ctx); sections[0].Records[0].Values["turn"] != "cube-up" {
+		t.Fatal("not kept:", sections[0].Records[0].Values)
+	}
 	if apply(t, p, Request{Section: "effects", Values: Values{"fade": On, "turn": "spin", "wobbly": Off}}) == nil {
 		t.Fatal("a way to turn that is not there was taken")
 	}
