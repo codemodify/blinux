@@ -44,6 +44,9 @@ type Metadata struct {
 	Permissions Permissions `json:"permissions"`
 	Limits      *Limits     `json:"limits,omitempty"`
 	App         *App        `json:"app,omitempty"`
+	// System environments run an app of the system on the system's own software:
+	// they have no generations of their own.
+	System bool `json:"system,omitempty"`
 	// Launchers are the files written for the desktop, below XDG_DATA_HOME.
 	Launchers []string `json:"launchers,omitempty"`
 }
@@ -71,6 +74,9 @@ func validName(s string) error {
 }
 func (m *Manager) dir(name string) string { return filepath.Join(m.Store, name) }
 func (m *Manager) root(meta Metadata) string {
+	if meta.System {
+		return systemFiles
+	}
 	return filepath.Join(m.dir(meta.Name), "generations", meta.Generation, "root")
 }
 func (m *Manager) metaPath(name string) string { return filepath.Join(m.dir(name), "metadata.json") }

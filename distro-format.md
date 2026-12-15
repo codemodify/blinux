@@ -54,7 +54,7 @@ A spinoff's packages may also provide:
 |---|---|
 | `/usr/lib/baseline/health.d/` | Extra checks for a new system, such as "the desktop started" |
 | `/usr/lib/baseline/settings.d/` | Desktop settings for system-config |
-| `/usr/lib/baseline/apps.d/` | Access profiles for apps |
+| `/usr/share/baseline/apps.d/` | Access profiles for apps |
 
 The smallest valid file:
 

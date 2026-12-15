@@ -166,6 +166,9 @@ func (m *Manager) change(name, op string, pkgs []string, review func(Plan, *Meta
 		if err != nil {
 			return err
 		}
+		if meta.System {
+			return fmt.Errorf("%s is part of the system: it is installed and updated with the system", name)
+		}
 	}
 	for _, p := range pkgs {
 		if !packagePattern.MatchString(p) {

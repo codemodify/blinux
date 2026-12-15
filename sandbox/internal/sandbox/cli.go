@@ -15,6 +15,7 @@ import (
 const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
   add APP [--access LIST]      Install an app in its own environment, with its access
   apps                         List the apps with a ready-made profile
+  defaults                     Add the system's default apps that are not added yet
   open NAME [FILE|URL...]      Start an app as the launcher does
   new NAME                     Create a minimal Arch environment
   list                         List environments
@@ -119,13 +120,22 @@ func Main(args []string) error {
 			return errors.New("add requires APP [--access LIST]")
 		}
 		return m.add(args[0], access)
+	case "defaults":
+		if err = require(0); err != nil {
+			return err
+		}
+		return m.defaults()
 	case "apps":
 		for _, n := range profileNames() {
 			p, err := readProfile(n)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(m.Out, "%s\t%s\t%s\n", n, p.Title, describeAccess(p.Access))
+			if !p.System {
+				fmt.Fprintf(m.Out, "%s\t%s\t%s\n", n, p.Title, describeAccess(p.Access))
+			} else if installedPackages(p.Packages) == nil { // the system's, and here
+				fmt.Fprintf(m.Out, "%s\t%s\t%s\tsystem\n", n, p.Title, describeAccess(p.Access))
+			}
 		}
 		return nil
 	case "open":
@@ -178,6 +188,10 @@ func Main(args []string) error {
 		}
 		failed := 0
 		for _, n := range names {
+			if meta, e := m.read(n); e == nil && meta.System {
+				fmt.Fprintln(m.Out, n, "is updated with the system")
+				continue
+			}
 			if err = m.packageOperation(n, "update", nil); err != nil {
 				fmt.Fprintln(m.Out, n, "FAILED:", err)
 				failed++
@@ -348,6 +362,9 @@ func (m *Manager) clone(src, dst string) error {
 			return errors.New("clone requires an explicit grant-copy choice")
 		}
 		copyGrants = strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+	}
+	if meta.System {
+		return fmt.Errorf("%s is part of the system and cannot be copied", src)
 	}
 	if err = m.ensureIdle(src); err != nil {
 		return err

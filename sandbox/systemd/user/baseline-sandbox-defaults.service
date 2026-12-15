@@ -1,0 +1,12 @@
+# Gives the person the system's default apps, each in its own sandbox, when their
+# session starts. Apps that are not installed, or that they have, are left alone.
+[Unit]
+Description=The system's default apps, each in a sandbox
+ConditionPathExistsGlob=/usr/share/baseline/apps.d/*.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/baseline-sandbox --yes defaults
+
+[Install]
+WantedBy=default.target

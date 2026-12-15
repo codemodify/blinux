@@ -47,6 +47,7 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 	packages := Field{ID: "packages", Title: "Packages", Help: "Arch package names. Separate several with spaces", Kind: Text, Required: true}
 	s := Section{ID: "sandboxes", Title: "Installed apps", List: true, Fields: []Field{
 		{ID: "running", Title: "Running", Kind: Switch, ReadOnly: true},
+		{ID: "system", Title: "Part of the system", Help: "Installed and updated with the system", Kind: Switch, ReadOnly: true},
 		{ID: "network", Title: "Network", Kind: Choice, Required: true, Options: Titled("offline", "None", "internet", "Internet",
 			"internet,local", "Internet and the local network", "internet,local,host", "Everything, this machine included")}},
 		Actions: []Action{{ID: "new", Title: "Create an empty sandbox", Long: true, Fields: []Field{{ID: "name", Title: "Name", Kind: Text, Required: true}}}}}
@@ -63,7 +64,12 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 	var offers []Action
 	for _, line := range strings.Split(ready, "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) == 3 && !present[f[0]] {
+		switch {
+		case len(f) < 3 || present[f[0]]:
+		case len(f) == 4 && f[3] == "system":
+			offers = append(offers, Action{ID: addApp + f[0], Title: "Give " + f[1] + " a sandbox", Long: true,
+				Confirm: f[1] + " is part of the system. It may use: " + f[2] + ". You can change this later."})
+		default:
 			offers = append(offers, Action{ID: addApp + f[0], Title: "Install " + f[1], Long: true,
 				Confirm: "Install " + f[1] + " from Arch? It may use: " + f[2] + ". You can change this later."})
 		}
@@ -90,15 +96,20 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		if r.Key = name; r.Title == "" {
 			r.Title = name
 		}
-		r.Actions = []Action{
-			{ID: "install", Title: "Install apps", Long: true, Fields: []Field{packages}},
-			{ID: "uninstall", Title: "Remove apps", Long: true, Fields: []Field{packages}},
-			{ID: "update", Title: "Update its apps", Long: true},
+		r.Actions = nil
+		if r.Values["system"] != On { // a system app's software comes and goes with the system
+			r.Actions = []Action{
+				{ID: "install", Title: "Install apps", Long: true, Fields: []Field{packages}},
+				{ID: "uninstall", Title: "Remove apps", Long: true, Fields: []Field{packages}},
+				{ID: "update", Title: "Update its apps", Long: true},
+			}
+		}
+		r.Actions = append(r.Actions, []Action{
 			{ID: "share", Title: "Share a folder", Fields: []Field{
 				{ID: "folder", Title: "Folder", Help: "Appears in the sandbox under /mnt", Kind: Text, Required: true},
 				{ID: "write", Title: "Apps may change it", Kind: Switch}}},
 			{ID: "unshare", Title: "Stop sharing a folder", Fields: []Field{{ID: "folder", Title: "Folder", Kind: Text, Required: true}}},
-		}
+		}...)
 		if r.Values["running"] == On {
 			r.Actions = append(r.Actions, Action{ID: "stop", Title: "Stop its apps"})
 		}
@@ -114,6 +125,7 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 
 type sandboxStatus struct {
 	Permissions map[string]json.RawMessage `json:"permissions"`
+	System      bool                       `json:"system"`
 	App         struct {
 		Title string `json:"title"`
 	} `json:"app"`
@@ -131,7 +143,7 @@ func (p apps) sandbox(ctx context.Context, name string) (Record, error) {
 		return Record{}, err
 	}
 	rest := out[in.InputOffset():]
-	v := Values{"running": SwitchValue(!strings.Contains(rest, "No running"))}
+	v := Values{"running": SwitchValue(!strings.Contains(rest, "No running")), "system": SwitchValue(status.System)}
 	var network string
 	_ = json.Unmarshal(status.Permissions["network"], &network)
 	v["network"] = network

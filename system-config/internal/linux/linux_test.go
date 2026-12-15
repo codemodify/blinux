@@ -244,6 +244,31 @@ func TestSandboxes(t *testing.T) {
 	}
 }
 
+func TestSystemSandboxes(t *testing.T) {
+	status := `{"name":"mail","system":true,"app":{"title":"Mail"},"permissions":{"network":"internet"}}`
+	answers := map[string]string{"baseline-sandbox list": "mail system\n", "baseline-sandbox status mail": status + "\nNo running managed processes.\n",
+		"baseline-sandbox apps": "gimp\tGIMP\tthe screen\nmusic\tMusic\tthe screen\tsystem\n"}
+	h, _ := host(t, nil, answers)
+	sections, err := apps{h}.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := sections[0].Records[0]
+	if r.Values["system"] != On {
+		t.Fatal(r.Values)
+	}
+	for _, a := range r.Actions {
+		if a.ID == "install" || a.ID == "uninstall" || a.ID == "update" {
+			t.Error("a system app offers", a.ID)
+		}
+	}
+	music, ok := sections[0].Action("", addApp+"music")
+	gimp, _ := sections[0].Action("", addApp+"gimp")
+	if !ok || music.Title != "Give Music a sandbox" || strings.Contains(music.Confirm, "Arch") || !strings.Contains(gimp.Confirm, "from Arch") {
+		t.Fatal(music, gimp)
+	}
+}
+
 func TestLook(t *testing.T) {
 	answers := map[string]string{"gsettings get org.gnome.desktop.interface color-scheme": "'prefer-dark'\n", "gsettings get org.gnome.desktop.interface gtk-theme": "'Adwaita-dark'\n"}
 	h, calls := host(t, nil, answers)

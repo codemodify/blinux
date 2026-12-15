@@ -44,6 +44,20 @@ They copy names, icons and file types from the package; every command in them ru
 the sandbox. `open` passes on a file only when its folder is shared with the app, and
 reports a failed start as a notification.
 
+### Apps that are part of the system
+
+A profile with `"system": true` is for an app the system's own packages install, such
+as a distribution's default apps. Its environment has no packages of its own: it runs
+on the system's `/usr`, read-only, with its own home and only the access its profile
+lists. It is updated with the system, so `update`, `install` and `clone` leave it alone.
+Its launcher entries take the place of the package's, so every way of opening the app
+(the menu, a file's default app) goes through the sandbox.
+
+With `"default": true` too, every user gets it without being asked: at each login
+`baseline-sandbox defaults` adds the ones whose packages are installed and that the
+user does not have yet. `delete` takes it away until the next login. In Settings, Apps
+shows such an app as part of the system, with the access it was given.
+
 `limits NAME MEMORY [CPU TASKS]` changes what each start may use. Apps made with
 `add` may use 75% of the machine's memory unless their profile says otherwise.
 

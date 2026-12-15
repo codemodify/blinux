@@ -26,6 +26,12 @@ type Profile struct {
 	// Start is the launcher entry that opens the app, where it has several.
 	Start  string  `json:"start,omitempty"`
 	Limits *Limits `json:"limits,omitempty"`
+	// System says that the packages are part of the system, installed and updated
+	// with it. The app runs on the system's own read-only software.
+	System bool `json:"system,omitempty"`
+	// Default, for a system app, gives it to every user without asking: the
+	// distribution chose it and its access.
+	Default bool `json:"default,omitempty"`
 }
 
 // App says which profile an environment came from.
@@ -34,6 +40,8 @@ type App struct {
 	Title string   `json:"title"`
 	Own   []string `json:"own,omitempty"`
 	Start string   `json:"start,omitempty"`
+	// Packages are a system app's: only their launcher entries are its.
+	Packages []string `json:"packages,omitempty"`
 }
 
 // Limits apply to each start. Zero CPU (percent of one processor) or Tasks is no limit.
@@ -250,6 +258,9 @@ func (m *Manager) add(name string, access []string) error {
 	profile, err := readProfile(name)
 	if err != nil {
 		return err
+	}
+	if profile != nil && profile.System {
+		return m.addSystem(name, profile, access, true)
 	}
 	if profile == nil {
 		if access == nil {

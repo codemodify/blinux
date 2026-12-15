@@ -27,6 +27,11 @@ type launchRequest struct {
 	Ready       string      `json:"ready"`
 	Own         []string    `json:"own,omitempty"`
 	Log         string      `json:"log,omitempty"`
+	// System runs on the system's own software. Shared is then the folder the app's
+	// runs share as their runtime folder, so that a window finds the program
+	// started for another.
+	System bool   `json:"system,omitempty"`
+	Shared string `json:"shared,omitempty"`
 }
 
 type runResult struct {
@@ -149,9 +154,19 @@ func (m *Manager) run(name string, args []string, background bool) error {
 	if meta.App != nil {
 		req.Own = meta.App.Own
 	}
+	var only []string
+	if meta.System {
+		req.System = true
+		if meta.App != nil {
+			only = meta.App.Packages
+		}
+		if req.Shared, err = sharedRuntime(req.Runtime, m.unitPrefix(name)); err != nil {
+			return err
+		}
+	}
 	if meta.Permissions.Wayland {
 		// An app that cannot be read has no names.
-		entries, _ := desktopEntries(req.Root)
+		entries, _ := desktopEntries(req.Root, only...)
 		req.Own = append(append([]string(nil), req.Own...), ownNames(entries)...)
 	}
 	limits := defaultLimits
@@ -292,7 +307,17 @@ func runtimeMain(path string) (retErr error) {
 		return err
 	}
 	defer filter.Close()
-	args := []string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL", "--ro-bind", r.Root, "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/baseline-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/baseline", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/baseline-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/baseline", "--perms", "0700", "--dir", "/run/user/1000", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3"}
+	root := []string{"--ro-bind", r.Root, "/"}
+	if r.System {
+		root = systemRoot()
+	}
+	args := append([]string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL"}, root...)
+	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/baseline-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/baseline", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/baseline-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/baseline", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3")
+	if r.Shared != "" {
+		args = append(args, "--bind", r.Shared, "/run/user/1000")
+	} else {
+		args = append(args, "--perms", "0700", "--dir", "/run/user/1000")
+	}
 	args = append(args, "--tmpfs", "/mnt", "--tmpfs", "/sys")
 	// GNOME programs keep their settings in a file in their home. The desktop's
 	// settings service is out of reach, and without this nothing would be saved.
@@ -351,6 +376,9 @@ func runtimeMain(path string) (retErr error) {
 		}
 		defer func() { proxy.Process.Kill(); <-done }()
 		args = append(args, "--ro-bind", filepath.Join(work, "session-bus"), "/run/user/1000/bus", "--setenv", "DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+	}
+	if r.Permissions.Wayland && r.System {
+		args = append(args, goframeworkLook()...)
 	}
 	if r.Permissions.Wayland {
 		if r.Runtime == "" || r.Wayland == "" || filepath.Base(r.Wayland) != r.Wayland {

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -120,8 +121,9 @@ func readWithin(root *os.Root, path string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, maxLauncherFile))
 }
 
-// desktopEntries returns the visible apps of the packages that were asked for by name.
-func desktopEntries(path string) ([]desktopEntry, error) {
+// desktopEntries returns the visible apps of the packages that were asked for by name,
+// or of these packages only.
+func desktopEntries(path string, only ...string) ([]desktopEntry, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
@@ -138,8 +140,15 @@ func desktopEntries(path string) ([]desktopEntry, error) {
 			continue
 		}
 		desc, err := readWithin(root, db+"/"+p.Name()+"/desc")
-		if err != nil || strings.Contains(string(desc), "%REASON%\n1\n") {
+		if err != nil || len(only) == 0 && strings.Contains(string(desc), "%REASON%\n1\n") {
 			continue
+		}
+		if len(only) > 0 {
+			_, after, _ := strings.Cut(string(desc), "%NAME%\n")
+			name, _, _ := strings.Cut(after, "\n")
+			if !slices.Contains(only, name) {
+				continue
+			}
 		}
 		files, err := readWithin(root, db+"/"+p.Name()+"/files")
 		if err != nil {
@@ -242,7 +251,11 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 	}
 	if meta.Permissions.Wayland && meta.Generation != "" {
 		root := m.root(*meta)
-		entries, err := desktopEntries(root)
+		var only []string
+		if meta.System && meta.App != nil {
+			only = meta.App.Packages
+		}
+		entries, err := desktopEntries(root, only...)
 		if err != nil {
 			return err
 		}
@@ -257,7 +270,9 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 		}
 		for _, e := range entries {
 			icon := ""
-			if name := e.groups[0].get("Icon"); iconName.MatchString(name) {
+			if name := e.groups[0].get("Icon"); meta.System && iconName.MatchString(name) {
+				icon = name // the system's own icon, which the desktop has
+			} else if iconName.MatchString(name) {
 				files, _ := fs.Glob(inside.FS(), "usr/share/icons/hicolor/*/apps/"+name+".*")
 				for _, f := range files {
 					ext := filepath.Ext(f)
@@ -276,13 +291,19 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 			if home, e := os.UserHomeDir(); e != nil || m.Store != filepath.Join(home, ".baseline", "sandboxes") {
 				tool += " --store " + m.Store
 			}
-			if err = put("applications/baseline."+meta.Name+"."+e.file, []byte(e.launcherText(tool, meta.Name, suffix, icon))); err != nil {
+			// A system app's entry takes the place of the system's, of the same name, so
+			// that the app starts nowhere else, and stays the default for its files.
+			file := "applications/baseline." + meta.Name + "." + e.file
+			if meta.System {
+				file = "applications/" + e.file
+			}
+			if err = put(file, []byte(e.launcherText(tool, meta.Name, suffix, icon))); err != nil {
 				return err
 			}
 		}
 	}
 	for _, path := range old {
-		if !written[path] && filepath.IsLocal(path) && strings.HasPrefix(filepath.Base(path), "baseline.") {
+		if !written[path] && filepath.IsLocal(path) && (strings.HasPrefix(filepath.Base(path), "baseline.") || meta.System && strings.HasPrefix(path, "applications/")) {
 			os.Remove(filepath.Join(data, path))
 		}
 	}
