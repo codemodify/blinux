@@ -86,6 +86,16 @@ system=baseline
 if [[ -f "$build/distro.json" ]]; then
   system="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$build/distro.json")"
   install -Dm644 "$build/distro.json" "$share/distro.json"
+  # A spinoff's own installer: its packages join the image's, and the first console runs it.
+  python3 -I -c '
+import json, sys
+installer = json.load(open(sys.argv[1])).get("installer")
+if installer:
+    with open(sys.argv[2], "a") as packages:
+        packages.writelines(name + "\n" for name in installer["packages"])
+    with open(sys.argv[3], "w") as command:
+        command.write(installer["command"] + "\n")
+' "$build/distro.json" "$build/profile/packages.x86_64" "$share/installer-command"
 fi
 "${pac[@]}" -Sp --print-format '%l' "$system" >"$share/offline-install/package-urls.txt"
 "${pac[@]}" -Sw "$system"

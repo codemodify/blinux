@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codemodify/baselinelinux/installer/install"
 	"github.com/codemodify/baselinelinux/system-config/settings"
 	ui "goframework.io/terminal-ui"
 	"goframework.io/terminal-ui/uitest"
@@ -19,12 +20,12 @@ type fake struct {
 	restarted bool
 }
 
-func (*fake) choices() (disks, keyboards, languages, zones []settings.Option, err error) {
-	return settings.Titled("/dev/vda", "/dev/vda  64 GB  Virtual"), settings.Options("de", "fr", "us"),
-		settings.Options("C.UTF-8", "en_US.UTF-8"), settings.Options("Europe/Paris", "UTC"), nil
+func (*fake) Choices() (install.Choices, error) {
+	return install.Choices{Disks: settings.Titled("/dev/vda", "/dev/vda  64 GB  Virtual"), Keyboards: settings.Options("de", "fr", "us"),
+		Languages: settings.Options("C.UTF-8", "en_US.UTF-8"), Zones: settings.Options("Europe/Paris", "UTC")}, nil
 }
-func (f *fake) keyboard(l string) error { f.layout = l; return nil }
-func (f *fake) install(_ context.Context, v settings.Values, output func(string)) error {
+func (f *fake) Keyboard(l string) error { f.layout = l; return nil }
+func (f *fake) Install(_ context.Context, v settings.Values, output func(string)) error {
 	output("formatting\n")
 	f.installed = v
 	if f.fail {
@@ -32,7 +33,7 @@ func (f *fake) install(_ context.Context, v settings.Values, output func(string)
 	}
 	return nil
 }
-func (f *fake) restart() error { f.restarted = true; return nil }
+func (f *fake) Restart() error { f.restarted = true; return nil }
 
 func see(t *testing.T, d *uitest.Driver, text string) {
 	t.Helper()
@@ -45,7 +46,7 @@ func see(t *testing.T, d *uitest.Driver, text string) {
 }
 
 func fill(t *testing.T, f *fake) *uitest.Driver {
-	w := &window{machine: f, distro: readDistro("")}
+	w := &window{machine: f, distro: install.ReadDistro("")}
 	// The size of a plain text console.
 	d := uitest.NewDriver(t, uitest.Size(80, 25), uitest.WithOptions(ui.Options{}))
 	w.app = d.App

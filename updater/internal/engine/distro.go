@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // Distro is a spinoff's definition, see distro-format.md. scripts/build-packages.sh
@@ -22,7 +23,9 @@ type Distro struct {
 	Packages []string      `json:"packages"`
 	Source   *DistroSource `json:"source,omitempty"`
 	Start    string        `json:"start,omitempty"`
-	Disk     struct {
+	// Installer, if any, replaces the terminal installer on the installer image.
+	Installer *DistroInstaller `json:"installer,omitempty"`
+	Disk      struct {
 		SystemGiB int `json:"system_gib,omitempty"`
 	} `json:"disk,omitzero"`
 	Defaults struct {
@@ -30,6 +33,16 @@ type Distro struct {
 		Language string `json:"language,omitempty"`
 	} `json:"defaults,omitzero"`
 }
+
+// DistroInstaller is a spinoff's own installer: the packages it needs on the image,
+// and the program the first console runs. The terminal installer stays as the
+// fallback, for when that program fails.
+type DistroInstaller struct {
+	Packages []string `json:"packages"`
+	Command  string   `json:"command"`
+}
+
+var validCommand = regexp.MustCompile(`^(/usr/(lib|bin)/)?[a-z0-9][a-z0-9/._-]{0,99}$`)
 
 // DistroSource is where a spinoff's signed packages can be downloaded.
 type DistroSource struct {
@@ -116,6 +129,19 @@ func (d *Distro) complete() error {
 	for i, name := range d.Packages {
 		if !validPackage.MatchString(name) || name == d.ID || slices.Contains(d.Packages[:i], name) {
 			return fmt.Errorf("packages: %q is not a package name, or is there twice", name)
+		}
+	}
+	if i := d.Installer; i != nil {
+		if !validCommand.MatchString(i.Command) || strings.Contains(i.Command, "..") {
+			return errors.New("installer.command is a program's name, or its path in /usr/bin or /usr/lib")
+		}
+		if len(i.Packages) == 0 {
+			return errors.New("installer.packages names the packages with the installer")
+		}
+		for j, name := range i.Packages {
+			if !validPackage.MatchString(name) || name == d.ID || slices.Contains(i.Packages[:j], name) {
+				return fmt.Errorf("installer.packages: %q is not a package name, or is there twice", name)
+			}
 		}
 	}
 	return nil

@@ -33,6 +33,8 @@ build the installer image and to update installed machines.
 | `packages` | Yes | Packages added to Baseline's own. May be empty. |
 | `source` | No | Address and public key of the spinoff's signed packages. Not supported yet: the build refuses it. |
 | `start` | No | `terminal` (default) or `graphical` |
+| `installer.packages` | With `installer` | Packages the spinoff's own installer needs on the installer image. Machines do not get them. |
+| `installer.command` | With `installer` | Program the image's first console runs in place of the terminal installer: a name, or a path in `/usr/bin` or `/usr/lib`. If it fails, the terminal installer starts. |
 | `disk.system_gib` | No | Size of each system copy. Default 12. |
 | `defaults` | No | Starting values for a new installation. Updates never reapply them. |
 
@@ -42,6 +44,9 @@ Rules:
 - A spinoff's own package cannot have the name of an Arch or Baseline package.
 - A spinoff cannot remove a Baseline package.
 - The file holds no scripts and no secrets.
+- An own installer asks what `baseline-install` needs and runs it. A Go one can share
+  `installer/install` with the terminal installer: the questions, their checks, and the
+  machine they are carried out on.
 
 A spinoff's packages may also provide:
 

@@ -12,7 +12,10 @@ func TestDistro(t *testing.T) {
 	if err != nil || d.target() != "graphical.target" || d.minimumDisk() != 42<<30 || d.Defaults.Hostname != "codalinux" || !strings.Contains(d.osRelease(), "ID=codalinux\n") {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if d, err = parseDistro([]byte(`{ "format": 1, "id": "testdistro", "name": "Test Distro", "packages": [] }`)); err != nil || d.target() != "multi-user.target" || d.minimumDisk() != 34<<30 {
+	if d, err = parseDistro([]byte(`{ "format": 1, "id": "testdistro", "name": "Test Distro", "packages": [] }`)); err != nil || d.target() != "multi-user.target" || d.minimumDisk() != 34<<30 || d.Installer != nil {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if d, err = parseDistro([]byte(`{"format":1,"id":"a","name":"A","packages":[],"installer":{"packages":["a-installer"],"command":"/usr/lib/a/install"}}`)); err != nil || d.Installer.Command != "/usr/lib/a/install" {
 		t.Fatalf("%+v %v", d, err)
 	}
 	for _, bad := range []string{
@@ -23,6 +26,10 @@ func TestDistro(t *testing.T) {
 		`{"format":1,"id":"a","name":"A","packages":[],"script":"x"}`, `{"format":1,"id":"a","name":"A","packages":[]} x`,
 		`{"format":1,"id":"a","name":"A","packages":[],"start":"web"}`, `{"format":1,"id":"a","name":"A","packages":[],"disk":{"system_gib":4}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"https://example.org","key":"k"}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"installer":{"packages":["x"],"command":"rm -rf /"}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"installer":{"packages":["x"],"command":"/usr/lib/../../bin/sh"}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"installer":{"packages":[],"command":"x"}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"installer":{"packages":["x"],"command":"x","more":1}}`,
 	} {
 		if d, err := parseDistro([]byte(bad)); err == nil {
 			t.Errorf("accepted %s as %+v", bad, d)
