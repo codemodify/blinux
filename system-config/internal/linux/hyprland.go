@@ -190,6 +190,9 @@ func (hyprland) file(name string) (string, error) {
 
 const idleService = "hypridle.service"
 
+// Its effects are its own configuration's.
+func (hyprland) animates() bool { return false }
+
 func (p hyprland) idles() bool { return p.h.exists("usr/bin/hypridle") }
 
 // idleLines are rules for hypridle. The distribution runs it as hypridle.service with

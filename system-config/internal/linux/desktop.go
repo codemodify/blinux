@@ -26,6 +26,8 @@ type desktop interface {
 	input(ctx context.Context) (input, error)
 	// idles reports whether it can lock and darken when nobody is there.
 	idles() bool
+	// animates reports whether it has effects, such as windows that fade in.
+	animates() bool
 	// show makes now so at once, and all of it at every later start.
 	show(ctx context.Context, all, now wanted, replace bool) error
 }
@@ -80,7 +82,20 @@ type wanted struct {
 	Screens map[string]screenSetup `json:"screens,omitempty"`
 	Input   *input                 `json:"input,omitempty"`
 	Idle    *idle                  `json:"idle,omitempty"`
+	Effects *effects               `json:"effects,omitempty"`
 }
+
+// effects are how windows come and go. The cube turns between workspaces in the place of
+// sliding.
+type effects struct {
+	Fade   bool `json:"fade"`   // windows that come are faded in
+	Slide  bool `json:"slide"`  // workspaces slide sideways
+	Cube   bool `json:"cube"`   // workspaces turn as the sides of a cube
+	Wobbly bool `json:"wobbly"` // a window that is dragged wobbles
+}
+
+// usualEffects hold until something else is set; they are the desktop's own.
+var usualEffects = effects{Fade: true, Slide: true}
 
 // idle is what happens when nobody touches the machine, in minutes; 0 is never.
 type idle struct {
@@ -115,13 +130,16 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
 	}
 	if now.Idle != nil {
 		w.Idle = now.Idle
+	}
+	if now.Effects != nil {
+		w.Effects = now.Effects
 	}
 	if err = d.show(ctx, w, now, replace); err != nil {
 		var known *settings.Error

@@ -23,6 +23,7 @@ type fakeDesktop struct {
 func (d *fakeDesktop) screens(context.Context) ([]screen, error) { return slices.Clone(d.all), nil }
 func (d *fakeDesktop) input(context.Context) (input, error)      { return d.in, nil }
 func (d *fakeDesktop) idles() bool                               { return true }
+func (d *fakeDesktop) animates() bool                            { return true }
 func (d *fakeDesktop) show(_ context.Context, all, now wanted, _ bool) error {
 	d.saved, d.shown = all, append(d.shown, now)
 	if d.fail != nil && (now.Input != nil || now.Screens != nil) {

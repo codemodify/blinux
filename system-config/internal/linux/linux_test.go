@@ -247,7 +247,7 @@ func TestSandboxes(t *testing.T) {
 func TestLook(t *testing.T) {
 	answers := map[string]string{"gsettings get org.gnome.desktop.interface color-scheme": "'prefer-dark'\n", "gsettings get org.gnome.desktop.interface gtk-theme": "'Adwaita-dark'\n"}
 	h, calls := host(t, nil, answers)
-	p := look{h}
+	p := look{h: h, style: true}
 	sections, err := p.Read(ctx)
 	if err != nil || sections[0].Records[0].Values["style"] != "dark" {
 		t.Fatal(sections, err)
@@ -261,6 +261,39 @@ func TestLook(t *testing.T) {
 	*calls = nil
 	if err = apply(t, p, Request{Section: "style", Values: Values{"style": "light"}}); err != nil || slices.ContainsFunc(*calls, func(c string) bool { return strings.HasPrefix(c, set+"gtk-theme") }) {
 		t.Fatal("replaced a chosen theme", err, *calls)
+	}
+}
+
+// The effects of a desktop that has them are set with the rest of its settings, and keep
+// what else was set.
+func TestEffects(t *testing.T) {
+	d, s := desk(t)
+	p := look{h: s.h, d: d}
+	sections, err := p.Read(ctx)
+	if err != nil || len(sections) != 1 || sections[0].ID != "effects" {
+		t.Fatal(sections, err)
+	}
+	if v := sections[0].Records[0].Values; v["fade"] != On || v["turn"] != "slide" || v["wobbly"] != Off {
+		t.Fatal("not the desktop's usual effects:", v)
+	}
+	if err = apply(t, s, Request{Section: "lock", Values: Values{"lock_after": "5", "dark_after": "30"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = apply(t, p, Request{Section: "effects", Values: Values{"fade": Off, "turn": "cube", "wobbly": On}}); err != nil {
+		t.Fatal(err)
+	}
+	want := effects{Cube: true, Wobbly: true}
+	if d.saved.Effects == nil || *d.saved.Effects != want || d.saved.Idle == nil || d.saved.Idle.Lock != 5 {
+		t.Fatalf("shown %+v", d.saved)
+	}
+	if sections, _ = p.Read(ctx); sections[0].Records[0].Values["turn"] != "cube" {
+		t.Fatal("not kept:", sections[0].Records[0].Values)
+	}
+	if apply(t, p, Request{Section: "effects", Values: Values{"fade": On, "turn": "spin", "wobbly": Off}}) == nil {
+		t.Fatal("a way to turn that is not there was taken")
+	}
+	if sections, _ = (look{h: s.h}).Read(ctx); len(sections) != 0 {
+		t.Fatal("effects without a desktop:", sections)
 	}
 }
 
