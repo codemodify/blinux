@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/codemodify/baselinelinux/system-config/engine"
@@ -51,13 +52,13 @@ func service(t *testing.T, id string, authorize Authorize) (Service, settings.Va
 func TestKeepingTheUsersChangeNeedsNoAdministrator(t *testing.T) {
 	ctx, me := context.Background(), strconv.Itoa(os.Geteuid())
 	allowed := false
-	machine, theirs := service(t, "network", func(context.Context, peer.Peer) error {
+	machine, theirs := service(t, "network", func(context.Context, peer.Peer, Intent, func(string) ([]byte, bool)) error {
 		if !allowed {
 			return errors.New("an administrator is needed")
 		}
 		return nil
 	})
-	user, mine := service(t, "screens", func(_ context.Context, who peer.Peer) error {
+	user, mine := service(t, "screens", func(_ context.Context, who peer.Peer, _ Intent, _ func(string) ([]byte, bool)) error {
 		if who.UID != me {
 			return errors.New("not yours")
 		}
@@ -98,5 +99,42 @@ func TestKeepingTheUsersChangeNeedsNoAdministrator(t *testing.T) {
 	}
 	if err = b.Keep(ctx); err != nil || theirs["v"] != "new" {
 		t.Fatal(err)
+	}
+}
+
+// A change that needs a password: the service asks over the connection, and the
+// interface's answer reaches it; giving up refuses the change.
+func TestAskForAPassword(t *testing.T) {
+	ctx := context.Background()
+	var got Intent
+	machine, theirs := service(t, "network", func(_ context.Context, _ peer.Peer, w Intent, ask func(string) ([]byte, bool)) error {
+		got = w
+		for range 2 {
+			if answer, ok := ask("Password for ann"); !ok {
+				return errors.New("gave up")
+			} else if string(answer) == "right" {
+				return nil
+			}
+		}
+		return errors.New("wrong")
+	})
+	var asked []string
+	tries := []string{"wrong", "right"}
+	r := machine.(Remote)
+	r.Ask = func(_ context.Context, q string) ([]byte, bool) {
+		asked = append(asked, q)
+		a := tries[0]
+		tries = tries[1:]
+		return []byte(a), true
+	}
+	if _, err := r.Apply(ctx, settings.Request{Area: "network", Section: "s", Values: settings.Values{"v": "x"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 2 || asked[0] != "Password for ann" || got != (Intent{Op: "apply", Area: "network"}) || theirs["v"] != "x" {
+		t.Fatalf("asked %q, intent %+v, values %v", asked, got, theirs)
+	}
+	r.Ask = nil // nobody to ask
+	if err := r.Keep(ctx); err == nil || !strings.Contains(err.Error(), "gave up") {
+		t.Fatal("without anyone to ask:", err)
 	}
 }

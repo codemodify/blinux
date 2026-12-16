@@ -19,7 +19,6 @@ parted
 # the journal keeps its own size.
 bash
 sudo
-polkit
 less
 nano
 which

@@ -1,5 +1,5 @@
 // system-configd reads and changes settings for every interface. As root it offers
-// the machine's on a socket and asks polkit about each caller. As "system-configd
+// the machine's on a socket and decides itself who may change them (internal/approve). As "system-configd
 // user" it offers those of the user it runs as, to that user alone.
 package main
 
@@ -13,11 +13,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
-	"time"
 
 	"github.com/codemodify/baselinelinux/system-config/engine"
+	"github.com/codemodify/baselinelinux/system-config/internal/approve"
 	"github.com/codemodify/baselinelinux/system-config/internal/linux"
-	"github.com/codemodify/baselinelinux/system-config/internal/polkit"
 	"github.com/codemodify/baselinelinux/system-config/open"
 	"github.com/codemodify/baselinelinux/system-config/rpc"
 	"goframework.io/networking-connections/peer"
@@ -68,7 +67,7 @@ func serveUser(ctx context.Context) error {
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return serve(ctx, path, 0o600, e, func(_ context.Context, who peer.Peer) error {
+	return serve(ctx, path, 0o600, e, func(_ context.Context, who peer.Peer, _ rpc.Intent, _ func(string) ([]byte, bool)) error {
 		if who.UID != strconv.Itoa(me) {
 			return errors.New("these are another user's settings")
 		}
@@ -95,16 +94,12 @@ func serve(ctx context.Context, path string, mode os.FileMode, e *engine.Engine,
 	return err
 }
 
-func authorize(ctx context.Context, who peer.Peer) error {
+var approver = approve.New()
+
+func authorize(ctx context.Context, who peer.Peer, w rpc.Intent, ask func(string) ([]byte, bool)) error {
 	uid, err := strconv.Atoi(who.UID)
 	if err != nil {
 		return errors.New("unknown caller")
 	}
-	if uid == 0 {
-		return nil
-	}
-	// Long enough to type a password.
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	return polkit.Check(ctx, who.PID, uid)
+	return approver.Approve(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Action: w.Action}, ask)
 }

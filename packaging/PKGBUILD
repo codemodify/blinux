@@ -79,7 +79,7 @@ package_baseline-keyring() {
 
 package_system-config() {
   pkgdesc="Shows and changes a machine's settings from a terminal"
-  depends=(iproute2 nftables pciutils polkit systemd util-linux)
+  depends=(iproute2 nftables pam pciutils systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'udisks2: USB drives' 'cups: printers' 'glibc-locales: all languages')
   local from="$BASELINE_SOURCE/system-config"
   install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui"
@@ -88,7 +88,7 @@ package_system-config() {
   install -Dm644 "$from/systemd/user/system-configd.service" "$pkgdir/usr/lib/systemd/user/system-configd.service"
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
   ln -s ../system-configd.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-configd.service"
-  install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" "$from/policy/org.baselinelinux.system-config.policy"
+  install -Dm644 "$from/pam/system-config" "$pkgdir/usr/lib/pam.d/system-config"
   # An update without working settings or firewall is refused.
   # Rules for hypridle until a person sets their own.
   install -Dm644 "$from/share/hypridle.conf" "$pkgdir/usr/share/system-config/hypridle.conf"

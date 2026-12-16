@@ -60,7 +60,7 @@ func TestBothServices(t *testing.T) {
 	}
 	defer l.Close()
 	allowed := true
-	go Serve(l, e, func(_ context.Context, who peer.Peer) error {
+	go Serve(l, e, func(_ context.Context, who peer.Peer, _ Intent, _ func(string) ([]byte, bool)) error {
 		if !allowed || who.UID == "" {
 			return errors.New("not approved")
 		}

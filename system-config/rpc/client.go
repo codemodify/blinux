@@ -15,8 +15,9 @@ import (
 // Remote is a settings service: the machine's or the user's.
 type Remote struct {
 	Path string
-	// Prepare runs before each request that needs an administrator's approval.
-	Prepare func(ctx context.Context) error
+	// Ask puts the service's question for a password to the person; ok is false when
+	// they give up. Without it, changes that need a password are refused.
+	Ask func(ctx context.Context, question string) (answer []byte, ok bool)
 }
 
 // stream sends a request and gives each reply to heard until that is satisfied.
@@ -44,6 +45,22 @@ func (r Remote) stream(ctx context.Context, q request, heard func(reply) bool) e
 		if a.Error != nil {
 			return a.Error
 		}
+		if a.Ask != "" {
+			var back answer
+			if r.Ask == nil {
+				back.Cancel = true
+			} else if password, ok := r.Ask(ctx, a.Ask); ok {
+				back.Answer = password
+			} else {
+				back.Cancel = true
+			}
+			err = json.NewEncoder(c).Encode(back)
+			clear(back.Answer)
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		if heard(a) {
 			return nil
 		}
@@ -65,11 +82,6 @@ func (r Remote) call(ctx context.Context, q request, progress func(string)) (las
 }
 
 func (r Remote) change(ctx context.Context, q request, progress func(string)) (reply, error) {
-	if r.Prepare != nil {
-		if err := r.Prepare(ctx); err != nil {
-			return reply{}, err
-		}
-	}
 	return r.call(ctx, q, progress)
 }
 

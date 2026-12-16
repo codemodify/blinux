@@ -1,0 +1,4 @@
+#%PAM-1.0
+# system-config checks an administrator's password before a change to the machine.
+auth     include system-auth
+account  include system-auth

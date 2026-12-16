@@ -16,8 +16,12 @@ import (
 	"goframework.io/networking-connections/peer"
 )
 
-// Authorize decides whether a caller may change settings.
-type Authorize func(ctx context.Context, who peer.Peer) error
+// Authorize decides whether a caller may make a change, and may ask the person for a
+// password meanwhile.
+type Authorize func(ctx context.Context, who peer.Peer, w Intent, ask func(question string) (answer []byte, ok bool)) error
+
+// Intent is what a request would change.
+type Intent struct{ Op, Area, Action string }
 
 // Serve answers connections until the listener closes. Anyone on the machine may
 // read; every change asks authorize.
@@ -91,12 +95,28 @@ func watch(c net.Conn, e *engine.Engine, area string, out *progress) error {
 
 func handle(c net.Conn, e *engine.Engine, authorize Authorize, watchers *watchers, leave func()) {
 	_ = c.SetReadDeadline(time.Now().Add(15 * time.Second))
-	line, err := bufio.NewReader(io.LimitReader(c, maxRequest)).ReadBytes('\n')
+	in := bufio.NewReader(io.LimitReader(c, maxRequest))
+	line, err := in.ReadBytes('\n')
 	if err != nil {
 		return
 	}
 	_ = c.SetReadDeadline(time.Time{})
 	out := &progress{c: c}
+	ask := func(question string) ([]byte, bool) {
+		if out.send(reply{Ask: question}) != nil {
+			return nil, false
+		}
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Minute)) // long enough to type a password
+		defer c.SetReadDeadline(time.Time{})
+		line, err := in.ReadBytes('\n')
+		var a answer
+		if err != nil || json.Unmarshal(line, &a) != nil || a.Cancel {
+			clear(line)
+			return nil, false
+		}
+		clear(line)
+		return a.Answer, true
+	}
 	var r request
 	if err = json.Unmarshal(line, &r); err != nil {
 		out.send(reply{Error: &settings.Error{Message: "unreadable request"}})
@@ -108,7 +128,7 @@ func handle(c net.Conn, e *engine.Engine, authorize Authorize, watchers *watcher
 	}
 	var result reply
 	if r.Op != "watch" {
-		result, err = answer(who, e, authorize, r, out)
+		result, err = respond(who, e, authorize, r, out, ask)
 	} else if leave(); !watchers.enter(who.UID) {
 		err = settings.Errorf("", "too many programs of yours are watching settings")
 	} else {
@@ -131,7 +151,7 @@ func handle(c net.Conn, e *engine.Engine, authorize Authorize, watchers *watcher
 	_ = out.send(result)
 }
 
-func answer(who peer.Peer, e *engine.Engine, authorize Authorize, r request, out io.Writer) (reply, error) {
+func respond(who peer.Peer, e *engine.Engine, authorize Authorize, r request, out io.Writer, ask func(string) ([]byte, bool)) (reply, error) {
 	// A change that has started is finished even if the interface goes away.
 	ctx := context.Background()
 	switch r.Op {
@@ -146,7 +166,11 @@ func answer(who peer.Peer, e *engine.Engine, authorize Authorize, r request, out
 	default:
 		return reply{}, settings.Errorf("", "unknown operation %q", r.Op)
 	}
-	if err := authorize(ctx, who); err != nil {
+	w := Intent{Op: r.Op}
+	if r.Change != nil {
+		w.Area, w.Action = r.Change.Area, r.Change.Action
+	}
+	if err := authorize(ctx, who, w, ask); err != nil {
 		return reply{}, &settings.Error{Code: settings.Denied, Message: err.Error()}
 	}
 	switch r.Op {

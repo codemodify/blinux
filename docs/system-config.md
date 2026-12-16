@@ -21,7 +21,7 @@ system-config import setup.json
 
 ## What to expect
 
-- **Anyone can look. A change needs an administrator**, whose password is asked for.
+- **Anyone can look. A change needs an administrator** (a member of `wheel`), whose password is asked for. Making the machine sleep, restart or turn off needs only being at it.
   After three wrong passwords the account is locked for ten minutes, as with `sudo`.
 - **A change that could cut you off reverses itself.** This covers network connections,
   the firewall, airplane mode and screens. Confirm it within 60 seconds (20 for screens), or the old
@@ -41,7 +41,7 @@ system-config import setup.json
 | `settings/` | The words every part uses: area, section, record, field, action |
 | `engine/` | Checks, history, undo, automatic reversal, export and import |
 | `internal/linux/` | The only code that knows Linux, one file per area |
-| `internal/polkit/` | Administrator approval |
+| `internal/approve/` | Who may change the machine: root; the person at the machine to make it sleep, restart or turn off; anyone else with an administrator's password, asked over the interface's own connection and checked with PAM. An approval holds for that program five minutes. No polkit. |
 | `rpc/`, `cmd/system-configd/` | The two services and their sockets |
 | `open/`, `form/` | For interfaces: opening the settings, and forms drawn from descriptions |
 | `cmd/system-config/`, `cmd/system-config-tui/` | The command line and the window |

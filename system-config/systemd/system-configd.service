@@ -1,7 +1,7 @@
 [Unit]
 Description=Machine settings
 Documentation=https://github.com/codemodify/baselinelinux
-After=dbus.service polkit.service
+After=dbus.service
 
 [Service]
 ExecStart=/usr/bin/system-configd

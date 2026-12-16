@@ -3,7 +3,8 @@
 // logged in.
 //
 // A connection carries one request, a line of JSON, and its replies, lines of
-// JSON: any number with Output, then one without. To a watch there is a reply
+// JSON: any number with Output, then one without. Before a change, a reply may Ask
+// for a password, and the interface sends a line with the answer. To a watch there is a reply
 // with the area now and after each change, until either side hangs up.
 package rpc
 
@@ -40,11 +41,21 @@ type request struct {
 }
 
 type reply struct {
+	// Ask is a question for a password before a change; the interface answers with
+	// one line, an answer.
+	Ask     string          `json:"ask,omitempty"`
 	Output  string          `json:"output,omitempty"`
 	Error   *settings.Error `json:"error,omitempty"`
 	Areas   []settings.Area `json:"areas,omitempty"`
 	History []engine.Entry  `json:"history,omitempty"`
 	Pending *engine.Pending `json:"pending,omitempty"`
+}
+
+// answer is the interface's reply to a question: the password, or that the person
+// gave up.
+type answer struct {
+	Answer []byte `json:"answer,omitempty"`
+	Cancel bool   `json:"cancel,omitempty"`
 }
 
 // Service is what an interface needs to show and change settings.
