@@ -245,7 +245,7 @@ func initialize(root, disk, slot string) error {
 		return err
 	}
 	d := Deployment{Schema: Schema, Name: distro.Name, ID: id, Core: id, Slot: slot, PartUUID: i.Slots[slot], Packages: pkgs, Created: time.Now().UTC(), Verified: false}
-	if err = buildBoot(root, filepath.Join(root, "boot"), &d); err != nil {
+	if err = buildBoot(root, filepath.Join(root, "boot"), filepath.Join(root, secureBootKeys), &d); err != nil {
 		return err
 	}
 	s := Store{meta}

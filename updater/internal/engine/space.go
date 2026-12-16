@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,8 +57,11 @@ func assemblySpace(root string, archives []string) error {
 
 func bootPublicationSpace(source string) error {
 	var bytes uint64 = 16 << 20
-	for _, name := range []string{"vmlinuz-linux", "initramfs-linux.img"} {
+	for _, name := range []string{"vmlinuz-linux", "initramfs-linux.img", ukiName} {
 		info, err := os.Stat(filepath.Join(source, name))
+		if name == ukiName && errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return err
 		}

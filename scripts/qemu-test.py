@@ -79,6 +79,10 @@ class VM:
         cfg = self.config()
         return RPC(cfg["qmp" if qmp else "qga"], qmp=qmp)
 
+    # Firmware that enforces Secure Boot once it has keys. It starts in setup mode,
+    # with none, as a machine whose keys were cleared does.
+    secure_boot = False
+
     def create(self, iso: str, size: str, ram: str, cpus: int):
         iso_path = Path(iso).resolve(strict=True)
         if not iso_path.is_file():
@@ -89,7 +93,7 @@ class VM:
         firmware = None
         for directory in ("/usr/share/edk2/x64", "/usr/share/edk2-ovmf/x64", "/usr/share/OVMF"):
             for suffix in (".4m.fd", "_4M.fd", ".fd"):
-                code, variables = (Path(directory) / ("OVMF_" + kind + suffix) for kind in ("CODE", "VARS"))
+                code, variables = (Path(directory) / ("OVMF_" + kind + suffix) for kind in ("CODE.secboot" if self.secure_boot else "CODE", "VARS"))
                 if code.is_file() and variables.is_file():
                     firmware = (code, variables)
                     break
@@ -100,7 +104,7 @@ class VM:
         shutil.copyfile(firmware[1], self.out / "OVMF_VARS.fd")
         subprocess.run(["qemu-img", "create", "-f", "qcow2", str(self.out / "disk.qcow2"), size], check=True)
         cfg = {"iso": str(iso_path), "firmware": str(firmware[0]), "ram": ram, "cpus": cpus,
-               "runtime": runtime, "qga": runtime + "/qga.sock", "qmp": runtime + "/qmp.sock"}
+               "runtime": runtime, "qga": runtime + "/qga.sock", "qmp": runtime + "/qmp.sock", "secure_boot": self.secure_boot}
         (self.out / "vm.json").write_text(json.dumps(cfg, indent=2) + "\n")
         self.start(iso=True)
 
@@ -115,7 +119,7 @@ class VM:
         drive_path = str(self.out / "disk.qcow2")
         if not Path(drive_path).is_file():
             raise RuntimeError("test disk must be a regular file")
-        args = ["qemu-system-x86_64", "-name", "baseline-generation-test", "-machine", "q35,accel=kvm",
+        args = ["qemu-system-x86_64", "-name", "baseline-generation-test", "-machine", "q35,smm=on,accel=kvm" if cfg.get("secure_boot") else "q35,accel=kvm",
                 "-cpu", cfg.get("cpu", "host"), "-smp", str(cfg["cpus"]), "-m", cfg["ram"],
                 "-drive", f"if=pflash,format=raw,readonly=on,file={cfg['firmware']}",
                 "-drive", f"if=pflash,format=raw,file={self.out / 'OVMF_VARS.fd'}",
@@ -128,6 +132,8 @@ class VM:
                 "-serial", f"file:{self.out / ('serial-iso.log' if iso else 'serial-disk.log')}",
                 "-qmp", f"unix:{cfg['qmp']},server=on,wait=off",
                 "-pidfile", str(self.out / "qemu.pid"), "-daemonize"] + cfg.get("devices", [])
+        if cfg.get("secure_boot"):
+            args += ["-global", "driver=cfi.pflash01,property=secure,value=on"]
         if iso:
             args += ["-cdrom", cfg["iso"], "-boot", "order=d"]
         else:

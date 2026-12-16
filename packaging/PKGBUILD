@@ -30,7 +30,7 @@ package_baseline() {
 
 package_baseline-update() {
   pkgdesc="Installs, updates and restores Baseline Linux systems"
-  depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive mkinitcpio pacman parted python rsync systemd util-linux)
+  depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive mkinitcpio pacman parted python rsync sbctl systemd util-linux)
   local from="$BASELINE_SOURCE"
   install -Dm755 "$srcdir/baseline-update" "$pkgdir/usr/bin/baseline-update"
   install -Dm755 "$from/installer/baseline-install" "$pkgdir/usr/bin/baseline-install"

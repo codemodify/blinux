@@ -392,7 +392,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if !samePackages(d.Packages, planned) {
 		return errors.New("the new system does not contain exactly the planned packages")
 	}
-	if err = buildBoot(stage, filepath.Join(work, "boot"), d); err != nil {
+	if err = buildBoot(stage, filepath.Join(work, "boot"), secureBootKeys, d); err != nil {
 		return err
 	}
 	if err = bootPublicationSpace(filepath.Join(work, "boot/baseline", d.Core)); err != nil {

@@ -11,7 +11,9 @@ import (
 	"time"
 )
 
-func buildBoot(root, esp string, d *Deployment) error {
+// buildBoot makes a new system's boot files: its kernel and initramfs, and, when the
+// machine has Secure Boot keys in keys, a unified kernel image signed with them.
+func buildBoot(root, esp, keys string, d *Deployment) error {
 	paths, err := filepath.Glob(filepath.Join(root, "usr/lib/modules/*/vmlinuz"))
 	if err != nil {
 		return err
@@ -33,8 +35,27 @@ func buildBoot(root, esp string, d *Deployment) error {
 	if err = sandbox(root, "/usr/bin/depmod", "-a", d.Kernel); err != nil {
 		return err
 	}
-	if err = sandbox(root, "/usr/bin/mkinitcpio", "-k", d.Kernel, "-g", "/boot/baseline/"+d.Core+"/initramfs-linux.img"); err != nil {
+	build := []string{"/usr/bin/mkinitcpio", "-k", d.Kernel, "-g", "/boot/baseline/" + d.Core + "/initramfs-linux.img"}
+	names := []string{"vmlinuz-linux", "initramfs-linux.img"}
+	signed := withSecureBoot(keys)
+	if signed {
+		// The same command line as the entry's: Secure Boot ignores the entry's.
+		if err = durableWrite(filepath.Join(inside, "cmdline"), []byte(kernelOptions(*d)+"\n"), 0644); err != nil {
+			return err
+		}
+		build = append(build, "-U", "/boot/baseline/"+d.Core+"/"+ukiName, "--cmdline", "/boot/baseline/"+d.Core+"/cmdline")
+		names = append(names, ukiName)
+	}
+	if err = sandbox(root, build...); err != nil {
 		return err
+	}
+	if signed {
+		if err = os.Remove(filepath.Join(inside, "cmdline")); err != nil {
+			return err
+		}
+		if err = sbctl(keys, "--quiet", "sign", filepath.Join(inside, ukiName)); err != nil {
+			return err
+		}
 	}
 	dst := filepath.Join(esp, "baseline", d.Core)
 	if filepath.Clean(dst) != filepath.Clean(inside) {
@@ -43,7 +64,7 @@ func buildBoot(root, esp string, d *Deployment) error {
 		}
 	}
 	d.BootHashes = map[string]string{}
-	for _, name := range []string{"vmlinuz-linux", "initramfs-linux.img"} {
+	for _, name := range names {
 		h, err := hashFile(filepath.Join(dst, name))
 		if err != nil {
 			return err
@@ -58,7 +79,16 @@ func entryText(d Deployment) string {
 	if name == "" {
 		name = "Baseline Linux"
 	}
-	return fmt.Sprintf("title %s %s\nlinux /baseline/%s/vmlinuz-linux\ninitrd /baseline/%s/initramfs-linux.img\noptions root=PARTUUID=%s ro rootfstype=ext4 panic=30 baseline.deployment=%s baseline.core=%s baseline.state=%s console=tty0 console=ttyS0,115200\n", name, d.ID, d.Core, d.Core, d.PartUUID, d.ID, d.Core, d.StateOrCore())
+	if d.BootHashes[ukiName] != "" {
+		return fmt.Sprintf("title %s %s\nefi /baseline/%s/%s\noptions %s\n", name, d.ID, d.Core, ukiName, kernelOptions(d))
+	}
+	return fmt.Sprintf("title %s %s\nlinux /baseline/%s/vmlinuz-linux\ninitrd /baseline/%s/initramfs-linux.img\noptions %s\n", name, d.ID, d.Core, d.Core, kernelOptions(d))
+}
+
+// kernelOptions is a system's kernel command line. It is the same for its trial and
+// once it is accepted, as a signed image holds it.
+func kernelOptions(d Deployment) string {
+	return fmt.Sprintf("root=PARTUUID=%s ro rootfstype=ext4 panic=30 baseline.deployment=%s baseline.core=%s baseline.state=%s console=tty0 console=ttyS0,115200", d.PartUUID, d.ID, d.Core, d.StateOrCore())
 }
 func writeBootEntry(esp string, d Deployment) error {
 	return durableWrite(filepath.Join(esp, "loader/entries", "baseline-"+d.ID+".conf"), []byte(entryText(d)), 0644)
@@ -96,7 +126,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 	if !strings.EqualFold(actual, i.ESP) {
 		return errors.New("mounted ESP differs from installation identity")
 	}
-	if len(d.BootHashes) != 2 || d.BootHashes["vmlinuz-linux"] == "" || d.BootHashes["initramfs-linux.img"] == "" {
+	if len(d.BootHashes) < 2 || len(d.BootHashes) > 3 || d.BootHashes["vmlinuz-linux"] == "" || d.BootHashes["initramfs-linux.img"] == "" || len(d.BootHashes) == 3 && d.BootHashes[ukiName] == "" {
 		return errors.New("incomplete verified boot artifact manifest")
 	}
 	bootSource := filepath.Join(s.Root, "operations", d.ID, "boot/baseline", d.Core)

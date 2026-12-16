@@ -212,6 +212,14 @@ func install(args []string) error {
 	if err = run("bootctl", "--esp-path="+filepath.Join(root, "boot"), "--no-variables", "install"); err != nil {
 		return err
 	}
+	// The machine's own Secure Boot keys: they sign its loader and every system.
+	keys := filepath.Join(root, secureBootKeys)
+	if err = makeSecureBootKeys(keys); err != nil {
+		return err
+	}
+	if err = signLoader(keys, filepath.Join(root, "boot")); err != nil {
+		return err
+	}
 	if err = initialize(root, diskPath, "a"); err != nil {
 		return err
 	}
@@ -232,6 +240,14 @@ func install(args []string) error {
 	}
 	if err = run("sync", "-f", dataMount); err != nil {
 		return err
+	}
+	// Firmware in setup mode takes the keys now, and enforces Secure Boot from the
+	// next start. Otherwise the machine starts as before, ready for later.
+	if setupMode() {
+		if err = sbctl(keys, "enroll-keys", "--microsoft"); err != nil {
+			return fmt.Errorf("the firmware did not take the Secure Boot keys: %w", err)
+		}
+		fmt.Println("Secure Boot is on: the firmware starts only what this machine signed.")
 	}
 	fmt.Println(distro.Name+" is installed. Remove the installer and reboot; log in as", *user)
 	return nil

@@ -8,7 +8,7 @@ network, change settings, update, reject a bad update, go back. Nothing has run 
 physical machine yet. Bluetooth and sound are tested only against stand-ins. CodaLinux
 is built on it through a definition file. Printing is tested
 with a stand-in. Disk encryption and hibernation work in a virtual machine. Secure Boot
-is not built.
+works in a virtual machine, with keys of the machine's own.
 
 ## Goals
 
@@ -94,17 +94,26 @@ so a bad update can be detected and undone before anyone types a password. The e
 boot asks for the disk password, with the keyboard layout stored in the lock itself. It
 begins as the user's password and is changed separately.
 
+**Secure Boot** uses keys of the machine's own, never a vendor's. The installer makes
+them in the data part (so an encrypted disk keeps them locked too) and signs the boot
+loader with them. Each new system also gets a unified kernel image, its kernel, early
+boot and command line in one file, signed with them. Firmware in setup mode is given the
+keys at the end of the installation, with Microsoft's, which the firmware of most graphics
+cards needs; from the next start it runs only what this machine signed. Otherwise the
+machine starts as before, and `baseline-update secure-boot enroll` gives them later, once
+the firmware's own keys are cleared. The installer image is not signed: it starts with
+Secure Boot off, or in setup mode.
+
 **Hibernation** is a switch in the settings. It reserves a file in the data part as big
 as the memory, so the saved programs are as protected as the files are. The early boot
 continues them before any partition is mounted. A waiting update keeps its turn.
 
-The layout is also designed for Secure Boot and disk limits for sandboxes. These may
-ship later, but they are hard to add to an installed machine. Already in place for them:
+Some of the layout serves what is hard to add to an installed machine:
 
 - Password hashes live only in the data part, never in the system copies.
 - A trial start uses the same kernel command line as an accepted system, because
-  Secure Boot needs that line to be fixed and signed.
-- The data part is formatted for per-sandbox disk limits.
+  the signed image holds that line.
+- The data part is formatted for per-sandbox disk limits, which may ship later.
 
 ## Sandboxed apps
 

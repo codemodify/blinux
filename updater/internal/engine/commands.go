@@ -64,7 +64,7 @@ func cmdline() map[string]string {
 
 func Main(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		fmt.Println("Usage: baseline-update [status [--json]|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n  disk          Show or change encryption and hibernation, see disk --help\n\nThe running system and sandboxed apps are never modified.")
+		fmt.Println("Usage: baseline-update [status [--json]|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n  disk          Show or change encryption and hibernation, see disk --help\n  secure-boot   Show Secure Boot, or give the firmware this machine's keys\n\nThe running system and sandboxed apps are never modified.")
 		return nil
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "internal-") {
@@ -105,6 +105,9 @@ func Main(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "disk" {
 		return diskCommand(args[1:])
+	}
+	if len(args) > 0 && args[0] == "secure-boot" {
+		return secureBootCommand(args[1:])
 	}
 	intent, asJSON := "system", false
 	for _, arg := range args {
@@ -434,7 +437,7 @@ func checkBootSelection(st State) error {
 }
 
 func checkTools() error {
-	for _, n := range []string{"pacman", "bwrap", "unshare", "setpriv", "rsync", "mkfs.ext4", "mkfs.fat", "sgdisk", "bootctl", "bsdtar"} {
+	for _, n := range []string{"pacman", "bwrap", "unshare", "setpriv", "rsync", "mkfs.ext4", "mkfs.fat", "sgdisk", "bootctl", "bsdtar", "sbctl"} {
 		if _, err := exec.LookPath(n); err != nil {
 			return fmt.Errorf("required updater tool %s is missing", n)
 		}
