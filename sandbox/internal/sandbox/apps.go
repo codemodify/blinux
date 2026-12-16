@@ -343,7 +343,7 @@ func (m *Manager) open(name string, args []string) error {
 	if err != nil && !hasTerminal() {
 		// Nobody sees the output of a program started from the launcher. A notification
 		// goes on the session bus, where every desktop has someone to show it.
-		_ = exec.Command("busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+		_ = exec.Command("busctl", "--user", "call", "--", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
 			"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", title, "0", "", title+" did not start", err.Error(), "0", "0", "-1").Run()
 	}
 	return err
