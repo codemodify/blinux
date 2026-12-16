@@ -319,6 +319,19 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	if preserveAccounts {
 		options += "NoExtract = etc/passwd etc/shadow etc/group etc/gshadow etc/subuid etc/subgid\n"
 	}
+	// The new system's boot files are built once, by buildBoot: the kernel's and
+	// sbctl's own steps for them would build and sign files nobody uses.
+	hooks := filepath.Join(root, "etc/baseline-install-hooks")
+	if err := os.MkdirAll(hooks, 0755); err != nil {
+		return err
+	}
+	defer os.RemoveAll(hooks)
+	for _, hook := range skippedHooks {
+		if err := os.Symlink("/dev/null", filepath.Join(hooks, hook)); err != nil {
+			return err
+		}
+	}
+	options += "HookDir = /etc/baseline-install-hooks/\n"
 	if err := durableWrite(filepath.Join(root, "etc/baseline-install-pacman.conf"), []byte(options), 0600); err != nil {
 		return err
 	}
@@ -336,6 +349,9 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	}
 	return os.MkdirAll(filepath.Join(root, "var/cache/pacman/pkg"), 0755)
 }
+
+// skippedHooks are package steps that new systems do without.
+var skippedHooks = []string{"90-mkinitcpio-install.hook", "zz-sbctl.hook"}
 
 // checkOwnPrograms catches an Arch library change that the sandbox tool was not
 // built for, before the long verification.
