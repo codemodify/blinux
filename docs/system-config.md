@@ -58,7 +58,8 @@ there is written in that file. `hyprland.go` does it for Hyprland, whose own set
 must load what was set, with the line given there. These two areas are only there where a
 window manager is installed, and only answer while it runs.
 
-When to lock and darken the screen is done by hypridle. The distribution runs it as
+When to lock and darken the screen is the desktop's own, told with the rest of its settings
+over that socket. Under Hyprland it is done by hypridle. The distribution runs it as
 `hypridle.service` with the rules from `~/.config/system-config/hypridle.conf`, or from
 `/usr/share/system-config/hypridle.conf` where a person has set none.
 

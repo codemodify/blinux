@@ -202,7 +202,8 @@ only through the settings part described above.
   that part. The plan is in CodaLinux, `docs/window-manager.md`.
 - **Blur and similar effects are required** (the owner, 2026-12-13).
 - A restart of our window manager should not close the user's apps.
-- Hyprland remains the stand-in until this is usable every day.
+- It replaced Hyprland in CodaLinux on 2026-12-15. Baseline's system-config still drives
+  Hyprland for anyone who installs it on Baseline.
 
 ## Order of work
 
