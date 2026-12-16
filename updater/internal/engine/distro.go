@@ -87,17 +87,25 @@ func readDistro(path string) (Distro, error) {
 	if err != nil {
 		return Distro{}, err
 	}
-	d, err := parseDistro(text)
+	d, err := readDefinition(text, false)
 	if err != nil {
 		return d, fmt.Errorf("%s: %w", path, err)
 	}
 	return d, nil
 }
 
-func parseDistro(text []byte) (Distro, error) {
+// parseDistro checks a definition for the build: a field it does not know is an error.
+func parseDistro(text []byte) (Distro, error) { return readDefinition(text, true) }
+
+// readDefinition reads a definition. On a machine it skips the fields it does not
+// know: a new system may bring a definition with fields added after this updater, and
+// the updater must still be able to install it.
+func readDefinition(text []byte, strict bool) (Distro, error) {
 	var d Distro
 	decoder := json.NewDecoder(bytes.NewReader(text))
-	decoder.DisallowUnknownFields()
+	if strict {
+		decoder.DisallowUnknownFields()
+	}
 	if err := decoder.Decode(&d); err != nil {
 		return d, err
 	}

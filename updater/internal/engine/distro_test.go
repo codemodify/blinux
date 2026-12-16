@@ -47,6 +47,16 @@ func TestDistro(t *testing.T) {
 	}
 }
 
+func TestNewerDefinitionOnAMachine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "distro.json")
+	if err := os.WriteFile(path, []byte(`{"format":1,"id":"a","name":"A","packages":[],"later":{"x":1}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := readDistro(path); err != nil || d.ID != "a" {
+		t.Fatal(d, err)
+	}
+}
+
 func TestNoDistroIsBaseline(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "distro.json")
 	d, err := readDistro(path)
