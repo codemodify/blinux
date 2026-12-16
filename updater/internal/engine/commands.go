@@ -106,6 +106,9 @@ func Main(args []string) error {
 	if len(args) > 0 && args[0] == "disk" {
 		return diskCommand(args[1:])
 	}
+	if len(args) > 0 && args[0] == "disks" {
+		return disksCommand(args[1:])
+	}
 	if len(args) > 0 && args[0] == "secure-boot" {
 		return secureBootCommand(args[1:])
 	}

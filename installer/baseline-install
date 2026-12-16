@@ -42,10 +42,8 @@ if [[ "$disk" == auto || "$disk" == first ]]; then
 fi
 if [[ -z "$disk" ]]; then
   [[ -t 0 ]] || { printf '%s\n' 'Noninteractive installation requires explicit --disk /dev/DEVICE.' >&2; exit 2; }
-  layout="${BASELINE_INSTALL_LAYOUT:-/usr/lib/baseline/baseline-install-layout.py}"
-  [[ -x "$layout" ]] || { printf 'Disk selection helper is unavailable: %s\n' "$layout" >&2; exit 1; }
-  mapfile -t candidates < <("$layout" list --installation-candidates)
-  ((${#candidates[@]})) || { printf '%s\n' 'No writable, unmounted disk of at least 34 GiB is available.' >&2; exit 1; }
+  mapfile -t candidates < <("${BASELINE_UPDATE_ENGINE:-/usr/bin/baseline-update}" disks)
+  ((${#candidates[@]})) || { printf '%s\n' 'No writable, unmounted disk large enough is available.' >&2; exit 1; }
   printf '%s\n' 'Available installation disks:'
   for i in "${!candidates[@]}"; do
     IFS=$'\t' read -r path bytes model <<<"${candidates[$i]}"

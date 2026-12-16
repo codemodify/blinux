@@ -240,7 +240,7 @@ func healthChecks(s Store) (Deployment, error) {
 			return d, fmt.Errorf("unsafe writable state directory %s", p)
 		}
 	}
-	if _, err = output("/usr/bin/tmux", "-V"); err != nil {
+	if _, err = output("/usr/bin/sudo", "-V"); err != nil {
 		return d, errors.New("terminal administration baseline is incomplete")
 	}
 	if _, err = output("/usr/lib/baseline/baseline-sandbox", "--help"); err != nil {

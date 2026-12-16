@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -152,7 +153,7 @@ func lines(name string, args ...string) ([]string, error) {
 }
 
 func (Live) Choices() (c Choices, err error) {
-	found, err := lines("/usr/lib/baseline/baseline-install-layout.py", "list", "--installation-candidates")
+	found, err := lines("baseline-update", "disks")
 	if err != nil {
 		return c, err
 	}
@@ -173,7 +174,7 @@ func (Live) Choices() (c Choices, err error) {
 	return c, nil
 }
 
-// Disks reads baseline-install-layout.py's list: path, bytes and model, by tabs.
+// Disks reads the list of baseline-update disks: path, bytes and model, by tabs.
 func Disks(found []string) []settings.Option {
 	var disks []settings.Option
 	for _, line := range found {
@@ -187,11 +188,15 @@ func Disks(found []string) []settings.Option {
 	return disks
 }
 
-// Languages reads glibc's list of locales: those in UTF-8, C.UTF-8 first.
+// Built are the languages Baseline builds into every system, besides C.UTF-8 (the
+// updater's Languages): only English for now.
+var Built = []string{"en_US.UTF-8"}
+
+// Languages reads glibc's list of locales: those in UTF-8 that are built, C.UTF-8 first.
 func Languages(supported string) []settings.Option {
 	languages := settings.Options("C.UTF-8")
 	for _, line := range strings.Split(supported, "\n") {
-		if f := strings.Fields(line); len(f) == 2 && f[1] == "UTF-8" && f[0] != "C.UTF-8" && strings.HasSuffix(f[0], ".UTF-8") {
+		if f := strings.Fields(line); len(f) == 2 && f[1] == "UTF-8" && slices.Contains(Built, f[0]) {
 			languages = append(languages, settings.Option{Value: f[0]})
 		}
 	}

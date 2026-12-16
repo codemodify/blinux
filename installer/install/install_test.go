@@ -73,7 +73,7 @@ func TestReading(t *testing.T) {
 		t.Fatal(disks)
 	}
 	l := Languages("C.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\nen_US.UTF-8 UTF-8\n")
-	if len(l) != 3 || l[0].Value != "C.UTF-8" || l[2].Value != "en_US.UTF-8" {
+	if len(l) != 2 || l[0].Value != "C.UTF-8" || l[1].Value != "en_US.UTF-8" { // de_DE is not built
 		t.Fatal(l)
 	}
 	args := Arguments(settings.Values{"disk": "/dev/vda", "user": "ann", "encrypt": settings.On, "password": "never on the command line"})

@@ -12,7 +12,6 @@ systemd-resolvconf
 iptables
 nano
 less
-python
 qemu-guest-agent
 baseline-update
 baseline-installer

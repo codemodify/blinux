@@ -30,11 +30,10 @@ package_baseline() {
 
 package_baseline-update() {
   pkgdesc="Installs, updates and restores Baseline Linux systems"
-  depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive mkinitcpio pacman parted python rsync sbctl systemd util-linux)
+  depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive logrotate mkinitcpio pacman parted rsync sbctl systemd util-linux)
   local from="$BASELINE_SOURCE"
   install -Dm755 "$srcdir/baseline-update" "$pkgdir/usr/bin/baseline-update"
   install -Dm755 "$from/installer/baseline-install" "$pkgdir/usr/bin/baseline-install"
-  install -Dm755 "$from/installer/baseline-install-layout.py" "$pkgdir/usr/lib/baseline/baseline-install-layout.py"
   install -Dm755 "$from/updater/initcpio/hooks/baseline-state" "$pkgdir/usr/lib/initcpio/hooks/baseline-state"
   install -Dm755 "$from/updater/initcpio/install/baseline-state" "$pkgdir/usr/lib/initcpio/install/baseline-state"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/updater/systemd/*.service "$from"/updater/systemd/*.timer
@@ -44,6 +43,8 @@ package_baseline-update() {
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../baseline-swap.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/baseline-swap.service"
   install -Dm755 "$from/updater/systemd/sleep" "$pkgdir/usr/lib/systemd/system-sleep/baseline-update"
+  # Plain log files under /var/log turn over weekly; the journal keeps its own size.
+  install -Dm644 /dev/stdin "$pkgdir/etc/logrotate.d/baseline" <<<$'/var/log/*.log {\n  weekly\n  rotate 4\n  compress\n  missingok\n  notifempty\n  copytruncate\n}'
   # Kernel messages below errors stay in the log and off the console's windows.
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/50-baseline-console.conf" <<<'kernel.printk = 4 4 1 7'
   # File managers do not offer the system's own partitions as drives.

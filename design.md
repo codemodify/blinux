@@ -17,6 +17,11 @@ works in a virtual machine, with keys of the machine's own.
 3. Apps installed into sandboxes, also the latest from Arch.
 4. One tool to configure the machine, without knowing its system files.
 5. An easy installation.
+6. Small and quick to install: only what a minimal robust system needs, like an
+   advanced Arch Linux that anyone could put KDE on by hand (the owner, 2026-12-16).
+   Sound, Bluetooth, removable disks, battery and brightness come with a desktop. Only
+   English is built, besides C.UTF-8. Tools nothing in Baseline uses (Python, man
+   pages, editors beyond nano) are left for the person to add.
 
 The first version is for the owner and other developers. Simpler interfaces for
 everyday users come later.
@@ -173,7 +178,8 @@ command line    terminal UI    graphical and web UIs (spinoffs)
   administrator approval.
 
 First areas: network, users, time, language, disks, power, sound, Bluetooth,
-printers, firewall and services. It is also the front for system updates, extra
+printers, firewall and services. Sound, Bluetooth, removable disks and printers show
+only where a desktop or the person has installed what they need. It is also the front for system updates, extra
 system software and sandboxes.
 
 Anything outside these areas is added by need. It is not a generic file editor.

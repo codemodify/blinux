@@ -331,14 +331,17 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 			return err
 		}
 	}
-	// Bluetooth starts when an adapter appears; at boot it could be checked too early.
-	bluetooth := filepath.Join(root, "etc/systemd/system/bluetooth.target.wants/bluetooth.service")
-	if err := os.MkdirAll(filepath.Dir(bluetooth), 0755); err != nil {
-		return err
-	}
-	_ = os.Remove(bluetooth)
-	if err := os.Symlink("/usr/lib/systemd/system/bluetooth.service", bluetooth); err != nil {
-		return err
+	// Bluetooth, on a system that has it (a desktop brings it), starts when an adapter
+	// appears; at boot it could be checked too early.
+	if _, err := os.Stat(filepath.Join(root, "usr/lib/systemd/system/bluetooth.service")); err == nil {
+		bluetooth := filepath.Join(root, "etc/systemd/system/bluetooth.target.wants/bluetooth.service")
+		if err := os.MkdirAll(filepath.Dir(bluetooth), 0755); err != nil {
+			return err
+		}
+		_ = os.Remove(bluetooth)
+		if err := os.Symlink("/usr/lib/systemd/system/bluetooth.service", bluetooth); err != nil {
+			return err
+		}
 	}
 	for _, unit := range []string{"getty@tty1.service", "getty@tty2.service"} {
 		dir := filepath.Join(root, "etc/systemd/system/getty.target.wants")
@@ -358,7 +361,7 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 	if err := os.Symlink("/usr/lib/systemd/system/system-config-firewall.service", firewall); err != nil {
 		return err
 	}
-	for _, unit := range []string{"baseline-update-watchdog.timer"} {
+	for _, unit := range []string{"baseline-update-watchdog.timer", "logrotate.timer"} {
 		source := "/usr/lib/systemd/system/" + unit
 		if exists(filepath.Join(root, "etc/systemd/system", unit)) {
 			source = "/etc/systemd/system/" + unit

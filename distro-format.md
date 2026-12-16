@@ -37,7 +37,7 @@ build the installer image and to update installed machines.
 | `installer.packages` | With `installer` | Packages the spinoff's own installer needs on the installer image. Machines do not get them. |
 | `installer.command` | With `installer` | Program the image's first console runs in place of the terminal installer: a name, or a path in `/usr/bin` or `/usr/lib`. If it fails, the terminal installer starts. |
 | `disk.system_gib` | No | Size of each system copy. Default 12. |
-| `defaults` | No | Starting values for a new installation: `hostname`, `language`, and the first `user` and `password` that the installer's form starts with (the person may change them). Updates never reapply them. |
+| `defaults` | No | Starting values for a new installation: `hostname`, `language`, and the first `user` and `password` that the installer's form starts with (the person may change them). The language is one that Baseline builds into every system: for now only `en_US.UTF-8`, besides `C.UTF-8`. Updates never reapply them. |
 
 Rules:
 

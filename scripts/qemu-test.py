@@ -68,6 +68,24 @@ class RPC:
             return send(command, arguments)
 
 
+GUEST_TOOL = "/run/baseline-guest"
+_guest_tool = None
+
+
+def guest_tool():
+    """Builds the guest checker once, for any Linux on x86-64, without C."""
+    global _guest_tool
+    if _guest_tool is None:
+        root = Path(__file__).resolve().parent.parent
+        out = root / "build/guest/baseline-guest"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"], "GOPROXY": "off", "GOWORK": "off",
+               "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64", "GOFLAGS": "-p=4", "GOMEMLIMIT": "2GiB"}
+        subprocess.run(["go", "build", "-trimpath", "-o", str(out), "."], cwd=root / "tests/guest", env=env, check=True)
+        _guest_tool = out
+    return _guest_tool
+
+
 class VM:
     def __init__(self, out: str | Path):
         self.out = Path(out).resolve()
@@ -189,6 +207,14 @@ class VM:
                         base64.b64decode(result.get("err-data", "")))
             time.sleep(0.5)
         raise RuntimeError(f"guest command PID {pid} timed out; it may still be running")
+
+    def check(self, *args, data=None, timeout=600):
+        """Runs tests/guest, the checker the tests bring into the machine, so that the
+        system itself needs no scripting language. It is copied in once a boot."""
+        if self.execute(["/usr/bin/test", "-x", GUEST_TOOL], timeout=20)[0]:
+            self.upload(guest_tool(), GUEST_TOOL)
+            self.execute(["/usr/bin/chmod", "755", GUEST_TOOL], timeout=20)
+        return self.execute([GUEST_TOOL, *args], data=data, timeout=timeout)
 
     def upload(self, local, guest):
         handle = self.rpc().call("guest-file-open", {"path": guest, "mode": "wb"})

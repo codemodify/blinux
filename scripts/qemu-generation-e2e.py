@@ -44,71 +44,7 @@ def archive_mirror(date):
 
 # This program is uploaded and runs only inside the freshly provisioned guest.
 # Credential values stay in the guest; only fingerprints are returned.
-GUEST_SNAPSHOT = r'''
-import hashlib,json,os,pwd,stat,subprocess,sys
-from pathlib import Path
-mode,user,marker=sys.argv[1:]
-account=pwd.getpwnam(user)
-def digest(data): return hashlib.sha256(data).hexdigest()
-paths=[Path(account.pw_dir)/'.baseline-e2e-home',Path('/etc/baseline/e2e-persistent.conf'),
-       Path('/var/lib/iwd/baseline-e2e-'+marker+'.psk'),Path('/var/lib/bluetooth/baseline-e2e-marker'),
-       Path('/var/lib/systemd/rfkill/baseline-e2e-marker')]
-if mode=='seed':
-    for p in paths:
-        p.parent.mkdir(parents=True,exist_ok=True)
-        text=marker+'\n'
-        if p.suffix=='.psk': text='[Security]\nPassphrase='+marker+'\n[Settings]\nAutoConnect=false\n'
-        with p.open('x') as stream: stream.write(text)
-        p.chmod(0o600 if p.suffix=='.psk' else 0o644)
-        if p.parent==Path(account.pw_dir): os.chown(p,account.pw_uid,account.pw_gid)
-result={'uid':account.pw_uid,'gid':account.pw_gid,'files':{}}
-for p in paths+[Path('/etc/machine-id')]:
-    info=p.stat()
-    result['files'][str(p)]={'sha256':digest(p.read_bytes()),'uid':info.st_uid,'gid':info.st_gid,'mode':stat.S_IMODE(info.st_mode)}
-for filename in ('passwd','shadow','subuid','subgid'):
-    lines=[line for line in Path('/etc',filename).read_text().splitlines() if line.split(':',1)[0]==user]
-    assert len(lines)==1,'missing or duplicate user identity in '+filename
-    result[filename]=digest(lines[0].encode())
-cmdline=dict(x.split('=',1) for x in Path('/proc/cmdline').read_text().split() if '=' in x)
-state=json.loads(Path('/baseline/update/state.json').read_text())
-deployment=json.loads(Path('/baseline/update/deployments',cmdline['baseline.deployment']+'.json').read_text())
-running={'deployment':deployment['id'],'core':deployment['core'],'kernel':os.uname().release,
-         'slot':deployment['slot'],'package_inventory':digest(subprocess.check_output(['pacman','-Q']))}
-print(json.dumps({'persistent':result,'running':running,'state':state,'deployment':deployment}))
-'''
 
-COPY_CACHE = r'''
-import hashlib,json,subprocess,sys
-from pathlib import Path
-mount=Path('/mnt/baseline-e2e-cache')
-mount.mkdir(exist_ok=True)
-device,password='/dev/vda4',sys.stdin.buffer.read()
-assert (subprocess.run(['cryptsetup','isLuks',device]).returncode==0)==bool(password),'the disk is not locked as asked'
-if password:
-    subprocess.run(['cryptsetup','open','--key-file=-',device,'e2e-data'],input=password,check=True)
-    device='/dev/mapper/e2e-data'
-assert subprocess.check_output(['blkid','-s','LABEL','-o','value',device],text=True).strip()=='baseline-data'
-subprocess.run(['mount',device,str(mount)],check=True)
-try:
-    dest=mount/'cache/arch';dest.mkdir(parents=True,exist_ok=True)
-    count=0
-    manifest=mount/'update/initial-transaction/archives.json'
-    for name,want in json.loads(manifest.read_text()).items():
-        assert Path(name).name==name
-        source=dest/name
-        h=hashlib.sha256()
-        with source.open('rb') as stream:
-            while chunk:=stream.read(1024*1024): h.update(chunk)
-        assert h.hexdigest()==want,'cache changed after authenticated install'
-        assert Path(str(source)+'.sig').is_file(),'missing authenticated archive signature'
-        count+=1
-    assert count>0,'no verified install archives found'
-    subprocess.run(['sync','-f',str(mount)],check=True)
-    print(json.dumps({'retained_archives':count}))
-finally:
-    subprocess.run(['umount',str(mount)],check=True)
-    if password: subprocess.run(['cryptsetup','close','e2e-data'],check=True)
-'''
 
 # Run only against the disposable /dev/vda owned by this harness. Removing this
 # deployment marker makes the candidate fail in the initramfs before it can
@@ -124,7 +60,7 @@ test -b "$device"
 test "$(lsblk -dn -o PKNAME "$device" | xargs)" = vda
 test "$(blkid -s LABEL -o value "$device")" = "baseline-$slot"
 test "$(readlink -f "$(findmnt -n -o SOURCE /)")" != "$device"
-actual="$(python3 -c 'import json,sys; print(json.load(open("/baseline/update/state.json"))["pending"])')"
+actual="$(grep -o '"pending": *"[^"]*"' /baseline/update/state.json | cut -d'"' -f4)"
 test "$actual" = "$pending"
 mountpoint="$(mktemp -d /run/baseline-failed-trial.XXXXXX)"
 cleanup() { mountpoint -q "$mountpoint" && umount "$mountpoint"; rmdir "$mountpoint"; }
@@ -174,8 +110,12 @@ class Harness:
             raise RuntimeError(f"{self.phase}: guest command failed ({code}): " + stderr.decode(errors="replace")[-4000:])
         return stdout
 
-    def python(self, source, *args, timeout=120):
-        return self.guest(["/usr/bin/python3", "-c", source, *args], timeout=timeout)
+    def check(self, *args, data=None, timeout=120):
+        """One of the checks of tests/guest, inside the machine; it must pass."""
+        code, stdout, stderr = self.vm.check(*args, data=data, timeout=timeout)
+        if code:
+            raise RuntimeError(f"{self.phase}: guest check {args[0]} failed ({code}): " + stderr.decode(errors="replace")[-4000:])
+        return stdout
 
     def download(self, remote, name, optional=False):
         target = self.out / name
@@ -199,46 +139,22 @@ class Harness:
             self.download(remote, name, optional=True)
 
     def mirror(self, date):
-        self.python("import pathlib,sys; p=pathlib.Path('/etc/pacman.d/mirrorlist'); p.write_text(sys.argv[1]); p.chmod(0o644)", archive_mirror(date))
+        self.check("mirror", archive_mirror(date))
 
     def snapshot(self, mode, name):
-        data = json.loads(self.python(GUEST_SNAPSHOT, mode, self.args.user, self.marker))
+        data = json.loads(self.check("snapshot", mode, self.args.user, self.marker))
         self.write_json(name, data)
         return data
 
     def check_password(self):
-        source = r'''
-import ctypes,ctypes.util,hmac,sys
-from pathlib import Path
-entry=next(line.split(':')[1] for line in Path('/etc/shadow').read_text().splitlines() if line.split(':',1)[0]==sys.argv[1])
-assert entry and entry[0] not in ('!','*'),'installed account password is locked'
-library=ctypes.util.find_library('crypt')
-assert library,'password verifier unavailable'
-crypt=ctypes.CDLL(library).crypt
-crypt.argtypes=[ctypes.c_char_p,ctypes.c_char_p];crypt.restype=ctypes.c_char_p
-password=sys.stdin.buffer.read().rstrip(b'\n')
-actual=crypt(password,entry.encode())
-assert actual and hmac.compare_digest(actual,entry.encode()),'installed password differs from supplied credential'
-print('Supplied account password verified without exposing its value.')
-'''
-        self.guest(["/usr/bin/python3", "-c", source, self.args.user], data=(self.password + "\n").encode())
+        print(self.check("password", self.args.user, data=(self.password + "\n").encode()).decode().strip())
 
     def wait_healthy(self):
         deadline = time.monotonic() + self.args.boot_timeout
-        probe = r'''
-import json,sys
-from pathlib import Path
-try:
-    cmd=dict(x.split('=',1) for x in Path('/proc/cmdline').read_text().split() if '=' in x)
-    state=json.loads(Path('/baseline/update/state.json').read_text())
-    d=json.loads(Path('/baseline/update/deployments',cmd['baseline.deployment']+'.json').read_text())
-    sys.exit(0 if state['confirmed']==d['id'] and not state.get('pending') and d.get('physical_healthy') else 1)
-except (OSError,ValueError,KeyError): sys.exit(1)
-'''
         while time.monotonic() < deadline:
             self.vm.unlock()
             try:
-                code, _, _ = self.vm.execute(["/usr/bin/python3", "-c", probe], timeout=20)
+                code, _, _ = self.vm.check("healthy", timeout=20)
                 if code == 0:
                     return
             except (OSError, RuntimeError):
@@ -256,8 +172,7 @@ except (OSError,ValueError,KeyError): sys.exit(1)
         self.wait_healthy()
 
     def check(self, slot, name):
-        self.vm.upload(ROOT / "scripts/check-installed-core.py", "/tmp/baseline-check-installed.py")
-        result = json.loads(self.guest(["/usr/bin/python3", "/tmp/baseline-check-installed.py", "--user", self.args.user, "--slot", slot], timeout=180))
+        result = json.loads(self.check("installed", "--user", self.args.user, "--slot", slot, timeout=180))
         self.write_json(name, result)
         return result
 
@@ -282,19 +197,7 @@ except (OSError,ValueError,KeyError): sys.exit(1)
 
     def check_slot_secrets(self, slot):
         """The read-only system copy must not contain any password hash."""
-        self.python(r'''
-import subprocess,sys
-from pathlib import Path
-disk='/dev/disk/by-partlabel/baseline-'+sys.argv[1]
-mount=Path('/run/baseline-e2e-slot');mount.mkdir(exist_ok=True)
-subprocess.run(['mount','-o','ro',disk,str(mount)],check=True)
-try:
-    for name in ('shadow','gshadow'):
-        for line in (mount/'etc'/name).read_text().splitlines():
-            assert line.split(':')[1]=='!*','a credential is stored in the system slot: '+name
-    assert not (mount/'etc/shadow-').exists()
-finally: subprocess.run(['umount',str(mount)],check=True)
-''', slot)
+        self.check("slot-secrets", slot)
 
     def artifacts(self):
         try:
@@ -314,13 +217,13 @@ finally: subprocess.run(['umount',str(mount)],check=True)
         self.write_json("fixtures.json", {"baseline": str(self.args.baseline_date), "update": str(self.args.update_date),
                                          "user": self.args.user, "iso": str(self.args.iso), "iso_sha256": sha256(self.args.iso)})
         self.vm.wait(self.args.boot_timeout)
-        self.python("import pathlib,subprocess; assert 'ID=baselinelinux' in pathlib.Path('/etc/os-release').read_text(); assert subprocess.check_output(['systemd-detect-virt','--vm'],text=True).strip() in ('qemu','kvm'); assert subprocess.check_output(['lsblk','-dn','-o','TYPE','/dev/vda'],text=True).strip()=='disk'")
+        self.check("machine")
 
         self.note("fresh-arch-install")
         self.logged(["/usr/bin/baseline-install", "--disk", "/dev/vda", "--user", self.args.user,
                      "--yes", "--password-stdin", *(["--encrypt"] if self.args.encrypt else [])], "install.log",
                     stdin=(self.password + "\n").encode(), timeout=self.args.install_timeout)
-        self.write_json("retained-cache.json", json.loads(self.guest(["/usr/bin/python3", "-c", COPY_CACHE], data=self.password.encode() if self.args.encrypt else b"", timeout=300)))
+        self.write_json("retained-cache.json", json.loads(self.check("copy-cache", data=self.password.encode() if self.args.encrypt else b"", timeout=300)))
 
         self.note("first-boot-slot-a")
         self.boot_disk("installer")

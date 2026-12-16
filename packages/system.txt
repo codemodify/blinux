@@ -15,43 +15,24 @@ dosfstools
 gptfdisk
 parted
 
-# Terminal administration
+# Terminal administration. logrotate turns over the plain log files under /var/log;
+# the journal keeps its own size.
 bash
-tmux
 sudo
 polkit
 less
 nano
-vim
-git
 which
-man-db
-man-pages
-python
 openssh
 pciutils
 usbutils
 logrotate
-
-# All languages, for choosing one on a read-only system
-glibc-locales
 
 # Network. iptables is named so that pacman never asks which variant to use.
 iwd
 systemd-resolvconf
 iptables
 nftables
-
-# Bluetooth, sound and storage services, usable without a desktop
-bluez
-bluez-utils
-pipewire
-pipewire-audio
-pipewire-pulse
-wireplumber
-udisks2
-upower
-brightnessctl
 
 # Checking a new system in a virtual machine
 qemu-system-x86

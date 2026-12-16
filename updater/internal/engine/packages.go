@@ -343,11 +343,32 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	if err := sandbox(root, args...); err != nil {
 		return err
 	}
+	if err := buildLanguages(root); err != nil {
+		return err
+	}
 	// Cached archives remain in the transaction cache, never consume core space.
 	if err := os.RemoveAll(filepath.Join(root, "var/cache/pacman/pkg")); err != nil {
 		return err
 	}
 	return os.MkdirAll(filepath.Join(root, "var/cache/pacman/pkg"), 0755)
+}
+
+// Languages are the languages built into every system, besides C.UTF-8 that glibc
+// brings. Only English for now (the owner, 2026-12-16): all of them, as glibc-locales
+// has them, would take 220 MB.
+var Languages = []string{"en_US.UTF-8"}
+
+// buildLanguages compiles the languages of a new system into it.
+func buildLanguages(root string) error {
+	var list strings.Builder
+	list.WriteString("# The languages built into this system, by Baseline's updater.\n")
+	for _, l := range Languages {
+		list.WriteString(l + " " + l[strings.LastIndexByte(l, '.')+1:] + "\n")
+	}
+	if err := durableWrite(filepath.Join(root, "etc/locale.gen"), []byte(list.String()), 0644); err != nil {
+		return err
+	}
+	return sandbox(root, "/usr/bin/locale-gen")
 }
 
 // skippedHooks are package steps that new systems do without.

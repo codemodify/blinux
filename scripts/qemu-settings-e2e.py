@@ -23,25 +23,6 @@ USER, PASSWORD = "ann", "correct horse 7"
 PLAIN = {" ": "spc", "-": "minus", "=": "equal", "/": "slash", ".": "dot", "\n": "ret", "\t": "tab"}
 
 # Runs a command on a terminal of its own and answers its questions.
-TERMINAL = r'''
-import json,os,pty,select,sys,time
-argv,answers,limit=json.loads(sys.argv[1]),json.loads(sys.argv[2]),float(sys.argv[3])
-pid,fd=pty.fork()
-if pid==0: os.execvp(argv[0],argv)
-seen=b'';end=time.monotonic()+limit
-while time.monotonic()<end:
-    if select.select([fd],[],[],0.2)[0]:
-        try: data=os.read(fd,65536)
-        except OSError: break
-        if not data: break
-        seen+=data
-    if answers and answers[0][0].encode() in seen:
-        seen=seen.split(answers[0][0].encode(),1)[1]; time.sleep(0.3)
-        os.write(fd,answers.pop(0)[1].encode())
-else: os.kill(pid,9)
-_,status=os.waitpid(pid,0)
-sys.stdout.write(seen.decode(errors='replace')); sys.exit(os.waitstatus_to_exitcode(status) if not answers else 99)
-'''
 
 
 class Settings:
@@ -104,11 +85,11 @@ class Settings:
         assert code and reason in text, f"{script!r} gives {code}: {text}"
 
     def terminal(self, user, command, answers, code=0, timeout=40):
-        got, out, err = self.vm.execute(["/usr/bin/python3", "-c", TERMINAL, 
+        got, out, err = self.vm.check("terminal",
                                          # runuser -c would take the terminal away.
                                          json.dumps(["setpriv", "--reuid", user, "--regid", user, "--init-groups", "--reset-env",
                                                      "/bin/bash", "-c", command]),
-                                         json.dumps(answers), str(timeout)], timeout=timeout + 20)
+                                         json.dumps(answers), str(timeout), timeout=timeout + 20)
         text = (out + err).decode(errors="replace")
         assert got == code, f"{user}: {command!r} gives {got}, not {code}: {text}"
         return text
@@ -233,7 +214,7 @@ class Settings:
         self.guest("system-config do firewall add name=web ports=8000-8010 protocol=tcp && nft list table inet system_config | grep -q 'dport 8000-8010'")
         self.guest("system-config --yes set firewall/protection ssh=on && systemctl is-active sshd && nft list table inet system_config | grep -q 'tcp dport 22'")
         self.guest("system-config --yes set firewall/protection ssh=off && ! systemctl is-active sshd")
-        self.guest("system-config do services/services/udisks2.service stop 2>/dev/null; system-config show services | grep -q 'Start with the machine'")
+        self.guest("system-config do services/services/sshd.service stop 2>/dev/null; system-config show services | grep -q 'Start with the machine'")
         self.guest("system-config set power lid=ignore && busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch | grep -q ignore")
         self.guest("system-config do updates add name=tree && grep -qx tree /etc/baseline/extra-packages.txt && system-config undo && ! grep -qx tree /etc/baseline/extra-packages.txt")
         self.step("save the setup, change the machine, bring it back")

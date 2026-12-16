@@ -50,7 +50,6 @@ Needs an Arch machine with `archiso`, Go and `libseccomp`. Nothing runs as root.
 (cd sandbox && go vet ./... && go test -race ./...)
 (cd system-config && go vet ./... && go test -race ./...)
 (cd installer && go vet ./... && go test -race ./...)
-python3 installer/baseline-install-layout_test.py
 
 scripts/build-iso.sh                       # build/out/*.iso, from current Arch
 ```
