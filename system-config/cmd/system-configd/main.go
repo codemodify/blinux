@@ -60,6 +60,16 @@ func serveUser(ctx context.Context) error {
 	if path == "" || me == 0 {
 		return errors.New("system-configd user runs in the session of a user other than root")
 	}
+	// The person's well-known folders, at their first login.
+	if home, err := os.UserHomeDir(); err == nil {
+		config := os.Getenv("XDG_CONFIG_HOME")
+		if !filepath.IsAbs(config) {
+			config = filepath.Join(home, ".config")
+		}
+		if err := linux.Folders(home, config); err != nil {
+			fmt.Fprintln(os.Stderr, "system-configd: the well-known folders:", err)
+		}
+	}
 	e, err := open.UserEngine()
 	if err != nil {
 		return err
