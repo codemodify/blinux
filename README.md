@@ -54,7 +54,8 @@ Needs an Arch machine with `archiso`, Go and `libseccomp`. Nothing runs as root.
 scripts/build-iso.sh                       # build/out/*.iso, from current Arch
 ```
 
-The VM test installs an older Arch and updates it, so its image uses a past date:
+The VM test installs an older Arch and updates it, so its image uses a past date. Its machine
+takes 12G of memory (and runs another inside it): give the command at least 14G.
 
 ```sh
 scripts/build-iso.sh --arch-date 2026-11-22
