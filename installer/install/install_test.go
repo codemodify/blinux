@@ -15,14 +15,31 @@ func TestDistro(t *testing.T) {
 		t.Fatal(d)
 	}
 	path := filepath.Join(t.TempDir(), "distro.json")
-	os.WriteFile(path, []byte(`{"name":"CodaLinux","disk":{"system_gib":16},"defaults":{"hostname":"coda","language":"de_DE.UTF-8"},"installer":{"command":"x"}}`), 0o644)
+	os.WriteFile(path, []byte(`{"name":"CodaLinux","disk":{"system_gib":16},"defaults":{"hostname":"coda","language":"de_DE.UTF-8","user":"user","password":"1"},"installer":{"command":"x"}}`), 0o644)
 	d := ReadDistro(path)
 	if d.Name != "CodaLinux" || d.MinimumDisk() != 42 || d.Defaults.Language != "de_DE.UTF-8" {
 		t.Fatal(d)
 	}
 	fields, start := Questions(d, Choices{Disks: settings.Options("/dev/vda")})
-	if len(fields) != 9 || start["disk"] != "/dev/vda" || start["hostname"] != "coda" || start["encrypt"] != settings.On {
+	if len(fields) != 9 || start["disk"] != "/dev/vda" || start["hostname"] != "coda" || start["encrypt"] != settings.On ||
+		start["user"] != "user" || start["password"] != "1" || start["again"] != "1" {
 		t.Fatal(fields, start)
+	}
+	// Every question is on exactly one page.
+	seen := map[string]int{}
+	for _, p := range Pages {
+		for _, id := range p.Fields {
+			seen[id]++
+		}
+	}
+	for _, f := range fields {
+		if seen[f.ID] != 1 {
+			t.Error(f.ID, seen[f.ID])
+		}
+		delete(seen, f.ID)
+	}
+	if len(seen) != 0 {
+		t.Error("pages name fields that are not asked:", seen)
 	}
 }
 

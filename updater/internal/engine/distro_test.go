@@ -15,6 +15,9 @@ func TestDistro(t *testing.T) {
 	if d, err = parseDistro([]byte(`{ "format": 1, "id": "testdistro", "name": "Test Distro", "packages": [] }`)); err != nil || d.target() != "multi-user.target" || d.minimumDisk() != 34<<30 || d.Installer != nil {
 		t.Fatalf("%+v %v", d, err)
 	}
+	if d, err = parseDistro([]byte(`{"format":1,"id":"a","name":"A","packages":[],"defaults":{"user":"user","password":"1"}}`)); err != nil || d.Defaults.User != "user" || d.Defaults.Password != "1" {
+		t.Fatalf("%+v %v", d, err)
+	}
 	if d, err = parseDistro([]byte(`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"http://10.0.2.2:8737/","key":"0123456789ABCDEF0123456789ABCDEF01234567"}}`)); err != nil || d.server() != "http://10.0.2.2:8737" {
 		t.Fatalf("%+v %v", d, err)
 	}
@@ -32,6 +35,9 @@ func TestDistro(t *testing.T) {
 		`{"format":1,"id":"a","name":"A","packages":[],"script":"x"}`, `{"format":1,"id":"a","name":"A","packages":[]} x`,
 		`{"format":1,"id":"a","name":"A","packages":[],"start":"web"}`, `{"format":1,"id":"a","name":"A","packages":[],"disk":{"system_gib":4}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"https://example.org","key":"k"}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"defaults":{"user":"root"}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"defaults":{"user":"Ann"}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"defaults":{"password":"a\nb"}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"ftp://example.org","key":"0123456789ABCDEF0123456789ABCDEF01234567"}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"https://example.org/a b","key":"0123456789ABCDEF0123456789ABCDEF01234567"}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"https://example.org\nServer = file:///","key":"0123456789ABCDEF0123456789ABCDEF01234567"}}`,

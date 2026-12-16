@@ -31,6 +31,10 @@ type Distro struct {
 	Defaults struct {
 		Hostname string `json:"hostname,omitempty"`
 		Language string `json:"language,omitempty"`
+		// User and Password start the installer's form: a first user and password
+		// that the person may keep or change.
+		User     string `json:"user,omitempty"`
+		Password string `json:"password,omitempty"`
 	} `json:"defaults,omitzero"`
 }
 
@@ -73,8 +77,9 @@ const (
 )
 
 var (
-	validDistroID   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	validDistroName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._+-]{0,59}$`)
+	validDefaultUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
+	validDistroID    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	validDistroName  = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._+-]{0,59}$`)
 )
 
 // readDistro reads a system's definition. Without one it is Baseline itself.
@@ -152,6 +157,10 @@ func (d *Distro) complete() error {
 		return errors.New("disk.system_gib is 12 to 200")
 	case !validHostname.MatchString(d.Defaults.Hostname):
 		return errors.New("defaults.hostname is not a machine name")
+	case d.Defaults.User != "" && (!validDefaultUser.MatchString(d.Defaults.User) || d.Defaults.User == "root"):
+		return errors.New("defaults.user is a user name: a lowercase letter, then lowercase letters, digits, _ and -")
+	case len(d.Defaults.Password) > 64 || strings.ContainsFunc(d.Defaults.Password, func(r rune) bool { return r < ' ' || r == 0x7f }):
+		return errors.New("defaults.password is at most 64 characters, none of them a control character")
 	}
 	for i, name := range d.Packages {
 		if !validPackage.MatchString(name) || name == d.ID || slices.Contains(d.Packages[:i], name) {

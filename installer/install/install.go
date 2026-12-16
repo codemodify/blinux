@@ -29,7 +29,7 @@ type Distro struct {
 	Disk struct {
 		SystemGiB int `json:"system_gib"`
 	}
-	Defaults struct{ Hostname, Language string }
+	Defaults struct{ Hostname, Language, User, Password string }
 }
 
 // ReadDistro reads the definition, or gives Baseline's own values without one.
@@ -64,7 +64,8 @@ type Machine interface {
 
 // Questions are the fields to ask, in order, with the values they start with.
 func Questions(d Distro, c Choices) ([]settings.Field, settings.Values) {
-	start := settings.Values{"keyboard": "us", "language": d.Defaults.Language, "timezone": "UTC", "hostname": d.Defaults.Hostname, "encrypt": settings.On}
+	start := settings.Values{"keyboard": "us", "language": d.Defaults.Language, "timezone": "UTC", "hostname": d.Defaults.Hostname, "encrypt": settings.On,
+		"user": d.Defaults.User, "password": d.Defaults.Password, "again": d.Defaults.Password}
 	if len(c.Disks) == 1 {
 		start["disk"] = c.Disks[0].Value
 	}
@@ -79,6 +80,19 @@ func Questions(d Distro, c Choices) ([]settings.Field, settings.Values) {
 		{ID: "disk", Title: "Disk", Kind: settings.Choice, Required: true, Options: c.Disks, Help: "Everything on it is erased"},
 		{ID: "encrypt", Title: "Encrypt the disk", Kind: settings.Choice, Required: true, Options: settings.Titled(settings.On, "Yes", settings.Off, "No"), Help: "Protects your files if the machine is lost. Asks for your password at each start; nobody can recover the files without it"},
 	}, start
+}
+
+// Page is a step of the questions: a title, and the IDs of its fields in order.
+type Page struct {
+	Title, Text string
+	Fields      []string
+}
+
+// Pages groups the questions into steps short enough to need no scrolling.
+var Pages = []Page{
+	{"Language and keyboard", "How this machine speaks to you, and how you type.", []string{"language", "keyboard", "timezone"}},
+	{"You and this machine", "The first user administers the machine.", []string{"user", "password", "again", "hostname"}},
+	{"Disk", "Everything on the chosen disk is erased.", []string{"disk", "encrypt"}},
 }
 
 var validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
