@@ -132,9 +132,13 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if err != nil {
 		return err
 	}
-	// Core ext4 occupancy bounds its sparse byte copy; the fixture data exists
-	// briefly both as an ext4 image and inside the complete virtual disk.
-	if err = requireSpace(work, uint64(size+2*dataSize+(512<<20)), 4096, "local QEMU verification"); err != nil {
+	// Only the core's used blocks are copied, so its occupancy bounds the copy; the
+	// fixture data exists briefly both as an ext4 image and inside the virtual disk.
+	occupied, err := ext4Occupancy(dev)
+	if err != nil {
+		return err
+	}
+	if err = requireSpace(work, uint64(occupied+2*dataSize+(512<<20)), 4096, "local QEMU verification"); err != nil {
 		return err
 	}
 	imageSize := size + dataSize + (1 << 30)
@@ -241,6 +245,13 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 		sector, e := strconv.ParseInt(match[1], 10, 64)
 		if e != nil {
 			return e
+		}
+		if number == 2 {
+			// The system's free blocks may hold an older system: they are left out.
+			if e = copyUsedBlocks(source, raw, sector*512); e != nil {
+				return e
+			}
+			continue
 		}
 		src, e := os.Open(source)
 		if e != nil {
@@ -380,6 +391,33 @@ func fixtureDataSize(d Deployment) (int64, error) {
 		size = 2 << 30
 	}
 	return size, nil
+}
+
+// ext4Occupancy is the bytes an ext4 filesystem uses, its metadata included.
+func ext4Occupancy(dev string) (int64, error) {
+	text, err := output("dumpe2fs", "-h", dev)
+	if err != nil {
+		return 0, err
+	}
+	values := map[string]int64{}
+	for _, line := range strings.Split(text, "\n") {
+		name, value, ok := strings.Cut(line, ":")
+		if ok && (name == "Block count" || name == "Free blocks" || name == "Block size") {
+			if values[name], err = strconv.ParseInt(strings.TrimSpace(value), 10, 64); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if values["Block size"] == 0 || values["Block count"] < values["Free blocks"] {
+		return 0, errors.New("cannot read the size of " + dev)
+	}
+	return (values["Block count"] - values["Free blocks"]) * values["Block size"], nil
+}
+
+// copyUsedBlocks writes the blocks an ext4 filesystem uses into image at offset, the
+// rest left as holes: a filesystem that works the same in a fraction of the room.
+func copyUsedBlocks(dev, image string, offset int64) error {
+	return run("e2image", "-ra", "-O", strconv.FormatInt(offset, 10), dev, image)
 }
 
 func copySparse(dst io.WriteSeeker, src io.Reader) error {
