@@ -1,7 +1,9 @@
 package linux
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 
 	"github.com/codemodify/baselinelinux/system-config/settings"
 )
@@ -38,8 +40,8 @@ func User(h *Host) []settings.Part {
 			break
 		}
 	}
-	if hasLook() || d != nil {
-		parts = append(parts, look{h: h, d: d, style: hasLook()})
+	if d != nil {
+		parts = append(parts, look{h: h, d: d, style: true, config: userConfig()})
 	}
 	// Sound and removable disks come with a desktop; Baseline alone has neither.
 	if hasProgram("pw-dump") && hasProgram("wpctl") {
@@ -52,4 +54,13 @@ func User(h *Host) []settings.Part {
 		parts = append(parts, apps{h})
 	}
 	return parts
+}
+
+// userConfig is the folder of the user's settings, XDG_CONFIG_HOME.
+func userConfig() string {
+	if c := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(c) {
+		return c
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config")
 }

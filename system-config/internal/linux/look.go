@@ -2,50 +2,99 @@ package linux
 
 import (
 	"context"
-	"os"
-	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	. "github.com/codemodify/baselinelinux/system-config/settings"
 )
 
-// look is how programs draw themselves. It is kept where GTK programs and the
-// desktop's portal read it, so that open programs, sandboxed ones too, follow at once.
-// The effects of a desktop that has them are here too; d is nil where no desktop is known.
+// look is how programs draw themselves: dark or light. It is kept in GTK's own settings
+// files, which GTK programs read and the desktop's portal hands on to every other
+// program, sandboxed ones too, so that open programs follow at once; no settings
+// service (dconf) is needed. The effects of a desktop that has them are here too; d is
+// nil where no desktop is known.
 type look struct {
-	h     *Host
-	d     desktop
-	style bool // GTK's settings are there
+	h      *Host
+	d      desktop
+	style  bool   // there is a desktop to draw dark or light
+	config string // the user's settings folder, XDG_CONFIG_HOME
 }
 
-const lookSchema = "org.gnome.desktop.interface"
+// gtkFile is where the person's choice is kept, for a version of GTK.
+func (p look) gtkFile(version string) string {
+	return filepath.Join(p.config, "gtk-"+version, "settings.ini")
+}
 
-func hasLook() bool {
-	_, err := os.Stat("/usr/share/glib-2.0/schemas/" + lookSchema + ".gschema.xml")
-	if err == nil {
-		_, err = exec.LookPath("gsettings")
+// systemGTK is the system's default, which a desktop may give.
+const systemGTK = "/etc/xdg/gtk-3.0/settings.ini"
+
+// iniValue is a key's value in the [Settings] part of a GTK settings file, or "".
+func iniValue(text, key string) string {
+	in := false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			in = line == "[Settings]"
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); in && ok && strings.TrimSpace(k) == key {
+			return strings.TrimSpace(v)
+		}
 	}
-	return err == nil
+	return ""
+}
+
+// withValues sets keys in the [Settings] part of a GTK settings file, keeping the rest.
+func withValues(text string, values [][2]string) string {
+	var lines []string
+	if text != "" {
+		lines = strings.Split(strings.TrimRight(text, "\n"), "\n")
+	}
+	settings := slices.Index(lines, "[Settings]")
+	if settings < 0 {
+		lines = append(lines, "[Settings]")
+		settings = len(lines) - 1
+	}
+	for _, kv := range values {
+		at := -1
+		for i := settings + 1; i < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[i]), "["); i++ {
+			if k, _, ok := strings.Cut(lines[i], "="); ok && strings.TrimSpace(k) == kv[0] {
+				at = i
+			}
+		}
+		line := kv[0] + "=" + kv[1]
+		if at >= 0 {
+			lines[at] = line
+		} else {
+			lines = slices.Insert(lines, settings+1, line)
+		}
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// dark is whether programs are asked to be dark: the person's choice, or the system's.
+func (p look) dark() bool {
+	for _, file := range []string{p.gtkFile("3.0"), systemGTK} {
+		switch iniValue(p.h.read(file), "gtk-application-prefer-dark-theme") {
+		case "1", "true":
+			return true
+		case "0", "false":
+			return false
+		}
+	}
+	return false
 }
 
 func (look) About() Area {
 	return Area{ID: "look", Title: "Look", Help: "Dark or light windows, and effects"}
 }
 
-func (p look) get(ctx context.Context, key string) (string, error) {
-	out, err := p.h.Run(ctx, "", "gsettings", "get", lookSchema, key)
-	return strings.Trim(strings.TrimSpace(out), "'"), err
-}
-
 func (p look) Read(ctx context.Context) ([]Section, error) {
 	var all []Section
 	if p.style {
-		scheme, err := p.get(ctx, "color-scheme")
-		if err != nil {
-			return nil, err
-		}
 		style := "light"
-		if scheme == "prefer-dark" {
+		if p.dark() {
 			style = "dark"
 		}
 		all = append(all, Section{ID: "style", Title: "Style", Export: true,
@@ -100,20 +149,22 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 		e := effects{Fade: c.Values["fade"] == On, Slide: turn == "slide", Cube: turn == "cube" || turn == "cube-up", Vertical: turn == "cube-up", Wobbly: c.Values["wobbly"] == On}
 		return nil, p.h.want(ctx, p.d, c.Replace, wanted{Effects: &e})
 	}
-	scheme, theme := "prefer-light", "Adwaita"
-	if c.Values["style"] == "dark" {
-		scheme, theme = "prefer-dark", "Adwaita-dark"
+	if c.Values["style"] != "dark" && c.Values["style"] != "light" {
+		return nil, wrongRequest(c)
 	}
+	dark, theme := "0", "Adwaita"
+	if c.Values["style"] == "dark" {
+		dark, theme = "1", "Adwaita-dark"
+	}
+	three := p.h.read(p.gtkFile("3.0"))
+	values := [][2]string{{"gtk-application-prefer-dark-theme", dark}}
 	// GTK 3 only knows themes by name. One that a person chose stays.
-	now, err := p.get(ctx, "gtk-theme")
-	if err != nil {
+	if now := iniValue(three, "gtk-theme-name"); now == "" || now == "Adwaita" || now == "Adwaita-dark" {
+		values = append(values, [2]string{"gtk-theme-name", theme})
+	}
+	if err := p.h.write(p.gtkFile("3.0"), withValues(three, values), 0o644); err != nil {
 		return nil, err
 	}
-	if now == "Adwaita" || now == "Adwaita-dark" {
-		if _, err = p.h.Run(ctx, "", "gsettings", "set", lookSchema, "gtk-theme", theme); err != nil {
-			return nil, err
-		}
-	}
-	_, err = p.h.Run(ctx, "", "gsettings", "set", lookSchema, "color-scheme", scheme)
-	return nil, err
+	four := p.h.read(p.gtkFile("4.0"))
+	return nil, p.h.write(p.gtkFile("4.0"), withValues(four, values[:1]), 0o644)
 }

@@ -270,22 +270,38 @@ func TestSystemSandboxes(t *testing.T) {
 }
 
 func TestLook(t *testing.T) {
-	answers := map[string]string{"gsettings get org.gnome.desktop.interface color-scheme": "'prefer-dark'\n", "gsettings get org.gnome.desktop.interface gtk-theme": "'Adwaita-dark'\n"}
-	h, calls := host(t, nil, answers)
-	p := look{h: h, style: true}
+	h, _ := host(t, map[string]string{systemGTK: "[Settings]\ngtk-application-prefer-dark-theme=1\n"}, nil)
+	p := look{h: h, style: true, config: "/home/a/.config"}
 	sections, err := p.Read(ctx)
 	if err != nil || sections[0].Records[0].Values["style"] != "dark" {
-		t.Fatal(sections, err)
+		t.Fatal("not the system's dark:", sections, err)
 	}
-	set := "gsettings set org.gnome.desktop.interface "
-	if err = apply(t, p, Request{Section: "style", Values: Values{"style": "light"}}); err != nil ||
-		!slices.Contains(*calls, set+"color-scheme prefer-light") || !slices.Contains(*calls, set+"gtk-theme Adwaita") {
-		t.Fatal(err, *calls)
+	if err = h.write(p.gtkFile("3.0"), "# mine\n[Settings]\ngtk-font-name=Sans 11\n", 0o644); err != nil {
+		t.Fatal(err)
 	}
-	answers["gsettings get org.gnome.desktop.interface gtk-theme"] = "'Mine'\n"
-	*calls = nil
-	if err = apply(t, p, Request{Section: "style", Values: Values{"style": "light"}}); err != nil || slices.ContainsFunc(*calls, func(c string) bool { return strings.HasPrefix(c, set+"gtk-theme") }) {
-		t.Fatal("replaced a chosen theme", err, *calls)
+	if err = apply(t, p, Request{Section: "style", Values: Values{"style": "light"}}); err != nil {
+		t.Fatal(err)
+	}
+	three, four := h.read(p.gtkFile("3.0")), h.read(p.gtkFile("4.0"))
+	if !strings.Contains(three, "gtk-font-name=Sans 11") || iniValue(three, "gtk-application-prefer-dark-theme") != "0" ||
+		iniValue(three, "gtk-theme-name") != "Adwaita" || iniValue(four, "gtk-application-prefer-dark-theme") != "0" || strings.Contains(four, "theme-name") {
+		t.Fatalf("written:\n%s\n%s", three, four)
+	}
+	if sections, _ = p.Read(ctx); sections[0].Records[0].Values["style"] != "light" {
+		t.Fatal("the person's choice is not read first")
+	}
+	if err = h.write(p.gtkFile("3.0"), withValues(three, [][2]string{{"gtk-theme-name", "Mine"}}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err = apply(t, p, Request{Section: "style", Values: Values{"style": "dark"}}); err != nil {
+		t.Fatal(err)
+	}
+	if three = h.read(p.gtkFile("3.0")); iniValue(three, "gtk-theme-name") != "Mine" || iniValue(three, "gtk-application-prefer-dark-theme") != "1" ||
+		strings.Count(three, "gtk-theme-name") != 1 {
+		t.Fatalf("replaced a chosen theme:\n%s", three)
+	}
+	if apply(t, p, Request{Section: "style", Values: Values{"style": "grey"}}) == nil {
+		t.Fatal("a style that is not there was taken")
 	}
 }
 
