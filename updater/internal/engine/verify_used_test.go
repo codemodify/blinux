@@ -38,9 +38,19 @@ func TestCopyUsedBlocks(t *testing.T) {
 	if err = os.WriteFile(image, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Truncate(image, offset+(256<<20)); err != nil {
+	// A disk with more after the partition.
+	const size = offset + (256 << 20) + (64 << 20)
+	if err = os.Truncate(image, size); err != nil {
 		t.Fatal(err)
 	}
+	tail, err := os.OpenFile(image, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tail.WriteAt([]byte("TAIL"), size-4); err != nil {
+		t.Fatal(err)
+	}
+	tail.Close()
 	if err = copyUsedBlocks(dev, image, offset); err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +59,12 @@ func TestCopyUsedBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What follows is the caller's to write again; the size stays.
+	if len(whole) != size {
+		t.Fatal("the disk changed size")
+	}
 	part := filepath.Join(dir, "part.img")
-	if err = os.WriteFile(part, whole[offset:], 0600); err != nil {
+	if err = os.WriteFile(part, whole[offset:offset+(256<<20)], 0600); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := exec.Command("e2fsck", "-fn", part).CombinedOutput(); err != nil {

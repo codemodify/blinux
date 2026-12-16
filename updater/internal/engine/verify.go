@@ -233,7 +233,10 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	espMounted = false
 	// Copy filesystem images by byte offset. The production PARTUUIDs are never
 	// exposed to host udev through loop-device partition scanning.
-	for number, source := range map[int]string{1: espImage, 2: dev, 3: dataImage} {
+	// Where each partition starts, read before anything is copied.
+	sources := map[int]string{1: espImage, 2: dev, 3: dataImage}
+	offsets := map[int]int64{}
+	for number := range sources {
 		info, e := output("sgdisk", "-i", strconv.Itoa(number), raw)
 		if e != nil {
 			return e
@@ -246,14 +249,14 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 		if e != nil {
 			return e
 		}
-		if number == 2 {
-			// The system's free blocks may hold an older system: they are left out.
-			if e = copyUsedBlocks(source, raw, sector*512); e != nil {
-				return e
-			}
-			continue
-		}
-		src, e := os.Open(source)
+		offsets[number] = sector * 512
+	}
+	// The system first: its copy drops whatever follows it in the image.
+	if err = copyUsedBlocks(dev, raw, offsets[2]); err != nil {
+		return err
+	}
+	for _, number := range []int{1, 3} {
+		src, e := os.Open(sources[number])
 		if e != nil {
 			return e
 		}
@@ -262,7 +265,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 			src.Close()
 			return e
 		}
-		_, e = dst.Seek(sector*512, io.SeekStart)
+		_, e = dst.Seek(offsets[number], io.SeekStart)
 		if e == nil {
 			e = copySparse(dst, src)
 		}
@@ -274,6 +277,10 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 		if e != nil {
 			return e
 		}
+	}
+	// The partition table's copy at the end of the disk went with the system's copy.
+	if err = run("sgdisk", "-e", raw); err != nil {
+		return err
 	}
 	// All filesystem images are now unmounted and embedded in disk.raw.
 	// Retaining duplicate allocation can exhaust small supported data partitions.
@@ -417,7 +424,16 @@ func ext4Occupancy(dev string) (int64, error) {
 // copyUsedBlocks writes the blocks an ext4 filesystem uses into image at offset, the
 // rest left as holes: a filesystem that works the same in a fraction of the room.
 func copyUsedBlocks(dev, image string, offset int64) error {
-	return run("e2image", "-ra", "-O", strconv.FormatInt(offset, 10), dev, image)
+	info, err := os.Stat(image)
+	if err != nil {
+		return err
+	}
+	if err = run("e2image", "-ra", "-O", strconv.FormatInt(offset, 10), dev, image); err != nil {
+		return err
+	}
+	// e2image ends the file where the filesystem ends, and what was after it is
+	// gone: the caller writes the rest afterwards. The size stays.
+	return os.Truncate(image, info.Size())
 }
 
 func copySparse(dst io.WriteSeeker, src io.Reader) error {
