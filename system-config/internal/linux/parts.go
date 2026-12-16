@@ -42,7 +42,7 @@ func User(h *Host) []settings.Part {
 		parts = append(parts, look{h: h, d: d, style: hasLook()})
 	}
 	// Sound and removable disks come with a desktop; Baseline alone has neither.
-	if hasProgram("pactl") {
+	if hasProgram("pw-dump") && hasProgram("wpctl") {
 		parts = append(parts, sound{h})
 	}
 	if hasProgram("udisksctl") {

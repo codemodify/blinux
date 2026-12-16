@@ -332,16 +332,19 @@ func TestEffects(t *testing.T) {
 }
 
 func TestSound(t *testing.T) {
-	h, calls := host(t, nil, map[string]string{"pactl --format=json info": `{"default_sink_name":"speakers","default_source_name":"speakers.monitor"}`,
-		"pactl --format=json list sinks":   `[{"name":"speakers","description":"Speakers","mute":false,"volume":{"l":{"value_percent":"40%"},"r":{"value_percent":"55%"}}}]`,
-		"pactl --format=json list sources": `[{"name":"speakers.monitor"}]`})
+	h, calls := host(t, nil, map[string]string{"pw-dump": `[
+	{"id":40,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","node.name":"speakers","node.description":"Speakers"},
+	  "params":{"Props":[{"mute":false,"channelVolumes":[0.064,0.166375]}]}}},
+	{"id":41,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Output/Audio","node.name":"a player"}}},
+	{"id":2,"type":"PipeWire:Interface:Metadata","props":{"metadata.name":"default"},
+	  "metadata":[{"subject":0,"key":"default.audio.sink","type":"Spa:String:JSON","value":{"name":"speakers"}}]}]`})
 	p := sound{h}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 1 || sections[0].Records[0].Values["volume"] != "55" {
+	if err != nil || len(sections) != 1 || sections[0].Records[0].Values["volume"] != "55" || len(sections[0].Fields[0].Options) != 1 {
 		t.Fatal(sections, err)
 	}
 	if err = apply(t, p, Request{Section: "output", Values: Values{"volume": "30", "mute": On}}); err != nil ||
-		!slices.Contains(*calls, "pactl set-sink-volume speakers 30%") || !slices.Contains(*calls, "pactl set-sink-mute speakers 1") {
+		!slices.Contains(*calls, "wpctl set-volume 40 30%") || !slices.Contains(*calls, "wpctl set-mute 40 1") {
 		t.Fatal(err, *calls)
 	}
 }

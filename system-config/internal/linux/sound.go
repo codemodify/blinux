@@ -3,6 +3,7 @@ package linux
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 
@@ -16,52 +17,100 @@ func (sound) About() Area {
 	return Area{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume"}
 }
 
+// soundDevice is a speaker or a microphone as PipeWire describes it.
 type soundDevice struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Mute        bool   `json:"mute"`
-	Volume      map[string]struct {
-		Percent string `json:"value_percent"`
-	} `json:"volume"`
+	ID          int
+	Name        string
+	Description string
+	Output      bool
+	Mute        bool
+	Volume      string // percent, as people and wpctl count it
 }
 
-func (d soundDevice) volume() string {
-	loudest := 0
-	for _, v := range d.Volume {
-		n, _ := strconv.Atoi(strings.TrimSuffix(v.Percent, "%"))
-		loudest = max(loudest, n)
-	}
-	return strconv.Itoa(loudest)
+// pwObject is the part of pw-dump's description of an object that is read here.
+type pwObject struct {
+	ID   int    `json:"id"`
+	Type string `json:"type"`
+	Info struct {
+		Props  map[string]any `json:"props"`
+		Params struct {
+			Props []struct {
+				Mute           bool      `json:"mute"`
+				ChannelVolumes []float64 `json:"channelVolumes"`
+			} `json:"Props"`
+		} `json:"params"`
+	} `json:"info"`
+	Props    map[string]any `json:"props"`
+	Metadata []struct {
+		Key   string `json:"key"`
+		Value any    `json:"value"`
+	} `json:"metadata"`
 }
 
-func (p sound) ask(ctx context.Context, result any, args ...string) error {
-	out, err := p.h.Run(ctx, "", "pactl", append([]string{"--format=json"}, args...)...)
+// devices reads PipeWire's speakers and microphones, and the names of the default ones.
+func (p sound) devices(ctx context.Context) (all []soundDevice, sink, source string, err error) {
+	out, err := p.h.Run(ctx, "", "pw-dump")
 	if err != nil {
-		return Errorf("", "sound is not available in this session: %s", strings.TrimPrefix(err.Error(), "pactl: "))
+		return nil, "", "", Errorf("", "sound is not available in this session: %s", strings.TrimPrefix(err.Error(), "pw-dump: "))
 	}
-	return json.Unmarshal([]byte(out), result)
+	var objects []pwObject
+	if err := json.Unmarshal([]byte(out), &objects); err != nil {
+		return nil, "", "", err
+	}
+	text := func(m map[string]any, key string) string { s, _ := m[key].(string); return s }
+	for _, o := range objects {
+		switch o.Type {
+		case "PipeWire:Interface:Node":
+			class := text(o.Info.Props, "media.class")
+			if class != "Audio/Sink" && class != "Audio/Source" {
+				continue
+			}
+			d := soundDevice{ID: o.ID, Name: text(o.Info.Props, "node.name"), Description: text(o.Info.Props, "node.description"), Output: class == "Audio/Sink"}
+			if d.Description == "" {
+				d.Description = d.Name
+			}
+			loudest := 0.0
+			for _, props := range o.Info.Params.Props {
+				d.Mute = d.Mute || props.Mute
+				for _, v := range props.ChannelVolumes {
+					loudest = max(loudest, v)
+				}
+			}
+			// PipeWire keeps the cube of what people hear as the volume.
+			d.Volume = strconv.Itoa(int(math.Round(math.Cbrt(loudest) * 100)))
+			all = append(all, d)
+		case "PipeWire:Interface:Metadata":
+			if text(o.Props, "metadata.name") != "default" {
+				continue
+			}
+			for _, m := range o.Metadata {
+				v, _ := m.Value.(map[string]any)
+				switch m.Key {
+				case "default.audio.sink":
+					sink = text(v, "name")
+				case "default.audio.source":
+					source = text(v, "name")
+				}
+			}
+		}
+	}
+	return all, sink, source, nil
 }
 
 func (p sound) Read(ctx context.Context) ([]Section, error) {
-	var info struct {
-		Sink   string `json:"default_sink_name"`
-		Source string `json:"default_source_name"`
-	}
-	if err := p.ask(ctx, &info, "info"); err != nil {
+	all, sink, source, err := p.devices(ctx)
+	if err != nil {
 		return nil, err
 	}
 	var out []Section
-	for _, kind := range []struct{ id, title, list, device, current string }{
-		{"output", "Output", "sinks", "Speakers", info.Sink}, {"input", "Input", "sources", "Microphone", info.Source}} {
-		var all []soundDevice
-		if err := p.ask(ctx, &all, "list", kind.list); err != nil {
-			return nil, err
-		}
+	for _, kind := range []struct {
+		id, title, device, current string
+		output                     bool
+	}{{"output", "Output", "Speakers", sink, true}, {"input", "Input", "Microphone", source, false}} {
 		var options []Option
 		var chosen *soundDevice
 		for i, d := range all {
-			// A monitor is a recording of an output, not a microphone.
-			if strings.HasSuffix(d.Name, ".monitor") {
+			if d.Output != kind.output {
 				continue
 			}
 			options = append(options, Option{Value: d.Name, Title: d.Description})
@@ -76,26 +125,38 @@ func (p sound) Read(ctx context.Context) ([]Section, error) {
 			{ID: "device", Title: kind.device, Kind: Choice, Required: true, Options: options},
 			{ID: "volume", Title: "Volume", Help: "Percent", Kind: Number, Max: 150},
 			{ID: "mute", Title: "Muted", Kind: Switch},
-		}, Records: single(Values{"device": chosen.Name, "volume": chosen.volume(), "mute": SwitchValue(chosen.Mute)})})
+		}, Records: single(Values{"device": chosen.Name, "volume": chosen.Volume, "mute": SwitchValue(chosen.Mute)})})
 	}
 	return out, nil
 }
 
 func (p sound) Apply(ctx context.Context, c Change) (*Request, error) {
-	kind := map[string]string{"output": "sink", "input": "source"}[c.Section]
-	set := func(args ...string) error { _, err := p.h.Run(ctx, "", "pactl", args...); return err }
+	all, _, _, err := p.devices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id := ""
+	for _, d := range all {
+		if d.Name == c.Values["device"] && d.Output == (c.Section == "output") {
+			id = strconv.Itoa(d.ID)
+		}
+	}
+	if id == "" {
+		return nil, Errorf("device", "there is no such device now")
+	}
+	set := func(args ...string) error { _, err := p.h.Run(ctx, "", "wpctl", args...); return err }
 	if c.Changed("device") {
-		if err := set("set-default-"+kind, c.Values["device"]); err != nil {
+		if err := set("set-default", id); err != nil {
 			return nil, err
 		}
 	}
 	if c.Changed("volume") {
-		if err := set("set-"+kind+"-volume", c.Values["device"], c.Values["volume"]+"%"); err != nil {
+		if err := set("set-volume", id, c.Values["volume"]+"%"); err != nil {
 			return nil, err
 		}
 	}
 	if c.Changed("mute") {
-		return nil, set("set-"+kind+"-mute", c.Values["device"], map[string]string{On: "1", Off: "0"}[c.Values["mute"]])
+		return nil, set("set-mute", id, map[string]string{On: "1", Off: "0"}[c.Values["mute"]])
 	}
 	return nil, nil
 }
