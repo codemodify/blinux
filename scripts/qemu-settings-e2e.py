@@ -129,7 +129,8 @@ class Settings:
             self.guest("pacman -Q " + package)
         self.same("systemctl get-default", "graphical.target" if self.distro.get("start") == "graphical" else "multi-user.target")
         self.same("systemctl --failed --plain --no-legend", "")
-        self.guest("locale -a | grep -qi '^fr_FR.utf8$'")
+        # Only English is built (design.md goal 6).
+        self.guest("locale -a | grep -qi '^en_US.utf8$' && ! locale -a | grep -qi '^fr_FR'")
         self.guest("nft list table inet system_config | grep -q 'policy drop'")
         for area in json.loads(self.guest("system-config --json")):
             if area["id"] not in ("sound", "apps"):  # these belong to a user's session
@@ -140,8 +141,9 @@ class Settings:
         self.same("readlink -f /etc/localtime; date '+%Y-%m-%d %H'", "/usr/share/zoneinfo/Europe/Paris\n2027-03-04 05")
         self.guest("system-config set time automatic=on")
         self.guest("systemctl is-active systemd-timesyncd")
-        self.guest("system-config set language language=fr_FR.UTF-8 keyboard=fr")
-        self.same("grep LANG= /etc/locale.conf; grep KEYMAP= /etc/vconsole.conf", "LANG=fr_FR.UTF-8\nKEYMAP=fr")
+        self.fails("system-config set language language=fr_FR.UTF-8", "not one of the choices")
+        self.guest("system-config set language keyboard=fr")
+        self.same("grep LANG= /etc/locale.conf; grep KEYMAP= /etc/vconsole.conf", "LANG=en_US.UTF-8\nKEYMAP=fr")
         self.guest("system-config undo")
         self.same("grep LANG= /etc/locale.conf; grep KEYMAP= /etc/vconsole.conf", "LANG=en_US.UTF-8\nKEYMAP=us")
         self.fails("system-config set language keyboard=nonsense", "not one of the choices")

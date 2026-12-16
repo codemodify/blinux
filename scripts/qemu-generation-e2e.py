@@ -110,7 +110,7 @@ class Harness:
             raise RuntimeError(f"{self.phase}: guest command failed ({code}): " + stderr.decode(errors="replace")[-4000:])
         return stdout
 
-    def check(self, *args, data=None, timeout=120):
+    def tool(self, *args, data=None, timeout=120):
         """One of the checks of tests/guest, inside the machine; it must pass."""
         code, stdout, stderr = self.vm.check(*args, data=data, timeout=timeout)
         if code:
@@ -139,15 +139,15 @@ class Harness:
             self.download(remote, name, optional=True)
 
     def mirror(self, date):
-        self.check("mirror", archive_mirror(date))
+        self.tool("mirror", archive_mirror(date))
 
     def snapshot(self, mode, name):
-        data = json.loads(self.check("snapshot", mode, self.args.user, self.marker))
+        data = json.loads(self.tool("snapshot", mode, self.args.user, self.marker))
         self.write_json(name, data)
         return data
 
     def check_password(self):
-        print(self.check("password", self.args.user, data=(self.password + "\n").encode()).decode().strip())
+        print(self.tool("password", self.args.user, data=(self.password + "\n").encode()).decode().strip())
 
     def wait_healthy(self):
         deadline = time.monotonic() + self.args.boot_timeout
@@ -172,7 +172,7 @@ class Harness:
         self.wait_healthy()
 
     def check(self, slot, name):
-        result = json.loads(self.check("installed", "--user", self.args.user, "--slot", slot, timeout=180))
+        result = json.loads(self.tool("installed", "--user", self.args.user, "--slot", slot, timeout=180))
         self.write_json(name, result)
         return result
 
@@ -197,7 +197,7 @@ class Harness:
 
     def check_slot_secrets(self, slot):
         """The read-only system copy must not contain any password hash."""
-        self.check("slot-secrets", slot)
+        self.tool("slot-secrets", slot)
 
     def artifacts(self):
         try:
@@ -217,13 +217,13 @@ class Harness:
         self.write_json("fixtures.json", {"baseline": str(self.args.baseline_date), "update": str(self.args.update_date),
                                          "user": self.args.user, "iso": str(self.args.iso), "iso_sha256": sha256(self.args.iso)})
         self.vm.wait(self.args.boot_timeout)
-        self.check("machine")
+        self.tool("machine")
 
         self.note("fresh-arch-install")
         self.logged(["/usr/bin/baseline-install", "--disk", "/dev/vda", "--user", self.args.user,
                      "--yes", "--password-stdin", *(["--encrypt"] if self.args.encrypt else [])], "install.log",
                     stdin=(self.password + "\n").encode(), timeout=self.args.install_timeout)
-        self.write_json("retained-cache.json", json.loads(self.check("copy-cache", data=self.password.encode() if self.args.encrypt else b"", timeout=300)))
+        self.write_json("retained-cache.json", json.loads(self.tool("copy-cache", data=self.password.encode() if self.args.encrypt else b"", timeout=300)))
 
         self.note("first-boot-slot-a")
         self.boot_disk("installer")
