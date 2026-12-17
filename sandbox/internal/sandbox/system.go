@@ -28,7 +28,7 @@ var installedPackages = func(pkgs []string) error {
 // confirmed first, as for any app; a default app of the system is added without asking.
 func (m *Manager) addSystem(name string, profile *Profile, access []string, ask bool) error {
 	if access == nil {
-		access = profile.Access
+		access = defaultAccess()
 	}
 	p, err := accessPermissions(access)
 	if err != nil {

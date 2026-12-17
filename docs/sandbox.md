@@ -16,16 +16,24 @@ certification or a guarantee that every Arch package works in confinement.
 
 ```bash
 baseline-sandbox apps                  # apps with a ready-made profile
-baseline-sandbox add firefox           # shows its access, asks once, installs
+baseline-sandbox add chromium          # shows its access, asks once, installs
 baseline-sandbox add gimp --access screen,graphics,pictures
+baseline-sandbox add firefox --with sound,notifications
+baseline-sandbox new tools --without screen,graphics,downloads
 baseline-sandbox open firefox https://archlinux.org
 ```
 
 `add` makes an environment with the app's name. A profile in
 `/usr/share/baseline/apps.d/NAME.json` (or `/etc/baseline/apps.d`, which wins) lists its
-packages, the access it needs, names it may own on the session bus, and its limits.
-Without a profile, an app with a window is offered the screen and graphics, and
-nothing else; `--access` chooses. Letters and graphics drivers are added with them.
+packages, the access it was made for, names it may own on the session bus, and its limits.
+Every sandbox, an app's or an empty one from `new`, starts with the same access: the
+internet and the local network, the screen with graphics acceleration, and the
+Downloads folder (the owner, 2026-12-17, choosing each). Sound and the microphone,
+notifications, the other folders and this machine's own services start off.
+`--access LIST` gives only what it names (`none` for nothing), `--with LIST` the default
+and what it names, `--without LIST` the default but what it names; `grant`, `revoke` and `network`, or
+Settings, change it later. Letters and graphics drivers are added with the screen and
+graphics.
 
 Ready-made profiles: Celluloid, Chromium, Code, Firefox, GIMP, Inkscape, KeePassXC,
 LibreOffice, Papers, Signal, Telegram and Thunderbird. Each was installed and opened in
@@ -117,11 +125,12 @@ baseline-sandbox --yes --copy-grants clone tools trusted-copy
 
 Clones copy internal software, configuration, data and credentials independently.
 Copied external grants still refer to the same host folders; those folders are
-not copied. Declining copied grants restores the offline/default restrictions.
+not copied. Declining copied grants gives the clone the default access.
 
 ## Permissions
 
-Programs start **offline**, with a private writable home and XDG state/cache,
+Programs start with the access their sandbox was given (the default above, unless chosen),
+with a private writable home and XDG state/cache,
 read-only installed software, isolated process/IPC/network namespaces, a syscall
 filter and no host-session bus. They run as UID/GID 1000 inside their namespace,
 with no capabilities and `no_new_privs`. Shells have exactly the same permissions

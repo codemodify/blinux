@@ -13,11 +13,13 @@ import (
 )
 
 const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
-  add APP [--access LIST]      Install an app in its own environment, with its access
+  add APP [--access|--with|--without LIST]
+                               Install an app in its own environment
   apps                         List the apps with a ready-made profile
   defaults                     Add the system's default apps that are not added yet
   open NAME [FILE|URL...]      Start an app as the launcher does
-  new NAME                     Create a minimal Arch environment
+  new NAME [--access|--with|--without LIST]
+                               Create a minimal Arch environment
   list                         List environments
   install NAME PACKAGE...      Reviewed install plus coherent full upgrade
   update NAME | update --all   Reviewed full upgrade
@@ -36,13 +38,15 @@ const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
   network NAME offline|internet[,local][,host]
   limits NAME MEMORY [CPU TASKS]   Such as 4G or 50%, 200 (percent of one CPU), 512
 
-LIST for --access: internet,local,screen,graphics,sound,notifications,downloads,
-documents,pictures,music,videos, or none.
+A new environment may use internet,local,screen,graphics,downloads. --access LIST
+gives exactly LIST, --with LIST adds to these, --without LIST takes from them. LIST:
+internet,local,screen,graphics,sound,notifications,downloads,documents,pictures,
+music,videos, or none. grant, revoke and network change it later.
 
 Global --yes explicitly approves displayed mutation/stop plans. Clone additionally
 requires --copy-grants or --no-copy-grants in non-interactive mode (before clone).
 Each environment is one trust boundary; its programs share granted access.
-Default: offline, private data, read-only software, no host-session bus.
+Always: private data, read-only software, no host-session bus.
 Audio includes recording. Wayland/GPU access does not grant portals.
 Legacy ~/.baseline/sandbox trees are not loaded or automatically migrated.
 `
@@ -110,16 +114,14 @@ func Main(args []string) error {
 	}
 	switch command {
 	case "add":
-		var access []string
-		if len(args) == 3 && args[1] == "--access" {
-			access = []string{}
-			if args[2] != "none" {
-				access = strings.Split(args[2], ",")
-			}
-		} else if len(args) != 1 {
-			return errors.New("add requires APP [--access LIST]")
+		rest, access, err := chooseAccess(args)
+		if err != nil {
+			return err
 		}
-		return m.add(args[0], access)
+		if len(rest) != 1 {
+			return errors.New("add requires APP [--access|--with|--without LIST]")
+		}
+		return m.add(rest[0], access)
 	case "defaults":
 		if err = require(0); err != nil {
 			return err
@@ -132,9 +134,9 @@ func Main(args []string) error {
 				return err
 			}
 			if !p.System {
-				fmt.Fprintf(m.Out, "%s\t%s\t%s\n", n, p.Title, describeAccess(p.Access))
+				fmt.Fprintf(m.Out, "%s\t%s\t%s\n", n, p.Title, describeAccess(defaultAccess()))
 			} else if installedPackages(p.Packages) == nil { // the system's, and here
-				fmt.Fprintf(m.Out, "%s\t%s\t%s\tsystem\n", n, p.Title, describeAccess(p.Access))
+				fmt.Fprintf(m.Out, "%s\t%s\t%s\tsystem\n", n, p.Title, describeAccess(defaultAccess()))
 			}
 		}
 		return nil
@@ -149,10 +151,14 @@ func Main(args []string) error {
 		}
 		return m.limits(args[0], args[1:])
 	case "new":
-		if err = require(1); err != nil {
+		rest, access, err := chooseAccess(args)
+		if err != nil {
 			return err
 		}
-		return m.packageOperation(args[0], "new", nil)
+		if len(rest) != 1 {
+			return errors.New("new requires NAME [--access|--with|--without LIST]")
+		}
+		return m.create(rest[0], access)
 	case "list":
 		if err = require(0); err != nil {
 			return err
@@ -390,7 +396,9 @@ func (m *Manager) clone(src, dst string) error {
 	meta.Previous = ""
 	meta.Launchers = nil
 	if !copyGrants {
-		meta.Permissions = freshPermissions()
+		if meta.Permissions, err = accessPermissions(defaultAccess()); err != nil {
+			return err
+		}
 	}
 	if err = writeJSON(filepath.Join(work, "metadata.json"), meta); err != nil {
 		return err

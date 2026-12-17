@@ -47,7 +47,9 @@ func TestSystemApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta, err := m.read("mail")
-	if err != nil || !meta.System || meta.Permissions.Network != "internet" || !meta.Permissions.Wayland || len(meta.Permissions.Folders) != 1 {
+	// Every sandbox starts with the default access, whatever its profile says.
+	if err != nil || !meta.System || meta.Permissions.Network != "internet,local" || !meta.Permissions.Wayland || !meta.Permissions.GPU ||
+		meta.Permissions.Audio || meta.Permissions.Notifications || len(meta.Permissions.Folders) != 1 {
 		t.Fatalf("%+v %v", meta, err)
 	}
 	if exists(m.dir("music")) || exists(m.dir("web")) {

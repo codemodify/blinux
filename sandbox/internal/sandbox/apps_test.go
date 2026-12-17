@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -228,6 +229,27 @@ func TestLinksStayInTheSandbox(t *testing.T) {
 	for _, name := range []string{"evil", "up", "loop"} {
 		if b, err := readWithin(root, name); err == nil {
 			t.Error(name, string(b))
+		}
+	}
+}
+
+func TestChooseAccess(t *testing.T) {
+	for _, c := range []struct {
+		args, rest, access []string
+		fails              bool
+	}{
+		{args: []string{"web"}, rest: []string{"web"}},
+		{args: []string{"web", "--access", "none"}, rest: []string{"web"}, access: []string{}},
+		{args: []string{"web", "--without", "downloads,local"}, rest: []string{"web"}, access: []string{"internet", "screen", "graphics"}},
+		{args: []string{"web", "--without", "none"}, rest: []string{"web"}, access: []string{"internet", "local", "screen", "graphics", "downloads"}},
+		{args: []string{"web", "--with", "sound,notifications"}, rest: []string{"web"},
+			access: []string{"internet", "local", "screen", "graphics", "sound", "notifications", "downloads"}},
+		{args: []string{"web", "--access", "sound,screen"}, rest: []string{"web"}, access: []string{"screen", "sound"}},
+		{args: []string{"web", "--without", "camera"}, fails: true},
+	} {
+		rest, access, err := chooseAccess(c.args)
+		if (err != nil) != c.fails || !slices.Equal(rest, c.rest) || !slices.Equal(access, c.access) || (c.access != nil) != (access != nil) {
+			t.Errorf("%q: %q %q %v", c.args, rest, access, err)
 		}
 	}
 }

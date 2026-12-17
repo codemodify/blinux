@@ -19,7 +19,9 @@ import (
 type Profile struct {
 	Title    string   `json:"title"`
 	Packages []string `json:"packages"`
-	Access   []string `json:"access"`
+	// Access is what the app was made for. It is not what it gets: every sandbox
+	// starts with the same access (defaultAccess).
+	Access []string `json:"access"`
 	// Own lists names the app may take on the session bus, so that starting it
 	// again reaches the running copy.
 	Own []string `json:"own,omitempty"`
@@ -143,6 +145,48 @@ var accessWords = []struct{ word, says string }{
 	{"videos", "your Videos folder"},
 }
 
+// defaultAccess is what every sandbox starts with: the network, windows with graphics
+// acceleration, and the Downloads folder (the owner, 2026-12-17, choosing each).
+// Sound, notifications and the other folders are turned on when wanted: --access here,
+// or later grant, network or Settings.
+func defaultAccess() []string {
+	return []string{"internet", "local", "screen", "graphics", "downloads"}
+}
+
+// chooseAccess reads [--access LIST | --with LIST | --without LIST] after the other
+// arguments: exactly LIST, the default and LIST, or the default but LIST. The access
+// is nil when none is given: the default.
+func chooseAccess(args []string) (rest, access []string, err error) {
+	n := len(args)
+	if n < 2 || !slices.Contains([]string{"--access", "--with", "--without"}, args[n-2]) {
+		return args, nil, nil
+	}
+	flag, list, rest := args[n-2], args[n-1], args[:n-2]
+	words := []string{}
+	if list != "none" {
+		words = strings.Split(list, ",")
+	}
+	for _, w := range words {
+		if !slices.ContainsFunc(accessWords, func(a struct{ word, says string }) bool { return a.word == w }) {
+			return nil, nil, fmt.Errorf("unknown access %q", w)
+		}
+	}
+	access = []string{}
+	for _, a := range accessWords { // in the usual order
+		on := slices.Contains(words, a.word)
+		switch flag {
+		case "--with":
+			on = on || slices.Contains(defaultAccess(), a.word)
+		case "--without":
+			on = !on && slices.Contains(defaultAccess(), a.word)
+		}
+		if on {
+			access = append(access, a.word)
+		}
+	}
+	return rest, access, nil
+}
+
 func describeAccess(words []string) string {
 	var says []string
 	for _, a := range accessWords {
@@ -227,17 +271,6 @@ func userFolder(word string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-// guessAccess proposes access for an app without a profile from what it brings along.
-func guessAccess(plan Plan) []string {
-	for _, c := range plan.Add {
-		switch c.Name {
-		case "gtk3", "gtk4", "qt5-base", "qt6-base", "sdl2-compat", "sdl3", "wayland":
-			return []string{"screen", "graphics"}
-		}
-	}
-	return nil
-}
-
 // needs is what an app without a profile does not bring: letters and graphics drivers.
 func needs(access []string) []string {
 	var out []string
@@ -250,8 +283,22 @@ func needs(access []string) []string {
 	return out
 }
 
-// errGuessed stops an installation to begin again with the guessed access.
-var errGuessed = errors.New("access was guessed")
+// create makes an empty environment with the given access, nil for the default.
+func (m *Manager) create(name string, access []string) error {
+	if access == nil {
+		access = defaultAccess()
+	}
+	return m.change(name, "new", needs(access), func(plan Plan, meta *Metadata) (string, error) {
+		p, err := accessPermissions(access)
+		if err != nil {
+			return "", err
+		}
+		meta.Permissions = p
+		m.showPlan(name, plan)
+		fmt.Fprintf(m.Out, "It may use: %s.\n", describeAccess(access))
+		return "Apply this complete package plan?", nil
+	})
+}
 
 // add installs an app in an environment of its own, asking once.
 func (m *Manager) add(name string, access []string) error {
@@ -262,21 +309,11 @@ func (m *Manager) add(name string, access []string) error {
 	if profile != nil && profile.System {
 		return m.addSystem(name, profile, access, true)
 	}
-	if profile == nil {
-		if access == nil {
-			err = m.change(name, "new", []string{name}, func(plan Plan, _ *Metadata) (string, error) {
-				access = guessAccess(plan)
-				return "", errGuessed
-			})
-			if !errors.Is(err, errGuessed) {
-				return err
-			}
-			fmt.Fprintf(m.Out, "Baseline has no profile for %s. This access is proposed from its packages; add more with --access.\n", name)
-		}
-		profile = &Profile{Title: name, Packages: append([]string{name}, needs(access)...), Access: access}
-	}
 	if access == nil {
-		access = profile.Access
+		access = defaultAccess()
+	}
+	if profile == nil {
+		profile = &Profile{Title: name, Packages: append([]string{name}, needs(access)...)}
 	}
 	if _, err = accessPermissions(access); err != nil {
 		return err

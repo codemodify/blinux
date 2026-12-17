@@ -8,12 +8,12 @@ A named sandbox can hold multiple applications and their official Arch dependenc
 
 Sandbox management must work from the terminal without the desktop. Apps and sandbox state reside on the persistent data partition. The user's no-per-app-VM constraint remains in force.
 
-## Selected default permissions: A — explicit access
+## Selected default permissions: chosen one by one, each can be changed
 
-The user selected A after briefly selecting B. The current choice is **programs start offline**, with Internet or local-network access granted explicitly per sandbox. Do not implement Internet access by default based on the superseded B answer.
+The owner, 2026-12-17, replacing the earlier choice A (programs start offline): "allow everything by default, user can override as cli flag to turn off everything or selectively each flag, or from the GUI to do the same, but all on by default, I want this to be smooth user experience". Asked option by option the same day, the owner chose what starts on: the internet, the local network, the screen, graphics acceleration and the Downloads folder. Off: this machine's own services, sound and the microphone, notifications, and the Documents, Pictures, Music and Videos folders. Every new sandbox gets the ones that start on; `--access`, `--with` and `--without` choose at creation, `grant`/`revoke`/`network` and Settings later.
 
 - Each sandbox has private writable home/configuration/data and protected installed software. Normal execution uses read-only installed software; the managed installer changes it.
-- Host folders and devices require explicit grants. Do not expose the whole host home, runtime directory, package cache/keyring or unrestricted desktop communication by default.
+- The Downloads folder is granted by default; other host folders and devices require explicit grants. Do not expose the whole host home, runtime directory, package cache/keyring or unrestricted desktop communication by default.
 - Network grants apply to every app and shell in that named sandbox and are saved with its permissions. Internet access and access to host services/local-network resources are distinct grants.
 - The managed installation process can download official Arch packages even when the sandbox's ordinary programs have no network access. This does not grant network access to those programs or require exposing the host network to package scripts.
 - Do not automatically publish sandbox service ports to the host. Desktop communication must be filtered according to granted access.
@@ -76,7 +76,7 @@ Background processes belong to the sandbox's same permissions, resource accounti
 
 ## Selected clone permission handling
 
-On each clone, show the source's external-access grants and ask whether to copy them. An affirmative choice copies those grants; declining gives the clone default restrictions (offline, without host-folder/device grants). Do not copy external access implicitly. Both choices retain the already selected complete copy of internal software, configuration, credentials and data.
+On each clone, show the source's external-access grants and ask whether to copy them. An affirmative choice copies those grants; declining gives the clone the default access. Do not copy external access implicitly. Both choices retain the already selected complete copy of internal software, configuration, credentials and data.
 
 Copied host-folder grants still reference the original host folders; their contents are not duplicated, so both sandboxes may access the same external files. A non-interactive interface must require an explicit choice rather than silently inheriting permissions. Exact flags and prompt formatting are engineering details.
 

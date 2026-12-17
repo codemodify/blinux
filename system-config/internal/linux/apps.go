@@ -19,14 +19,43 @@ func (apps) About() Area {
 // addApp begins the action that installs an app with a ready-made profile.
 const addApp = "add-"
 
-// access that is offered for an app without a profile, in the tool's words. An app
-// with a window needs the first two.
+// access that a new sandbox may have, in the tool's words, and whether it starts on: as
+// the tool's default (the owner, 2026-12-17). Each can be turned on or off.
 var access = []struct{ word, title, start string }{
 	{"screen", "May use the screen", On}, {"graphics", "May use graphics acceleration", On},
-	{"internet", "May use the internet", ""}, {"local", "May use the local network", ""},
+	{"internet", "May use the internet", On}, {"local", "May use the local network", On},
 	{"sound", "May use sound and the microphone", ""}, {"notifications", "May show notifications", ""},
-	{"downloads", "May use the Downloads folder", ""}, {"documents", "May use the Documents folder", ""},
+	{"downloads", "May use the Downloads folder", On}, {"documents", "May use the Documents folder", ""},
 	{"pictures", "May use the Pictures folder", ""}, {"music", "May use the Music folder", ""}, {"videos", "May use the Videos folder", ""},
+}
+
+// accessFields are the switches for a new sandbox's access.
+func accessFields() []Field {
+	var out []Field
+	for _, a := range access {
+		out = append(out, Field{ID: a.word, Title: a.title, Kind: Switch, Default: a.start})
+	}
+	return out
+}
+
+// accessArgs gives the tool the access that was chosen: nothing when it was not
+// spoken of, so the tool's default holds.
+func accessArgs(values Values) []string {
+	said, words := false, []string{}
+	for _, a := range access {
+		value, ok := values[a.word]
+		said = said || ok
+		if value == On {
+			words = append(words, a.word)
+		}
+	}
+	if !said {
+		return nil
+	}
+	if len(words) == 0 {
+		return []string{"--access", "none"}
+	}
+	return []string{"--access", strings.Join(words, ",")}
 }
 
 const sandboxTool = "baseline-sandbox"
@@ -50,7 +79,8 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		{ID: "system", Title: "Part of the system", Help: "Installed and updated with the system", Kind: Switch, ReadOnly: true},
 		{ID: "network", Title: "Network", Kind: Choice, Required: true, Options: Titled("offline", "None", "internet", "Internet",
 			"internet,local", "Internet and the local network", "internet,local,host", "Everything, this machine included")}},
-		Actions: []Action{{ID: "new", Title: "Create an empty sandbox", Long: true, Fields: []Field{{ID: "name", Title: "Name", Kind: Text, Required: true}}}}}
+		Actions: []Action{{ID: "new", Title: "Create an empty sandbox", Long: true,
+			Fields: append([]Field{{ID: "name", Title: "Name", Kind: Text, Required: true}}, accessFields()...)}}}
 	// The access an app needs is shown and approved once, here.
 	ready, err := p.h.Run(ctx, "", sandboxTool, "apps")
 	if err != nil {
@@ -76,9 +106,7 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 	}
 	other := Action{ID: "add", Title: "Install another app", Long: true, Fields: []Field{
 		{ID: "name", Title: "Arch package", Kind: Text, Required: true}}}
-	for _, a := range access {
-		other.Fields = append(other.Fields, Field{ID: a.word, Title: a.title, Kind: Switch, Default: a.start})
-	}
+	other.Fields = append(other.Fields, accessFields()...)
 	s.Actions = append(append(offers, other), s.Actions...)
 	for _, g := range grants {
 		s.Fields = append(s.Fields, Field{ID: g.field, Title: g.title, Help: g.help, Kind: Switch})
@@ -193,23 +221,9 @@ func (p apps) Apply(ctx context.Context, c Change) (*Request, error) {
 	target := "/mnt/" + filepath.Base(folder)
 	switch c.Action {
 	case "add":
-		// Without a word about access, the tool proposes it from the app's packages.
-		args, said, words := []string{"add", c.Values["name"]}, false, []string{}
-		for _, a := range access {
-			value, ok := c.Values[a.word]
-			said = said || ok
-			if value == On {
-				words = append(words, a.word)
-			}
-		}
-		if len(words) > 0 {
-			args = append(args, "--access", strings.Join(words, ","))
-		} else if said {
-			args = append(args, "--access", "none")
-		}
-		return nil, run(args...)
+		return nil, run(append([]string{"add", c.Values["name"]}, accessArgs(c.Values)...)...)
 	case "new":
-		return nil, run("new", c.Values["name"])
+		return nil, run(append([]string{"new", c.Values["name"]}, accessArgs(c.Values)...)...)
 	case "install":
 		return nil, run(append([]string{"install", c.Key}, packages...)...)
 	case "uninstall":
