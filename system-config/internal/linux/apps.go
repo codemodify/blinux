@@ -24,7 +24,8 @@ const addApp = "add-"
 var access = []struct{ word, title, start string }{
 	{"screen", "May use the screen", On}, {"graphics", "May use graphics acceleration", On},
 	{"internet", "May use the internet", On}, {"local", "May use the local network", On},
-	{"sound", "May use sound and the microphone", ""}, {"notifications", "May show notifications", ""},
+	{"sound", "May play sound", On}, {"microphone", "May use the microphone", On},
+	{"notifications", "May show notifications", ""},
 	{"downloads", "May use the Downloads folder", On}, {"documents", "May use the Documents folder", ""},
 	{"pictures", "May use the Pictures folder", ""}, {"music", "May use the Music folder", ""}, {"videos", "May use the Videos folder", ""},
 }
@@ -63,7 +64,8 @@ const sandboxTool = "baseline-sandbox"
 // grants by field, as the tool names them.
 var grants = []struct{ field, name, title, help string }{
 	{"screen", "wayland", "Screen", ""},
-	{"sound", "audio", "Sound", "Includes the microphone"},
+	{"sound", "audio", "Sound", "Playing sound"},
+	{"microphone", "microphone", "Microphone", "Recording, of the microphone and of what other apps play"},
 	{"graphics", "gpu", "Graphics acceleration", ""},
 	{"notifications", "notifications", "Notifications", ""},
 }

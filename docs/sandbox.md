@@ -27,9 +27,11 @@ baseline-sandbox open firefox https://archlinux.org
 `/usr/share/baseline/apps.d/NAME.json` (or `/etc/baseline/apps.d`, which wins) lists its
 packages, the access it was made for, names it may own on the session bus, and its limits.
 Every sandbox, an app's or an empty one from `new`, starts with the same access: the
-internet and the local network, the screen with graphics acceleration, and the
-Downloads folder (the owner, 2026-12-17, choosing each). Sound and the microphone,
-notifications, the other folders and this machine's own services start off.
+internet and the local network, the screen with graphics acceleration, sound, the
+microphone, and the Downloads folder (the owner, 2026-12-17, choosing each).
+Notifications, the other folders and this machine's own services start off. Sound
+without the microphone plays and records nothing: the sandbox reaches the sound server
+on a socket of its own that refuses recording (`sandbox/pipewire/baseline-sound-only.conf`).
 `--access LIST` gives only what it names (`none` for nothing), `--with LIST` the default
 and what it names, `--without LIST` the default but what it names; `grant`, `revoke` and `network`, or
 Settings, change it later. Letters and graphics drivers are added with the screen and
@@ -182,8 +184,9 @@ symlinks and passed by descriptor to bubblewrap. Permissions apply to all
 programs in that named environment.
 
 Wayland grants only the selected session socket; X11 is not exposed. Audio grants
-the PulseAudio/PipeWire compatibility socket and includes recording/microphone
-access. GPU grants only render nodes and the description of those cards in `/sys`, not
+the PulseAudio/PipeWire compatibility socket for playing only: its `sound-only`
+socket, where pipewire-pulse refuses every recording stream. Microphone grants the
+usual socket, which records (the microphone, and what other programs play) and plays. GPU grants only render nodes and the description of those cards in `/sys`, not
 primary/KMS device nodes. Notifications
 grants a filtered D-Bus proxy for `org.freedesktop.Notifications`, not an
 unrestricted session or system bus. Without a sound service

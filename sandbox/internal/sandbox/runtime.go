@@ -398,13 +398,18 @@ func runtimeMain(path string) (retErr error) {
 			args = append(args, "--ro-bind", look, "/run/baseline-look", "--setenv", "XDG_CONFIG_DIRS", "/run/baseline-look:/etc/xdg")
 		}
 	}
-	if r.Permissions.Audio {
+	if r.Permissions.Audio || r.Permissions.Microphone {
+		// Without the microphone, the sound server's socket that refuses recording
+		// (pipewire/baseline-sound-only.conf). The microphone comes with playing.
 		sock := filepath.Join(r.Runtime, "pulse/native")
+		if !r.Permissions.Microphone {
+			sock = filepath.Join(r.Runtime, "pulse/sound-only")
+		}
 		st, err := os.Stat(sock)
 		if err == nil && st.Mode()&os.ModeSocket != 0 {
 			args = append(args, "--ro-bind", sock, "/run/user/1000/pulse/native", "--setenv", "PULSE_SERVER", "unix:/run/user/1000/pulse/native")
 		} else {
-			fmt.Fprintln(os.Stderr, "baseline-sandbox: this session has no sound service; starting without sound")
+			fmt.Fprintln(os.Stderr, "baseline-sandbox: this session's sound service has no", filepath.Base(sock), "socket; starting without sound")
 		}
 	}
 	if r.Permissions.GPU {

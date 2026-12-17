@@ -136,7 +136,8 @@ var accessWords = []struct{ word, says string }{
 	{"local", "the local network"},
 	{"screen", "the screen"},
 	{"graphics", "graphics acceleration"},
-	{"sound", "sound and the microphone"},
+	{"sound", "sound"},
+	{"microphone", "the microphone"},
 	{"notifications", "notifications"},
 	{"downloads", "your Downloads folder"},
 	{"documents", "your Documents folder"},
@@ -146,11 +147,11 @@ var accessWords = []struct{ word, says string }{
 }
 
 // defaultAccess is what every sandbox starts with: the network, windows with graphics
-// acceleration, and the Downloads folder (the owner, 2026-12-17, choosing each).
-// Sound, notifications and the other folders are turned on when wanted: --access here,
-// or later grant, network or Settings.
+// acceleration, sound and the microphone, and the Downloads folder (the owner,
+// 2026-12-17, choosing each). Notifications and the other folders are turned on when
+// wanted: --access here, or later grant, network or Settings.
 func defaultAccess() []string {
-	return []string{"internet", "local", "screen", "graphics", "downloads"}
+	return []string{"internet", "local", "screen", "graphics", "sound", "microphone", "downloads"}
 }
 
 // chooseAccess reads [--access LIST | --with LIST | --without LIST] after the other
@@ -216,6 +217,8 @@ func accessPermissions(words []string) (Permissions, error) {
 			p.GPU = true
 		case "sound":
 			p.Audio = true
+		case "microphone":
+			p.Microphone = true
 		case "notifications":
 			p.Notifications = true
 		case "downloads", "documents", "pictures", "music", "videos":

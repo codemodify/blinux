@@ -33,21 +33,21 @@ const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
   stop NAME                    Graceful stop (no SIGKILL)
   permissions NAME             Show persistent permissions
   grant NAME folder SOURCE /mnt/NAME [--write]
-  grant NAME wayland|audio|gpu|notifications
-  revoke NAME folder /mnt/NAME | revoke NAME wayland|audio|gpu|notifications
+  grant NAME wayland|audio|microphone|gpu|notifications
+  revoke NAME folder /mnt/NAME | revoke NAME wayland|audio|microphone|gpu|notifications
   network NAME offline|internet[,local][,host]
   limits NAME MEMORY [CPU TASKS]   Such as 4G or 50%, 200 (percent of one CPU), 512
 
-A new environment may use internet,local,screen,graphics,downloads. --access LIST
+A new environment may use internet,local,screen,graphics,sound,microphone,downloads. --access LIST
 gives exactly LIST, --with LIST adds to these, --without LIST takes from them. LIST:
-internet,local,screen,graphics,sound,notifications,downloads,documents,pictures,
-music,videos, or none. grant, revoke and network change it later.
+internet,local,screen,graphics,sound,microphone,notifications,downloads,documents,
+pictures,music,videos, or none. grant, revoke and network change it later.
 
 Global --yes explicitly approves displayed mutation/stop plans. Clone additionally
 requires --copy-grants or --no-copy-grants in non-interactive mode (before clone).
 Each environment is one trust boundary; its programs share granted access.
 Always: private data, read-only software, no host-session bus.
-Audio includes recording. Wayland/GPU access does not grant portals.
+Audio is playing sound; the microphone, recording. Wayland/GPU access does not grant portals.
 Legacy ~/.baseline/sandbox trees are not loaded or automatically migrated.
 `
 
@@ -484,9 +484,8 @@ func (m *Manager) permission(name, op string, args []string) error {
 			meta.Permissions.Wayland = grant
 		case "audio":
 			meta.Permissions.Audio = grant
-			if grant {
-				fmt.Fprintln(m.Out, "Audio includes microphone/recording access.")
-			}
+		case "microphone":
+			meta.Permissions.Microphone = grant
 		case "gpu":
 			meta.Permissions.GPU = grant
 		case "folder":

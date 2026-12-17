@@ -61,6 +61,8 @@ package_baseline-sandbox() {
   depends=(bubblewrap libseccomp nftables pacman slirp4netns systemd xdg-dbus-proxy)
   install -Dm755 -t "$pkgdir/usr/lib/baseline" "$srcdir/baseline-sandbox" "$srcdir/baseline-sandbox-init"
   install -Dm644 -t "$pkgdir/usr/share/baseline/apps.d" "$BASELINE_SOURCE"/sandbox/apps.d/*.json
+  # Sound without the microphone (read by pipewire-pulse, where a desktop has it)
+  install -Dm644 -t "$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d" "$BASELINE_SOURCE/sandbox/pipewire/baseline-sound-only.conf"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" "$BASELINE_SOURCE/sandbox/systemd/user/baseline-sandbox-defaults.service"
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
   ln -s ../baseline-sandbox-defaults.service "$pkgdir/usr/lib/systemd/user/default.target.wants/baseline-sandbox-defaults.service"

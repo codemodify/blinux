@@ -240,10 +240,11 @@ func TestChooseAccess(t *testing.T) {
 	}{
 		{args: []string{"web"}, rest: []string{"web"}},
 		{args: []string{"web", "--access", "none"}, rest: []string{"web"}, access: []string{}},
-		{args: []string{"web", "--without", "downloads,local"}, rest: []string{"web"}, access: []string{"internet", "screen", "graphics"}},
-		{args: []string{"web", "--without", "none"}, rest: []string{"web"}, access: []string{"internet", "local", "screen", "graphics", "downloads"}},
-		{args: []string{"web", "--with", "sound,notifications"}, rest: []string{"web"},
-			access: []string{"internet", "local", "screen", "graphics", "sound", "notifications", "downloads"}},
+		{args: []string{"web", "--without", "downloads,local,microphone"}, rest: []string{"web"}, access: []string{"internet", "screen", "graphics", "sound"}},
+		{args: []string{"web", "--without", "none"}, rest: []string{"web"},
+			access: []string{"internet", "local", "screen", "graphics", "sound", "microphone", "downloads"}},
+		{args: []string{"web", "--with", "notifications,music"}, rest: []string{"web"},
+			access: []string{"internet", "local", "screen", "graphics", "sound", "microphone", "notifications", "downloads", "music"}},
 		{args: []string{"web", "--access", "sound,screen"}, rest: []string{"web"}, access: []string{"screen", "sound"}},
 		{args: []string{"web", "--without", "camera"}, fails: true},
 	} {

@@ -31,7 +31,8 @@ type Permissions struct {
 	Network       string  `json:"network"`
 	Folders       []Grant `json:"folders,omitempty"`
 	Wayland       bool    `json:"wayland,omitempty"`
-	Audio         bool    `json:"audio,omitempty"`
+	Audio         bool    `json:"audio,omitempty"` // playing sound
+	Microphone    bool    `json:"microphone,omitempty"`
 	GPU           bool    `json:"gpu,omitempty"`
 	Notifications bool    `json:"notifications,omitempty"`
 }
