@@ -6,3 +6,8 @@ bubblewrap
 
 # Go, to run the system's scripts, which are written in Go Script (gos)
 go
+
+# Checking a new system copy in a virtual machine before it is used
+qemu-system-x86
+qemu-img
+edk2-ovmf
