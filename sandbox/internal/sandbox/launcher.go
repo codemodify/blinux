@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The desktop's launcher shows apps from sandboxes that may use the screen. What an
@@ -411,7 +412,7 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 // the sandbox installs into its home, as App Katalog does, appear this way: at this
 // command, and when the sandbox starts a program or a program run in front ends.
 func (m *Manager) export(name string) error {
-	lock, err := m.lock(name)
+	lock, err := m.lockWait(name, 30*time.Second)
 	if err != nil {
 		return err
 	}

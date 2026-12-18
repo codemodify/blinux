@@ -103,6 +103,9 @@ func stopUnits(units []string) error {
 					alive = true
 					continue
 				}
+				if errors.Is(err, syscall.ENODEV) {
+					continue // removed while it was read: empty
+				}
 				if err != nil {
 					return fmt.Errorf("cannot verify cgroup empty: %w", err)
 				}
@@ -170,7 +173,8 @@ func (m *Manager) runWith(name string, args []string, background bool, importDir
 	if len(args) == 0 {
 		return errors.New("run requires a command")
 	}
-	lock, err := m.lock(name)
+	// Two apps started together: the second waits for the first to be started.
+	lock, err := m.lockWait(name, 30*time.Second)
 	if err != nil {
 		return err
 	}

@@ -146,6 +146,20 @@ func (m *Manager) lock(name string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// lockWait is lock for a short operation, such as starting a program: it waits as long
+// as another one holds the sandbox, up to wait.
+func (m *Manager) lockWait(name string, wait time.Duration) (*os.File, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		f, err := m.lock(name)
+		if err == nil || time.Now().After(deadline) || !strings.Contains(err.Error(), "busy") {
+			return f, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func unlock(f *os.File) {
 	if f != nil {
 		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
