@@ -182,6 +182,12 @@ func (m *Manager) runWith(name string, args []string, background bool, importDir
 	if _, err = m.units(name); err != nil {
 		return err
 	}
+	if !meta.System && meta.Permissions.Wayland {
+		// What a program installed into the home since the last start.
+		if err = m.saveWithLaunchers(&meta); err != nil {
+			return err
+		}
+	}
 	id := token()
 	control := filepath.Join(m.Store, ".work", "run-"+id)
 	if err = os.Mkdir(control, 0700); err != nil {
@@ -191,19 +197,15 @@ func (m *Manager) runWith(name string, args []string, background bool, importDir
 	if meta.App != nil {
 		req.Own = meta.App.Own
 	}
-	var only []string
 	if meta.System {
 		req.System = true
-		if meta.App != nil {
-			only = meta.App.Packages
-		}
 		if req.Shared, err = sharedRuntime(req.Runtime, m.unitPrefix(name)); err != nil {
 			return err
 		}
 	}
 	if meta.Permissions.Wayland {
 		// An app that cannot be read has no names.
-		entries, _ := desktopEntries(req.Root, only...)
+		entries, _ := m.sandboxEntries(meta)
 		req.Own = append(append([]string(nil), req.Own...), ownNames(entries)...)
 	}
 	limits := defaultLimits
@@ -305,6 +307,12 @@ func (m *Manager) runWith(name string, args []string, background bool, importDir
 	defer signal.Stop(sigs)
 	select {
 	case err = <-done:
+		if !meta.System && meta.Permissions.Wayland {
+			// What the program installed into the home, as App Katalog does.
+			if e := m.export(name); e != nil {
+				fmt.Fprintln(os.Stderr, "system-sandbox: the launcher's entries:", e)
+			}
+		}
 		return err
 	case <-sigs:
 		stopErr := stopUnits([]string{unit})

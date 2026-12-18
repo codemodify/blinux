@@ -104,6 +104,58 @@ Exec=hidden
 	}
 }
 
+// Apps a program installs into the sandbox's home, as App Katalog does, are shown too,
+// and leave with it.
+func TestLaunchersOfTheHome(t *testing.T) {
+	m := testManager(t)
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	meta := Metadata{Schema: schema, Name: "apps", Generation: "g", Permissions: Permissions{Network: "internet", Wayland: true}}
+	write(t, filepath.Join(m.root(meta), "var/lib/pacman/local/.keep"), "")
+	home := m.home("apps")
+	share := filepath.Join(home, ".local/share")
+	write(t, filepath.Join(share, "applications/appkatalog-codemodify-net-calc-calc.desktop"), "[Desktop Entry]\nType=Application\nName=Calculator\nExec=/home/sandbox/.appkatalog/bin/calc %F\nIcon=appkatalog-codemodify-net-calc\nMimeType=text/x-calc;\n")
+	write(t, filepath.Join(share, "applications/hidden.desktop"), "[Desktop Entry]\nType=Application\nName=Hidden\nExec=hidden\nNoDisplay=true\n")
+	write(t, filepath.Join(share, "icons/hicolor/48x48/apps/appkatalog-codemodify-net-calc.png"), "icon")
+	if err := m.publishLaunchers(&meta); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"icons/hicolor/48x48/apps/system-sandbox.apps.appkatalog-codemodify-net-calc.png", "applications/system-sandbox.apps.appkatalog-codemodify-net-calc-calc.desktop"}
+	if !reflect.DeepEqual(meta.Launchers, want) {
+		t.Fatalf("launchers %q", meta.Launchers)
+	}
+	b, err := os.ReadFile(filepath.Join(data, want[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{" open apps -- /home/sandbox/.appkatalog/bin/calc %F\n", "Name=Calculator (apps)\n", "MimeType=text/x-calc;\n", "Icon=system-sandbox.apps.appkatalog-codemodify-net-calc\n"} {
+		if !strings.Contains(string(b), s) {
+			t.Errorf("missing %q in %s", s, b)
+		}
+	}
+	config := filepath.Join(t.TempDir(), "mimeapps.list")
+	t.Setenv("XDG_CONFIG_HOME", filepath.Dir(config))
+	write(t, config, "[Default Applications]\ntext/plain=editor.desktop;\ntext/x-calc=other.desktop;\n\n[Added Associations]\nimage/png=viewer.desktop;\n")
+	write(t, filepath.Join(home, ".config/mimeapps.list"), "[Default Applications]\ntext/x-calc=appkatalog-codemodify-net-calc-calc.desktop;\ntext/x-calc2=appkatalog-codemodify-net-calc-calc.desktop;\ntext/x-gone=gone.desktop;\n")
+	if err := m.publishLaunchers(&meta); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(config)
+	if want := "[Default Applications]\ntext/plain=editor.desktop;\ntext/x-calc=system-sandbox.apps.appkatalog-codemodify-net-calc-calc.desktop;other.desktop;\ntext/x-calc2=system-sandbox.apps.appkatalog-codemodify-net-calc-calc.desktop;\n\n[Added Associations]\nimage/png=viewer.desktop;\n"; string(b) != want {
+		t.Fatalf("the desktop's defaults:\n%s", b)
+	}
+	if err := os.RemoveAll(filepath.Join(share, "applications")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.publishLaunchers(&meta); err != nil || len(meta.Launchers) != 0 {
+		t.Fatal(meta.Launchers, err)
+	}
+	b, _ = os.ReadFile(config)
+	if want := "[Default Applications]\ntext/plain=editor.desktop;\ntext/x-calc=other.desktop;\n\n[Added Associations]\nimage/png=viewer.desktop;\n"; string(b) != want {
+		t.Fatalf("the desktop's defaults after the app left:\n%s", b)
+	}
+}
+
 func TestAccess(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

@@ -163,17 +163,78 @@ func desktopEntries(path string, only ...string) ([]desktopEntry, error) {
 			if err != nil {
 				continue
 			}
-			e := parseDesktop(file, string(text))
-			if len(e.groups) == 0 || e.groups[0].name != "Desktop Entry" || e.groups[0].get("Type") != "Application" ||
-				e.groups[0].get("NoDisplay") == "true" || e.groups[0].get("Hidden") == "true" || len(e.command()) == 0 {
-				continue
+			if e := parseDesktop(file, string(text)); e.visible() {
+				entries = append(entries, e)
 			}
-			entries = append(entries, e)
 		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].file < entries[j].file })
 	return entries, nil
 }
+
+// homeApps is where apps installed by a person, not by pacman, keep their entries and
+// icons in a sandbox's home: App Katalog's, for one.
+const homeApps = ".local/share"
+
+// homeEntries returns the visible apps whose entries are in the sandbox's home.
+func homeEntries(home string) ([]desktopEntry, error) {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	defer root.Close()
+	files, err := fs.ReadDir(root.FS(), homeApps+"/applications")
+	if err != nil {
+		return nil, nil // nothing installed there
+	}
+	var entries []desktopEntry
+	for _, f := range files {
+		if !entryName.MatchString(f.Name()) {
+			continue
+		}
+		text, err := readWithin(root, homeApps+"/applications/"+f.Name())
+		if err != nil {
+			continue
+		}
+		if e := parseDesktop(f.Name(), string(text)); e.visible() {
+			entries = append(entries, e)
+		}
+	}
+	return entries, nil
+}
+
+func (e desktopEntry) visible() bool {
+	return len(e.groups) > 0 && e.groups[0].name == "Desktop Entry" && e.groups[0].get("Type") == "Application" &&
+		e.groups[0].get("NoDisplay") != "true" && e.groups[0].get("Hidden") != "true" && len(e.command()) > 0
+}
+
+// sandboxEntries returns a sandbox's apps: its packages', and those in its home, which
+// win over a package's of the same name, as they do inside.
+func (m *Manager) sandboxEntries(meta Metadata) ([]desktopEntry, error) {
+	var only []string
+	if meta.System && meta.App != nil {
+		only = meta.App.Packages
+	}
+	entries, err := desktopEntries(m.root(meta), only...)
+	if err != nil || meta.System {
+		return entries, err
+	}
+	own, err := homeEntries(m.home(meta.Name))
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range own {
+		entries = slices.DeleteFunc(entries, func(x desktopEntry) bool { return x.file == e.file })
+		entries = append(entries, e)
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].file < entries[j].file })
+	return entries, nil
+}
+
+func (m *Manager) home(name string) string { return filepath.Join(m.dir(name), "data", "home") }
 
 var copiedKeys = map[string]bool{"Name": true, "GenericName": true, "Comment": true, "Keywords": true, "Categories": true,
 	"MimeType": true, "StartupWMClass": true, "StartupNotify": true, "Terminal": true, "Actions": true}
@@ -233,6 +294,7 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 	}
 	old := meta.Launchers
 	written := map[string]bool{}
+	shown := map[string]string{} // an entry's name in the sandbox, and on the desktop
 	meta.Launchers = nil
 	put := func(path string, content []byte) error {
 		full := filepath.Join(data, path)
@@ -250,20 +312,30 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 		return os.Rename(tmp, full)
 	}
 	if meta.Permissions.Wayland && meta.Generation != "" {
-		root := m.root(*meta)
-		var only []string
-		if meta.System && meta.App != nil {
-			only = meta.App.Packages
-		}
-		entries, err := desktopEntries(root, only...)
+		entries, err := m.sandboxEntries(*meta)
 		if err != nil {
 			return err
 		}
-		inside, err := os.OpenRoot(root)
-		if err != nil {
-			return err
+		// Icons: the sandbox's system's, and its home's (looked at first).
+		type place struct {
+			root   *os.Root
+			prefix string
 		}
-		defer inside.Close()
+		var places []place
+		look := func(dir, prefix string) {
+			if r, err := os.OpenRoot(dir); err == nil {
+				places = append(places, place{r, prefix})
+			}
+		}
+		if !meta.System {
+			look(m.home(meta.Name), homeApps+"/icons/hicolor/")
+		}
+		look(m.root(*meta), "usr/share/icons/hicolor/")
+		defer func() {
+			for _, p := range places {
+				p.root.Close()
+			}
+		}()
 		suffix := " (" + meta.Name + ")"
 		if meta.App != nil && meta.App.Name == meta.Name {
 			suffix = ""
@@ -273,17 +345,22 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 			if name := e.groups[0].get("Icon"); meta.System && iconName.MatchString(name) {
 				icon = name // the system's own icon, which the desktop has
 			} else if iconName.MatchString(name) {
-				files, _ := fs.Glob(inside.FS(), "usr/share/icons/hicolor/*/apps/"+name+".*")
-				for _, f := range files {
-					ext := filepath.Ext(f)
-					content, err := readWithin(inside, f)
-					if err != nil || (ext != ".png" && ext != ".svg") || filepath.Base(f) != name+ext {
-						continue
+				for _, p := range places {
+					files, _ := fs.Glob(p.root.FS(), p.prefix+"*/apps/"+name+".*")
+					for _, f := range files {
+						ext := filepath.Ext(f)
+						content, err := readWithin(p.root, f)
+						if err != nil || (ext != ".png" && ext != ".svg") || filepath.Base(f) != name+ext {
+							continue
+						}
+						size := filepath.Base(filepath.Dir(filepath.Dir(f)))
+						icon = "system-sandbox." + meta.Name + "." + name
+						if err = put("icons/hicolor/"+size+"/apps/"+icon+ext, content); err != nil {
+							return err
+						}
 					}
-					size := filepath.Base(filepath.Dir(filepath.Dir(f)))
-					icon = "system-sandbox." + meta.Name + "." + name
-					if err = put("icons/hicolor/"+size+"/apps/"+icon+ext, content); err != nil {
-						return err
+					if icon != "" {
+						break
 					}
 				}
 			}
@@ -300,6 +377,22 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 			if err = put(file, []byte(e.launcherText(tool, meta.Name, suffix, icon))); err != nil {
 				return err
 			}
+			shown[e.file] = filepath.Base(file)
+		}
+	}
+	if !meta.System {
+		want := map[string]string{}
+		for kind, entry := range sandboxDefaults(m.home(meta.Name)) {
+			if shown[entry] != "" {
+				want[kind] = shown[entry]
+			}
+		}
+		config, err := configHome()
+		if err != nil {
+			return err
+		}
+		if err = editDefaults(filepath.Join(config, "mimeapps.list"), "system-sandbox."+meta.Name+".", want); err != nil {
+			return err
 		}
 	}
 	for _, path := range old {
@@ -312,6 +405,22 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 		_ = exec.Command("update-desktop-database", "-q", filepath.Join(data, "applications")).Run()
 	}
 	return nil
+}
+
+// export shows a sandbox's apps in the launcher as they are now. Apps that a program in
+// the sandbox installs into its home, as App Katalog does, appear this way: at this
+// command, and when the sandbox starts a program or a program run in front ends.
+func (m *Manager) export(name string) error {
+	lock, err := m.lock(name)
+	if err != nil {
+		return err
+	}
+	defer unlock(lock)
+	meta, err := m.read(name)
+	if err != nil {
+		return err
+	}
+	return m.saveWithLaunchers(&meta)
 }
 
 func (m *Manager) saveWithLaunchers(meta *Metadata) error {

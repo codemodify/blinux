@@ -30,6 +30,7 @@ const usage = `Usage: system-sandbox [--store DIR] [--yes] COMMAND ...
   run [--background] NAME COMMAND [ARG...]
   shell NAME                   Restricted Bash shell
   import NAME FOLDER [IN]       Copy a folder into the sandbox's home (or into IN there)
+  export NAME                  Show the sandbox's apps in the launcher again, those in its home too
   status NAME                  Show permissions and supervised processes
   logs NAME [--follow]          Show managed background logs
   stop NAME                    Graceful stop (no SIGKILL)
@@ -240,6 +241,11 @@ func Main(args []string) error {
 			dest = args[2]
 		}
 		return m.importInto(args[0], args[1], dest)
+	case "export":
+		if err = require(1); err != nil {
+			return err
+		}
+		return m.export(args[0])
 	case "run":
 		background := false
 		if len(args) > 0 && args[0] == "--background" {
