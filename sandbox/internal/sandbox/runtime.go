@@ -32,6 +32,8 @@ type launchRequest struct {
 	// started for another.
 	System bool   `json:"system,omitempty"`
 	Shared string `json:"shared,omitempty"`
+	// Import is a folder of the person's that the run sees, read-only, at /mnt/import.
+	Import string `json:"import,omitempty"`
 }
 
 type runResult struct {
@@ -141,6 +143,30 @@ func (m *Manager) ensureIdle(name string) error {
 }
 
 func (m *Manager) run(name string, args []string, background bool) error {
+	return m.runWith(name, args, background, "")
+}
+
+// importInto copies the folder source, from outside, into the sandbox's home, at dest
+// below it. The copy is made inside the sandbox: what the sandbox has put in its home,
+// links included, can only lead to its own files.
+func (m *Manager) importInto(name, source, dest string) error {
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("import copies a folder: " + source)
+	}
+	source, err = filepath.Abs(source)
+	if err != nil {
+		return err
+	}
+	dest = filepath.Clean("/" + dest)
+	target := filepath.Join("/home/sandbox", dest)
+	return m.runWith(name, []string{"/bin/sh", "-c", `mkdir -p "$1" && cp -R /mnt/import/. "$1"/`, "import", target}, false, source)
+}
+
+func (m *Manager) runWith(name string, args []string, background bool, importDir string) error {
 	if len(args) == 0 {
 		return errors.New("run requires a command")
 	}
@@ -161,7 +187,7 @@ func (m *Manager) run(name string, args []string, background bool) error {
 	if err = os.Mkdir(control, 0700); err != nil {
 		return err
 	}
-	req := launchRequest{Root: m.root(meta), Data: filepath.Join(m.dir(name), "data"), Permissions: meta.Permissions, Args: args, Runtime: os.Getenv("XDG_RUNTIME_DIR"), Wayland: os.Getenv("WAYLAND_DISPLAY"), Term: os.Getenv("TERM"), Ready: filepath.Join(control, "ready")}
+	req := launchRequest{Root: m.root(meta), Data: filepath.Join(m.dir(name), "data"), Permissions: meta.Permissions, Args: args, Runtime: os.Getenv("XDG_RUNTIME_DIR"), Wayland: os.Getenv("WAYLAND_DISPLAY"), Term: os.Getenv("TERM"), Ready: filepath.Join(control, "ready"), Import: importDir}
 	if meta.App != nil {
 		req.Own = meta.App.Own
 	}
@@ -330,6 +356,9 @@ func runtimeMain(path string) (retErr error) {
 		args = append(args, "--perms", "0700", "--dir", "/run/user/1000")
 	}
 	args = append(args, "--tmpfs", "/mnt", "--tmpfs", "/sys")
+	if r.Import != "" {
+		args = append(args, "--ro-bind", r.Import, "/mnt/import")
+	}
 	// GNOME programs keep their settings in a file in their home. The desktop's
 	// settings service is out of reach, and without this nothing would be saved.
 	args = append(args, "--setenv", "GSETTINGS_BACKEND", "keyfile")

@@ -28,6 +28,7 @@ const usage = `Usage: system-sandbox [--store DIR] [--yes] COMMAND ...
   clone NAME COPY               Copy software, configuration, credentials, data
   run [--background] NAME COMMAND [ARG...]
   shell NAME                   Restricted Bash shell
+  import NAME FOLDER [IN]       Copy a folder into the sandbox's home (or into IN there)
   status NAME                  Show permissions and supervised processes
   logs NAME [--follow]          Show managed background logs
   stop NAME                    Graceful stop (no SIGKILL)
@@ -224,6 +225,15 @@ func Main(args []string) error {
 			return err
 		}
 		return m.run(args[0], []string{"/bin/bash", "-l"}, false)
+	case "import":
+		if len(args) < 2 || len(args) > 3 {
+			return errors.New("import requires NAME, FOLDER and, if not the home itself, a folder in it")
+		}
+		dest := ""
+		if len(args) == 3 {
+			dest = args[2]
+		}
+		return m.importInto(args[0], args[1], dest)
 	case "run":
 		background := false
 		if len(args) > 0 && args[0] == "--background" {
