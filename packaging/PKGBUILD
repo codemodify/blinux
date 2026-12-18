@@ -59,7 +59,7 @@ package_system-update() {
 package_system-sandbox() {
   pkgdesc="Sandboxed applications from Arch packages"
   depends=(bubblewrap libseccomp nftables pacman slirp4netns systemd xdg-dbus-proxy)
-  install -Dm755 -t "$pkgdir/usr/lib/blinux" "$srcdir/system-sandbox" "$srcdir/system-sandbox-init"
+  install -Dm755 -t "$pkgdir/usr/lib/system-sandbox" "$srcdir/system-sandbox" "$srcdir/system-sandbox-init"
   install -Dm644 -t "$pkgdir/usr/share/system-sandbox/apps.d" "$BLINUX_SOURCE"/sandbox/apps.d/*.json
   # Sound without the microphone (read by pipewire-pulse, where a desktop has it)
   install -Dm644 -t "$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d" "$BLINUX_SOURCE/sandbox/pipewire/blinux-sound-only.conf"
@@ -68,7 +68,7 @@ package_system-sandbox() {
   ln -s ../system-sandbox-defaults.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-sandbox-defaults.service"
   install -d "$pkgdir/usr/bin"
   # The program finds its start gate next to its real location.
-  ln -s ../lib/blinux/system-sandbox "$pkgdir/usr/bin/system-sandbox"
+  ln -s ../lib/system-sandbox/system-sandbox "$pkgdir/usr/bin/system-sandbox"
 }
 
 package_system-keyring() {

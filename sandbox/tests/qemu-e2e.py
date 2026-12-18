@@ -54,10 +54,10 @@ def main():
             pacman -Sy --noconfirm --needed bubblewrap libseccomp slirp4netns xdg-dbus-proxy nftables python-gobject
             install -d /usr/lib/blinux
         """])
-        hashes = {name: hashlib.sha256((toolroot / "usr/lib/blinux" / name).read_bytes()).hexdigest() for name in ("system-sandbox", "system-sandbox-init")}
+        hashes = {name: hashlib.sha256((toolroot / "usr/lib/system-sandbox" / name).read_bytes()).hexdigest() for name in ("system-sandbox", "system-sandbox-init")}
         (vm.out / "binary-sha256.txt").write_text("".join(f"{value}  {name}\n" for name, value in hashes.items()))
         for name in ("system-sandbox", "system-sandbox-init"):
-            vm.upload(toolroot / "usr/lib/blinux" / name, "/usr/lib/blinux/" + name)
+            vm.upload(toolroot / "usr/lib/system-sandbox" / name, "/usr/lib/system-sandbox/" + name)
         for script in ("network-guest.sh", "lifecycle-guest.sh", "security-guest.sh", "postgres-guest.sh"):
             vm.upload(REPO / "sandbox/tests" / script, "/tmp/" + script)
         run("signed-arch-install", ["/bin/bash", "-euc", """
