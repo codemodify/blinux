@@ -390,6 +390,11 @@ func runtimeMain(path string) (retErr error) {
 			return errors.New("Wayland socket unavailable")
 		}
 		args = append(args, "--ro-bind", sock, "/run/user/1000/wayland-0", "--setenv", "WAYLAND_DISPLAY", "wayland-0", "--setenv", "XDG_SESSION_TYPE", "wayland")
+		// The system's letters, lent read-only beside the sandbox's own: an app with a
+		// window needs no copy of its own (a system app has the system's /usr already).
+		if st, err := os.Stat(filepath.Join(r.Root, hostFonts)); err == nil && st.IsDir() && !r.System {
+			args = append(args, "--ro-bind", "/usr/share/fonts", "/"+hostFonts)
+		}
 		if prefersDark() {
 			look := filepath.Join(work, "look")
 			if err = writeLook(look); err != nil {

@@ -237,6 +237,10 @@ func (m *Manager) change(name, op string, pkgs []string, review func(Plan, *Meta
 	if err = checkRoot(root); err != nil {
 		return err
 	}
+	// Where the system's letters are lent, with the screen (runtime.go).
+	if err = os.MkdirAll(filepath.Join(root, hostFonts), 0755); err != nil {
+		return err
+	}
 	if op != "new" {
 		if err = m.ensureIdle(name); err != nil {
 			return err

@@ -274,12 +274,14 @@ func userFolder(word string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-// needs is what an app without a profile does not bring: letters and graphics drivers.
+// hostFonts is where a sandbox with the screen sees the system's letters, lent
+// read-only (the owner, 2026-12-17: no copy of them in every sandbox).
+const hostFonts = "usr/share/fonts/host"
+
+// needs is what an app without a profile does not bring: graphics drivers. Its letters
+// are the system's (hostFonts).
 func needs(access []string) []string {
 	var out []string
-	if slices.Contains(access, "screen") {
-		out = append(out, "noto-fonts")
-	}
 	if slices.Contains(access, "graphics") {
 		out = append(out, "mesa")
 	}
