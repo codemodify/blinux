@@ -1,12 +1,12 @@
 [Unit]
-Description=Assess and confirm the selected Baseline deployment
+Description=Assess and confirm the selected blinux deployment
 After=systemd-networkd.service systemd-resolved.service getty@tty1.service getty@tty2.service
 Wants=getty@tty2.service
-ConditionPathExists=/usr/lib/baseline/core-id
+ConditionPathExists=/usr/lib/blinux/core-id
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/baseline-update internal-health
+ExecStart=/usr/bin/system-update internal-health
 TimeoutStartSec=6min
 StandardOutput=journal+console
 StandardError=journal+console

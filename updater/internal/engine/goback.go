@@ -22,7 +22,7 @@ func goBack(s Store, st State) error {
 		return err
 	}
 	for name, want := range previous.BootHashes {
-		got, err := hashFile(filepath.Join("/boot/baseline", previous.Core, name))
+		got, err := hashFile(filepath.Join("/boot/blinux", previous.Core, name))
 		if err != nil || got != want {
 			return fmt.Errorf("the previous system's boot file %s is missing or changed", name)
 		}

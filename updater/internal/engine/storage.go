@@ -48,18 +48,18 @@ func discover(disk string) (Installation, error) {
 			continue
 		}
 		switch f[2] {
-		case "baseline-a":
+		case "blinux-a":
 			i.Slots["a"] = f[3]
-		case "baseline-b":
+		case "blinux-b":
 			i.Slots["b"] = f[3]
-		case "baseline-esp":
+		case "blinux-esp":
 			i.ESP = f[3]
-		case "baseline-data":
+		case "blinux-data":
 			i.Data = f[3]
 		}
 	}
 	if i.DiskUUID == "" || i.ESP == "" || i.Data == "" || i.Slots["a"] == "" || i.Slots["b"] == "" {
-		return i, errors.New("selected disk lacks the complete Baseline partition layout")
+		return i, errors.New("selected disk lacks the complete blinux partition layout")
 	}
 	return i, nil
 }
@@ -115,7 +115,7 @@ func retireOldSlot(s Store, st *State, slot string) error {
 		if id == st.Confirmed || id == st.Pending {
 			return errors.New("cannot retire a selected deployment")
 		}
-		if err = os.Remove("/boot/loader/entries/baseline-" + id + ".conf"); err != nil && !os.IsNotExist(err) {
+		if err = os.Remove("/boot/loader/entries/blinux-" + id + ".conf"); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		if st.Fallback == id {
@@ -147,7 +147,7 @@ func initialize(root, disk, slot string) error {
 	if !strings.EqualFold(actual, i.Slots[slot]) {
 		return errors.New("installation root is not the chosen disk partition")
 	}
-	data := filepath.Join(root, "baseline")
+	data := filepath.Join(root, "blinux")
 	meta := filepath.Join(data, "update")
 	if exists(filepath.Join(meta, "state.json")) {
 		return errors.New("installation already has generation state")
@@ -258,11 +258,11 @@ func initialize(root, disk, slot string) error {
 	if err = writeBootEntry(filepath.Join(root, "boot"), d); err != nil {
 		return err
 	}
-	if err = durableWrite(filepath.Join(root, "boot/loader/loader.conf"), []byte("default baseline-"+id+".conf\ntimeout 3\neditor no\n"), 0644); err != nil {
+	if err = durableWrite(filepath.Join(root, "boot/loader/loader.conf"), []byte("default blinux-"+id+".conf\ntimeout 3\neditor no\n"), 0644); err != nil {
 		return err
 	}
 	// Existing static slot entries refer to obsolete writable layouts.
-	for _, name := range []string{"baseline-a.conf", "baseline-b.conf"} {
+	for _, name := range []string{"blinux-a.conf", "blinux-b.conf"} {
 		if err = os.Remove(filepath.Join(root, "boot/loader/entries", name)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -273,7 +273,7 @@ func initialize(root, disk, slot string) error {
 	if err = run("sync", "-f", root); err != nil {
 		return err
 	}
-	fmt.Println("Initialized immutable Baseline deployment", id)
+	fmt.Println("Initialized immutable blinux deployment", id)
 	return nil
 }
 
@@ -283,18 +283,18 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 		return err
 	}
 	files := map[string]string{
-		"usr/lib/baseline/core-id": id + "\n", "usr/lib/baseline/data-partuuid": i.Data + "\n", "usr/lib/baseline/slot": slot + "\n",
-		"etc/fstab":                    fmt.Sprintf("# Baseline root/state are mounted by the initramfs.\nPARTUUID=%s /boot vfat umask=0077 0 2\n", i.ESP),
-		"etc/mkinitcpio.conf":          "MODULES=(overlay ext4 virtio_pci virtio_blk virtio_scsi)\nBINARIES=()\nFILES=()\nHOOKS=(base udev microcode modconf keyboard block filesystems fsck baseline-state)\nCOMPRESSION=\"zstd\"\n",
-		"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n",
-		"usr/lib/os-release":           distro.osRelease(),
+		"usr/lib/blinux/core-id": id + "\n", "usr/lib/blinux/data-partuuid": i.Data + "\n", "usr/lib/blinux/slot": slot + "\n",
+		"etc/fstab":                  fmt.Sprintf("# blinux root/state are mounted by the initramfs.\nPARTUUID=%s /boot vfat umask=0077 0 2\n", i.ESP),
+		"etc/mkinitcpio.conf":        "MODULES=(overlay ext4 virtio_pci virtio_blk virtio_scsi)\nBINARIES=()\nFILES=()\nHOOKS=(base udev microcode modconf keyboard block filesystems fsck blinux-state)\nCOMPRESSION=\"zstd\"\n",
+		"etc/sudoers.d/blinux-wheel": "%wheel ALL=(ALL:ALL) ALL\n",
+		"usr/lib/os-release":         distro.osRelease(),
 	}
 	for p, c := range files {
 		if err := durableWrite(filepath.Join(root, p), []byte(c), 0644); err != nil {
 			return err
 		}
 	}
-	if err := os.Chmod(filepath.Join(root, "etc/sudoers.d/baseline-wheel"), 0440); err != nil {
+	if err := os.Chmod(filepath.Join(root, "etc/sudoers.d/blinux-wheel"), 0440); err != nil {
 		return err
 	}
 	for name, target := range map[string]string{"resolv.conf": "/run/systemd/resolve/stub-resolv.conf", "os-release": "../usr/lib/os-release"} {
@@ -306,7 +306,7 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 			return err
 		}
 	}
-	for _, p := range []string{"baseline", "home", "srv", "var", "tmp", "boot", "etc/baseline", "var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/rfkill", "var/lib/system-config", "var/lib/dbus", "var/log"} {
+	for _, p := range []string{"blinux", "home", "srv", "var", "tmp", "boot", "etc/blinux", "var/lib/iwd", "var/lib/bluetooth", "var/lib/systemd/rfkill", "var/lib/system-config", "var/lib/dbus", "var/log"} {
 		if err := os.MkdirAll(filepath.Join(root, p), 0755); err != nil {
 			return err
 		}
@@ -324,7 +324,7 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 	if err := os.MkdirAll(filepath.Join(root, "etc/systemd/system/multi-user.target.wants"), 0755); err != nil {
 		return err
 	}
-	for _, unit := range []string{"baseline-update-health.service", "systemd-networkd.service", "systemd-resolved.service", "iwd.service", "qemu-guest-agent.service", "systemd-timesyncd.service", "system-configd.service"} {
+	for _, unit := range []string{"system-update-health.service", "systemd-networkd.service", "systemd-resolved.service", "iwd.service", "qemu-guest-agent.service", "systemd-timesyncd.service", "system-configd.service"} {
 		link := filepath.Join(root, "etc/systemd/system/multi-user.target.wants", unit)
 		_ = os.Remove(link)
 		if err := os.Symlink("/usr/lib/systemd/system/"+unit, link); err != nil {
@@ -361,7 +361,7 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 	if err := os.Symlink("/usr/lib/systemd/system/system-config-firewall.service", firewall); err != nil {
 		return err
 	}
-	for _, unit := range []string{"baseline-update-watchdog.timer", "logrotate.timer"} {
+	for _, unit := range []string{"system-update-watchdog.timer", "logrotate.timer"} {
 		source := "/usr/lib/systemd/system/" + unit
 		if exists(filepath.Join(root, "etc/systemd/system", unit)) {
 			source = "/etc/systemd/system/" + unit

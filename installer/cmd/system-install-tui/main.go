@@ -1,4 +1,4 @@
-// baseline-install-tui asks what baseline-install needs to know, and runs it.
+// system-install-tui asks what system-install needs to know, and runs it.
 package main
 
 import (
@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codemodify/baselinelinux/installer/install"
+	"github.com/codemodify/blinux/installer/install"
 	ui "goframework.io/terminal-ui"
 )
 
@@ -17,7 +17,7 @@ func main() {
 		err = w.run(ui.Options{Title: "Install " + w.distro.Name, Mouse: ui.MouseClicks})
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "baseline-install-tui:", err)
+		fmt.Fprintln(os.Stderr, "system-install-tui:", err)
 		os.Exit(1)
 	}
 }

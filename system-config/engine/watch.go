@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/codemodify/baselinelinux/system-config/settings"
+	"github.com/codemodify/blinux/system-config/settings"
 )
 
 // A watched area is read again this often, to notice what changed outside this

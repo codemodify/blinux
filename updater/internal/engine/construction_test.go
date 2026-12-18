@@ -73,12 +73,12 @@ func TestInitramfsAccountsPreserveCredentialsAndRefuseConflictsBeforeWriting(t *
 			}
 		}
 	}
-	hook, err := filepath.Abs("../../initcpio/hooks/baseline-state")
+	hook, err := filepath.Abs("../../initcpio/hooks/blinux-state")
 	if err != nil {
 		t.Fatal(err)
 	}
 	merge := func() error {
-		c := exec.Command("bash", "-c", `. "$1"; baseline_state="$2"; baseline_state_id=candidate; baseline_merge_accounts`, "merge", hook, dir)
+		c := exec.Command("bash", "-c", `. "$1"; blinux_state="$2"; blinux_state_id=candidate; blinux_merge_accounts`, "merge", hook, dir)
 		out, err := c.CombinedOutput()
 		if err != nil {
 			t.Log(string(out))
@@ -178,9 +178,9 @@ func TestSelectedPendingServiceIdentitiesSurviveConstruction(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	baseline := map[string]string{"passwd": "root:x:0:0:root:/root:/bin/bash\nretained:x:70000:70000:User:/home/retained:/bin/bash\n", "group": "root:x:0:\nretained:x:70000:\n", "shadow": "root:!:::::::\nretained:current-password:::::::\n", "gshadow": "root:!::\nretained:!::\n"}
+	blinux := map[string]string{"passwd": "root:x:0:0:root:/root:/bin/bash\nretained:x:70000:70000:User:/home/retained:/bin/bash\n", "group": "root:x:0:\nretained:x:70000:\n", "shadow": "root:!:::::::\nretained:current-password:::::::\n", "gshadow": "root:!::\nretained:!::\n"}
 	service := map[string]string{"passwd": "pending-service:x:90000:90001:Service:/:/usr/bin/nologin\n", "group": "pending-service:x:90001:\n", "shadow": "pending-service:!:::::::\n", "gshadow": "pending-service:!::\n"}
-	for name, value := range baseline {
+	for name, value := range blinux {
 		if err := os.WriteFile(filepath.Join(current, name), []byte(value), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -196,7 +196,7 @@ func TestSelectedPendingServiceIdentitiesSurviveConstruction(t *testing.T) {
 		t.Fatal("next-core identities were renumbered")
 	}
 	delta := filepath.Join(dir, "delta")
-	if err := writeAccountAdditions(filepath.Join(work, "account-baseline"), filepath.Join(work, "accounts"), delta); err != nil {
+	if err := writeAccountAdditions(filepath.Join(work, "account-blinux"), filepath.Join(work, "accounts"), delta); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range service {
@@ -205,7 +205,7 @@ func TestSelectedPendingServiceIdentitiesSurviveConstruction(t *testing.T) {
 			t.Fatalf("incorrect explicit service delta in %s: %q", name, got)
 		}
 	}
-	conflict := baseline["passwd"] + "unrelated:x:90000:70000:User:/home/unrelated:/bin/bash\n"
+	conflict := blinux["passwd"] + "unrelated:x:90000:70000:User:/home/unrelated:/bin/bash\n"
 	if _, err := mergeAccountRecords("passwd", conflict, service["passwd"]); err == nil {
 		t.Fatal("pending service stole another account's numeric ID")
 	}
@@ -225,7 +225,7 @@ func TestTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = syscall.Setxattr(file, "user.baseline-test", []byte("first"), 0); err != nil {
+	if err = syscall.Setxattr(file, "user.blinux-test", []byte("first"), 0); err != nil {
 		t.Fatal(err)
 	}
 	added, err := treeHash(root)
@@ -235,7 +235,7 @@ func TestTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T) {
 	if before == added {
 		t.Fatal("new inode attribute not attested")
 	}
-	if err = syscall.Setxattr(file, "user.baseline-test", []byte("other"), 0); err != nil {
+	if err = syscall.Setxattr(file, "user.blinux-test", []byte("other"), 0); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := treeHash(root)
@@ -256,7 +256,7 @@ func TestTreeHashIncludesAttributesWithoutFollowingSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = syscall.Setxattr(target, "user.baseline-test", []byte("outside-change"), 0); err != nil {
+	if err = syscall.Setxattr(target, "user.blinux-test", []byte("outside-change"), 0); err != nil {
 		t.Fatal(err)
 	}
 	after, err := treeHash(root)

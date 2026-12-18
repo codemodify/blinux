@@ -15,7 +15,7 @@ import (
 
 // Distro is a spinoff's definition, see distro-format.md. scripts/build-packages.sh
 // turns it into a package named after the spinoff, which holds the definition and
-// depends on "baseline" and on the spinoff's packages. A system is that package.
+// depends on "blinux" and on the spinoff's packages. A system is that package.
 type Distro struct {
 	Format   int           `json:"format"`
 	ID       string        `json:"id"`
@@ -62,7 +62,7 @@ var (
 	validSourceKey = regexp.MustCompile(`^[0-9A-F]{40}$`)
 )
 
-// server is where updates take Baseline's and the spinoff's own packages: the update
+// server is where updates take blinux's and the spinoff's own packages: the update
 // channel, or else the copy the installer left on the machine.
 func (d Distro) server() string {
 	if d.Source != nil {
@@ -72,8 +72,8 @@ func (d Distro) server() string {
 }
 
 const (
-	distroFile      = "usr/lib/baseline/distro.json"   // in an installed system
-	imageDistroFile = "usr/share/baseline/distro.json" // on the installer image
+	distroFile      = "usr/lib/blinux/distro.json"   // in an installed system
+	imageDistroFile = "usr/share/blinux/distro.json" // on the installer image
 )
 
 var (
@@ -82,11 +82,11 @@ var (
 	validDistroName  = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._+-]{0,59}$`)
 )
 
-// readDistro reads a system's definition. Without one it is Baseline itself.
+// readDistro reads a system's definition. Without one it is blinux itself.
 func readDistro(path string) (Distro, error) {
 	text, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		d := Distro{Format: 1, ID: "baseline", Name: "Baseline Linux"}
+		d := Distro{Format: 1, ID: "blinux", Name: "blinux"}
 		return d, d.complete()
 	}
 	if err != nil {
@@ -117,8 +117,8 @@ func readDefinition(text []byte, strict bool) (Distro, error) {
 	if _, err := decoder.Token(); err != io.EOF {
 		return d, errors.New("there is text after the definition")
 	}
-	if d.ID == "baseline" || d.ID == "baselinelinux" {
-		return d, fmt.Errorf("the id %q is Baseline's own", d.ID)
+	if d.ID == "alinux" || d.ID == "blinux" { // the layers below a spinoff
+		return d, fmt.Errorf("the id %q is a layer's own", d.ID)
 	}
 	if d.Packages == nil {
 		return d, errors.New("packages is missing")
@@ -187,10 +187,10 @@ func (d *Distro) complete() error {
 func (d Distro) minimumDisk() int64 { return int64(1+2*d.Disk.SystemGiB+9) << 30 }
 
 func (d Distro) osRelease() string {
-	if d.ID == "baseline" {
-		return "NAME=\"Baseline Linux\"\nID=baselinelinux\nID_LIKE=arch\nPRETTY_NAME=\"Baseline Linux\"\n"
+	if d.ID == "blinux" {
+		return "NAME=\"blinux\"\nID=blinux\nID_LIKE=arch\nPRETTY_NAME=\"blinux\"\n"
 	}
-	return fmt.Sprintf("NAME=%q\nID=%s\nID_LIKE=\"baselinelinux arch\"\nPRETTY_NAME=%q\n", d.Name, d.ID, d.Name)
+	return fmt.Sprintf("NAME=%q\nID=%s\nID_LIKE=\"blinux arch\"\nPRETTY_NAME=%q\n", d.Name, d.ID, d.Name)
 }
 
 func (d Distro) target() string {
@@ -203,7 +203,7 @@ func (d Distro) target() string {
 // checkDistro prints a valid definition with everything filled in, for the build.
 func checkDistro(args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: baseline-update internal-distro FILE")
+		return errors.New("usage: system-update internal-distro FILE")
 	}
 	text, err := os.ReadFile(filepath.Clean(args[0]))
 	if err != nil {

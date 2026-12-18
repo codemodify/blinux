@@ -1,4 +1,4 @@
-module github.com/codemodify/baselinelinux/installer
+module github.com/codemodify/blinux/installer
 
 go 1.27.0
 

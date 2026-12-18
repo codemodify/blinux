@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // direct is a desktop that takes settings itself and keeps them, through the socket

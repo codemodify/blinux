@@ -41,7 +41,7 @@ type runResult struct {
 
 func (m *Manager) unitPrefix(name string) string {
 	h := sha256.Sum256([]byte(m.Store))
-	return "baseline-sandbox-" + hex.EncodeToString(h[:4]) + "-" + name + "-"
+	return "system-sandbox-" + hex.EncodeToString(h[:4]) + "-" + name + "-"
 }
 func userCommand(name string, args ...string) *exec.Cmd { return exec.Command(name, args...) }
 func (m *Manager) units(name string) ([]string, error) {
@@ -312,7 +312,7 @@ func runtimeMain(path string) (retErr error) {
 		root = systemRoot()
 	}
 	args := append([]string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL"}, root...)
-	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/baseline-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/baseline", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/baseline-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/baseline", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3")
+	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/blinux-state", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/blinux", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/blinux-state", "--setenv", "XDG_CACHE_HOME", "/var/cache/blinux", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3")
 	if r.Shared != "" {
 		args = append(args, "--bind", r.Shared, "/run/user/1000")
 	} else {
@@ -400,12 +400,12 @@ func runtimeMain(path string) (retErr error) {
 			if err = writeLook(look); err != nil {
 				return err
 			}
-			args = append(args, "--ro-bind", look, "/run/baseline-look", "--setenv", "XDG_CONFIG_DIRS", "/run/baseline-look:/etc/xdg")
+			args = append(args, "--ro-bind", look, "/run/blinux-look", "--setenv", "XDG_CONFIG_DIRS", "/run/blinux-look:/etc/xdg")
 		}
 	}
 	if r.Permissions.Audio || r.Permissions.Microphone {
 		// Without the microphone, the sound server's socket that refuses recording
-		// (pipewire/baseline-sound-only.conf). The microphone comes with playing.
+		// (pipewire/blinux-sound-only.conf). The microphone comes with playing.
 		sock := filepath.Join(r.Runtime, "pulse/native")
 		if !r.Permissions.Microphone {
 			sock = filepath.Join(r.Runtime, "pulse/sound-only")
@@ -414,13 +414,13 @@ func runtimeMain(path string) (retErr error) {
 		if err == nil && st.Mode()&os.ModeSocket != 0 {
 			args = append(args, "--ro-bind", sock, "/run/user/1000/pulse/native", "--setenv", "PULSE_SERVER", "unix:/run/user/1000/pulse/native")
 		} else {
-			fmt.Fprintln(os.Stderr, "baseline-sandbox: this session's sound service has no", filepath.Base(sock), "socket; starting without sound")
+			fmt.Fprintln(os.Stderr, "system-sandbox: this session's sound service has no", filepath.Base(sock), "socket; starting without sound")
 		}
 	}
 	if r.Permissions.GPU {
 		nodes, _ := filepath.Glob("/dev/dri/renderD*")
 		if len(nodes) == 0 {
-			fmt.Fprintln(os.Stderr, "baseline-sandbox: this machine has no graphics acceleration; starting without it")
+			fmt.Fprintln(os.Stderr, "system-sandbox: this machine has no graphics acceleration; starting without it")
 		}
 		for _, node := range nodes {
 			args = append(args, "--dev-bind", node, node)
@@ -438,7 +438,7 @@ func runtimeMain(path string) (retErr error) {
 		return err
 	}
 	defer blockW.Close()
-	dns, err := os.CreateTemp("", "baseline-dns-")
+	dns, err := os.CreateTemp("", "blinux-dns-")
 	if err != nil {
 		return err
 	}
@@ -450,9 +450,9 @@ func runtimeMain(path string) (retErr error) {
 	if err != nil {
 		return err
 	}
-	gate := filepath.Join(filepath.Dir(self), "baseline-sandbox-init")
+	gate := filepath.Join(filepath.Dir(self), "system-sandbox-init")
 	if _, err = os.Stat(gate); err != nil {
-		return errors.New("mandatory baseline-sandbox-init gate is missing")
+		return errors.New("mandatory system-sandbox-init gate is missing")
 	}
 	startFile := filepath.Join(filepath.Dir(path), "start")
 	if err = os.WriteFile(startFile, []byte("waiting\n"), 0400); err != nil {
@@ -462,11 +462,11 @@ func runtimeMain(path string) (retErr error) {
 	if err = os.WriteFile(namespaceReady, nil, 0600); err != nil {
 		return err
 	}
-	args = append(args, "--ro-bind", gate, "/run/baseline-init", "--ro-bind", startFile, "/run/baseline-start")
-	args = append(args, "--bind", namespaceReady, "/run/baseline-namespace-ready")
+	args = append(args, "--ro-bind", gate, "/run/blinux-init", "--ro-bind", startFile, "/run/blinux-start")
+	args = append(args, "--bind", namespaceReady, "/run/blinux-namespace-ready")
 	args = append(args, "--info-fd", "4", "--block-fd", "5", "--ro-bind-data", "6", "/etc/resolv.conf")
 	args = append(args, "--")
-	args = append(args, "/run/baseline-init")
+	args = append(args, "/run/blinux-init")
 	args = append(args, r.Args...)
 	c := exec.Command("bwrap", args...)
 	c.ExtraFiles = []*os.File{filter, infoW, blockR, dns}

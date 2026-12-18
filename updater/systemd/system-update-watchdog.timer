@@ -1,5 +1,5 @@
 [Unit]
-Description=Bound the duration of a Baseline trial boot
+Description=Bound the duration of a blinux trial boot
 DefaultDependencies=no
 Conflicts=shutdown.target
 Before=shutdown.target
@@ -7,7 +7,7 @@ Before=shutdown.target
 [Timer]
 OnBootSec=7min
 AccuracySec=1s
-Unit=baseline-update-watchdog.service
+Unit=system-update-watchdog.service
 
 [Install]
 WantedBy=sysinit.target

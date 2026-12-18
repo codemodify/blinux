@@ -155,7 +155,7 @@ func TestCoreDefaultsDoNotResetCredentials(t *testing.T) {
 	if err != nil || link != "/run/systemd/resolve/stub-resolv.conf" {
 		t.Fatalf("DNS default %q %v", link, err)
 	}
-	if !exists(filepath.Join(root, "etc/sudoers.d/baseline-wheel")) {
+	if !exists(filepath.Join(root, "etc/sudoers.d/blinux-wheel")) {
 		t.Fatal("admin sudo policy missing from candidate defaults")
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // look is how programs draw themselves: dark or light. It is kept in GTK's own settings

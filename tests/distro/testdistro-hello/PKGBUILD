@@ -7,5 +7,5 @@ license=(custom)
 
 package() {
   install -Dm755 /dev/stdin "$pkgdir/usr/bin/testdistro-hello" <<<$'#!/bin/sh\necho hello'
-  install -Dm755 /dev/stdin "$pkgdir/usr/lib/baseline/health.d/50-testdistro" <<<$'#!/bin/sh\ntestdistro-hello && . /etc/os-release && [ "$ID" = testdistro ]'
+  install -Dm755 /dev/stdin "$pkgdir/usr/lib/system-update/health.d/50-testdistro" <<<$'#!/bin/sh\ntestdistro-hello && . /etc/os-release && [ "$ID" = testdistro ]'
 }

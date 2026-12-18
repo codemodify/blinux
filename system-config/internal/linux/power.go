@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // power is the battery, the screen's brightness, and when the machine sleeps.

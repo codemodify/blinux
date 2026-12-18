@@ -70,7 +70,7 @@ Exec=hidden
 	if err := m.publishLaunchers(&meta); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"icons/hicolor/48x48/apps/baseline.web.web.png", "applications/baseline.web.web.desktop"}
+	want := []string{"icons/hicolor/48x48/apps/blinux.web.web.png", "applications/blinux.web.web.desktop"}
 	if !reflect.DeepEqual(meta.Launchers, want) {
 		t.Fatalf("launchers %q", meta.Launchers)
 	}
@@ -79,7 +79,7 @@ Exec=hidden
 		t.Fatal(err)
 	}
 	text := string(b)
-	for _, s := range []string{" open web -- /usr/bin/web %u\n", " open web -- web --private %u\n", "Name=Web\n", "Name[pt]=Rede\n", "Icon=baseline.web.web\n", "StartupWMClass=web\n"} {
+	for _, s := range []string{" open web -- /usr/bin/web %u\n", " open web -- web --private %u\n", "Name=Web\n", "Name[pt]=Rede\n", "Icon=blinux.web.web\n", "StartupWMClass=web\n"} {
 		if !strings.Contains(text, s) {
 			t.Errorf("missing %q in %s", s, text)
 		}

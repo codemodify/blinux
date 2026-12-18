@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/codemodify/baselinelinux/system-config/settings"
+	"github.com/codemodify/blinux/system-config/settings"
 )
 
 // Entry is a change that was made.

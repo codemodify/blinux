@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
-// diskTool changes how Baseline keeps its data: encryption and room for hibernation.
-const diskTool = "baseline-update"
+// diskTool changes how blinux keeps its data: encryption and room for hibernation.
+const diskTool = "system-update"
 
 type diskState struct {
 	Encrypted   bool  `json:"encrypted"`

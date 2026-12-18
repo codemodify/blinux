@@ -46,7 +46,7 @@ func copyFile(src, dst string) error {
 }
 func rootOnly() error {
 	if os.Geteuid() != 0 {
-		return errors.New("run this command as root (sudo baseline-update)")
+		return errors.New("run this command as root (sudo system-update)")
 	}
 	return nil
 }
@@ -64,7 +64,7 @@ func cmdline() map[string]string {
 
 func Main(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		fmt.Println("Usage: baseline-update [status [--json]|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n  disk          Show or change encryption and hibernation, see disk --help\n  secure-boot   Show Secure Boot, or give the firmware this machine's keys\n\nThe running system and sandboxed apps are never modified.")
+		fmt.Println("Usage: system-update [status [--json]|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n  disk          Show or change encryption and hibernation, see disk --help\n  secure-boot   Show Secure Boot, or give the firmware this machine's keys\n\nThe running system and sandboxed apps are never modified.")
 		return nil
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "internal-") {
@@ -170,15 +170,15 @@ func Main(args []string) error {
 	}
 	err = update(s, st, intent)
 	if errors.Is(err, errNothingNew) {
-		fmt.Println("baseline-update:", err)
+		fmt.Println("system-update:", err)
 		return nil
 	}
 	return err
 }
 
 func status(s Store, st State) error {
-	fmt.Println("Baseline system updates")
-	for _, r := range []struct{ label, id string }{{"Running", cmdline()["baseline.deployment"]}, {"Confirmed", st.Confirmed}, {"Next boot", st.Pending}, {"Fallback", st.Fallback}} {
+	fmt.Println("blinux system updates")
+	for _, r := range []struct{ label, id string }{{"Running", cmdline()["blinux.deployment"]}, {"Confirmed", st.Confirmed}, {"Next boot", st.Pending}, {"Fallback", st.Fallback}} {
 		if r.id == "" {
 			continue
 		}
@@ -215,7 +215,7 @@ func statusJSON(s Store, st State) error {
 		Phase    string      `json:"phase,omitempty"`
 		Error    string      `json:"error,omitempty"`
 	}
-	runningID := cmdline()["baseline.deployment"]
+	runningID := cmdline()["blinux.deployment"]
 	info := func(id string) (*systemInfo, error) {
 		if id == "" {
 			return nil, nil
@@ -245,7 +245,7 @@ func statusJSON(s Store, st State) error {
 }
 
 func running(s Store) (Deployment, error) {
-	id := cmdline()["baseline.deployment"]
+	id := cmdline()["blinux.deployment"]
 	if id == "" {
 		return Deployment{}, errors.New("not booted from a generation installation; legacy mutation is unsupported")
 	}
@@ -253,7 +253,7 @@ func running(s Store) (Deployment, error) {
 	if err != nil {
 		return d, err
 	}
-	b, err := os.ReadFile("/usr/lib/baseline/core-id")
+	b, err := os.ReadFile("/usr/lib/blinux/core-id")
 	if err != nil || strings.TrimSpace(string(b)) != d.Core {
 		return d, errors.New("running immutable core identity does not match deployment")
 	}
@@ -305,7 +305,7 @@ func confirm(question string) bool {
 
 func phase(s Store, st *State, name string) error {
 	st.Operation.Phase = name
-	fmt.Println("baseline-update:", name)
+	fmt.Println("system-update:", name)
 	return s.save(*st)
 }
 
@@ -319,7 +319,7 @@ func update(s Store, st State, intent string) (result error) {
 		return err
 	}
 	if !r.PhysicalHealthy {
-		return errors.New("initial boot health has not passed; inspect baseline-update-health.service before updating")
+		return errors.New("initial boot health has not passed; inspect system-update-health.service before updating")
 	}
 	if err = checkBootSelection(st); err != nil {
 		return err
@@ -394,7 +394,7 @@ func update(s Store, st State, intent string) (result error) {
 		return err
 	}
 	if err = cannotVerify(); err != nil {
-		fmt.Println("baseline-update: skipping the virtual machine check:", err)
+		fmt.Println("system-update: skipping the virtual machine check:", err)
 		fmt.Println("  The new system is still tried once at the next restart, and this one returns if it fails.")
 		d.VerificationSkipped = true
 	} else {
@@ -431,7 +431,7 @@ func checkBootSelection(st State) error {
 		return err
 	}
 	if observation.OneShot != "" && observation.OneShot != entryID(st.Pending) {
-		return errors.New("another boot is selected outside Baseline; refusing to replace a core or change the boot selection")
+		return errors.New("another boot is selected outside blinux; refusing to replace a core or change the boot selection")
 	}
 	if err = checkDefaultSelection(entryID(st.Confirmed)); err != nil {
 		return fmt.Errorf("cannot establish the protected default boot selection: %w", err)

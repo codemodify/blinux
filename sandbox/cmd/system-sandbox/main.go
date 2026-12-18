@@ -6,12 +6,12 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/codemodify/baselinelinux/sandbox/internal/sandbox"
+	"github.com/codemodify/blinux/sandbox/internal/sandbox"
 )
 
 func main() {
 	if err := sandbox.Main(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "baseline-sandbox:", err)
+		fmt.Fprintln(os.Stderr, "system-sandbox:", err)
 		var status *exec.ExitError
 		if errors.As(err, &status) && status.ExitCode() > 0 {
 			os.Exit(status.ExitCode())

@@ -5,11 +5,11 @@ set -euo pipefail
 disk="" user_name="user" confirm=0 password_stdin=0 encrypt=0 machine=()
 usage() {
   cat <<'EOF'
-Usage: baseline-install [--disk /dev/DEVICE] [--user NAME] [--yes] [--password-stdin]
+Usage: system-install [--disk /dev/DEVICE] [--user NAME] [--yes] [--password-stdin]
                         [--hostname NAME] [--language en_US.UTF-8] [--keyboard us]
                         [--timezone Europe/Paris] [--encrypt]
 
-baseline-install-tui asks the same in a window.
+system-install-tui asks the same in a window.
 
 Without --disk, an interactive terminal lists eligible disks and asks which one
 to erase. Automation must pass --disk explicitly.
@@ -32,17 +32,17 @@ while (($#)); do
     --yes) confirm=1; shift ;;
     --password-stdin) password_stdin=1; shift ;;
     --help|-h) usage; exit 0 ;;
-    *) printf 'baseline-install: unsupported argument: %s\n' "$1" >&2; exit 2 ;;
+    *) printf 'system-install: unsupported argument: %s\n' "$1" >&2; exit 2 ;;
   esac
 done
-[[ $EUID -eq 0 ]] || { printf '%s\n' 'Run baseline-install as root (sudo baseline-install ...).' >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { printf '%s\n' 'Run system-install as root (sudo system-install ...).' >&2; exit 1; }
 if [[ "$disk" == auto || "$disk" == first ]]; then
   printf '%s\n' 'Automatic disk selection is unsupported; choose from the interactive list or pass --disk.' >&2
   exit 2
 fi
 if [[ -z "$disk" ]]; then
   [[ -t 0 ]] || { printf '%s\n' 'Noninteractive installation requires explicit --disk /dev/DEVICE.' >&2; exit 2; }
-  mapfile -t candidates < <("${BASELINE_UPDATE_ENGINE:-/usr/bin/baseline-update}" disks)
+  mapfile -t candidates < <("${SYSTEM_UPDATE_ENGINE:-/usr/bin/system-update}" disks)
   ((${#candidates[@]})) || { printf '%s\n' 'No writable, unmounted disk large enough is available.' >&2; exit 1; }
   printf '%s\n' 'Available installation disks:'
   for i in "${!candidates[@]}"; do
@@ -65,7 +65,7 @@ if [[ "$confirm" -ne 1 ]]; then
   read -r -p "Erase $disk? Type YES: " answer
   [[ "$answer" == YES ]] || exit 1
 fi
-engine="${BASELINE_UPDATE_ENGINE:-/usr/bin/baseline-update}"
+engine="${SYSTEM_UPDATE_ENGINE:-/usr/bin/system-update}"
 # The installer image creates its package keys at startup; wait until they exist.
 if [[ -e /etc/systemd/system/pacman-init.service ]]; then
   systemctl start pacman-init.service

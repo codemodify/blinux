@@ -21,13 +21,13 @@ import (
 const secureBootKeys = Data + "/secure-boot"
 
 const (
-	ukiName        = "baseline.efi"
+	ukiName        = "blinux.efi"
 	globalVariable = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 )
 
 var loaderFiles = []string{"EFI/systemd/systemd-bootx64.efi", "EFI/BOOT/BOOTX64.EFI"}
 
-const secureBootUsage = `Usage: baseline-update secure-boot [status [--json]|enroll]
+const secureBootUsage = `Usage: system-update secure-boot [status [--json]|enroll]
 
   status   Whether this machine has keys of its own, whether its firmware
            knows them, and whether it enforces Secure Boot
@@ -38,7 +38,7 @@ const secureBootUsage = `Usage: baseline-update secure-boot [status [--json]|enr
 // sbctl runs sbctl with the keys in dir, wherever the caller sees them: the
 // installer reaches the data part elsewhere than the running system does.
 func sbctl(dir string, args ...string) error {
-	work, err := os.MkdirTemp("", "baseline-sbctl-")
+	work, err := os.MkdirTemp("", "blinux-sbctl-")
 	if err != nil {
 		return err
 	}
@@ -107,9 +107,9 @@ func readSecureBootStatus() (secureBootStatus, error) {
 	if s.Enforced, err = efiVariable("SecureBoot"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return s, err
 	}
-	core, err := os.ReadFile("/usr/lib/baseline/core-id")
+	core, err := os.ReadFile("/usr/lib/blinux/core-id")
 	if err == nil {
-		s.Signed = exists(filepath.Join("/boot/baseline", strings.TrimSpace(string(core)), ukiName))
+		s.Signed = exists(filepath.Join("/boot/blinux", strings.TrimSpace(string(core)), ukiName))
 	}
 	return s, nil
 }

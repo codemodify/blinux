@@ -12,7 +12,7 @@ import subprocess
 import time
 
 REPO = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("baseline_qemu", REPO / "scripts/qemu-test.py")
+spec = importlib.util.spec_from_file_location("blinux_qemu", REPO / "scripts/qemu-test.py")
 qemu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qemu)
 
@@ -30,7 +30,7 @@ def main():
         toolroot = vm.out / "toolroot"
         toolroot.mkdir()
         subprocess.run([str(REPO / "scripts/build-packages.sh")], check=True)
-        package = next((REPO / "build/repository").glob("baseline-sandbox-*.pkg.tar.zst"))
+        package = next((REPO / "build/repository").glob("system-sandbox-*.pkg.tar.zst"))
         subprocess.run(["bsdtar", "-xf", str(package), "-C", str(toolroot)], check=True)
 
         def run(phase, argv, timeout=600):
@@ -52,23 +52,23 @@ def main():
             systemctl start user@$(id -u sandbox-test).service
             # This is dependency provisioning in the disposable live test image.
             pacman -Sy --noconfirm --needed bubblewrap libseccomp slirp4netns xdg-dbus-proxy nftables python-gobject
-            install -d /usr/lib/baseline
+            install -d /usr/lib/blinux
         """])
-        hashes = {name: hashlib.sha256((toolroot / "usr/lib/baseline" / name).read_bytes()).hexdigest() for name in ("baseline-sandbox", "baseline-sandbox-init")}
+        hashes = {name: hashlib.sha256((toolroot / "usr/lib/blinux" / name).read_bytes()).hexdigest() for name in ("system-sandbox", "system-sandbox-init")}
         (vm.out / "binary-sha256.txt").write_text("".join(f"{value}  {name}\n" for name, value in hashes.items()))
-        for name in ("baseline-sandbox", "baseline-sandbox-init"):
-            vm.upload(toolroot / "usr/lib/baseline" / name, "/usr/lib/baseline/" + name)
+        for name in ("system-sandbox", "system-sandbox-init"):
+            vm.upload(toolroot / "usr/lib/blinux" / name, "/usr/lib/blinux/" + name)
         for script in ("network-guest.sh", "lifecycle-guest.sh", "security-guest.sh", "postgres-guest.sh"):
             vm.upload(REPO / "sandbox/tests" / script, "/tmp/" + script)
         run("signed-arch-install", ["/bin/bash", "-euc", """
-            chmod 755 /usr/lib/baseline/baseline-sandbox*
+            chmod 755 /usr/lib/system-sandbox/system-sandbox*
             uid=$(id -u sandbox-test)
-            baseline() { runuser -u sandbox-test -- env HOME=/home/sandbox-test XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus /usr/lib/baseline/baseline-sandbox --store /sandbox-data/store --yes "$@"; }
-            baseline new demo
-            baseline install demo curl jq
+            blinux() { runuser -u sandbox-test -- env HOME=/home/sandbox-test XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus /usr/lib/system-sandbox/system-sandbox --store /sandbox-data/store --yes "$@"; }
+            blinux new demo
+            blinux install demo curl jq
         """], 900)
         for phase in ("network", "lifecycle", "security", "postgres"):
-            run(phase, ["env", "BASELINE_SANDBOX_E2E_DISPOSABLE=1", "bash", "/tmp/" + phase + "-guest.sh"], 900)
+            run(phase, ["env", "SYSTEM_SANDBOX_E2E_DISPOSABLE=1", "bash", "/tmp/" + phase + "-guest.sh"], 900)
         (vm.out / "PASS").write_text("Signed Arch install, IPv4/IPv6 network separation, address-change revocation, lifecycle, filtered bus and transaction-failure isolation passed.\n")
         print(f"PASS: evidence in {vm.out}", flush=True)
     finally:

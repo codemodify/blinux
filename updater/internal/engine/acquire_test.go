@@ -69,13 +69,13 @@ func TestAcquisitionRetriesFrozenPlanAndIgnoresUnrelatedCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("BASELINE_PACKAGE_CACHE", cache)
-	t.Setenv("BASELINE_ACQUIRE_TRACE", filepath.Join(dir, "trace"))
-	t.Setenv("BASELINE_ACQUIRE_COUNT", filepath.Join(dir, "count"))
+	t.Setenv("BLINUX_PACKAGE_CACHE", cache)
+	t.Setenv("BLINUX_ACQUIRE_TRACE", filepath.Join(dir, "trace"))
+	t.Setenv("BLINUX_ACQUIRE_COUNT", filepath.Join(dir, "count"))
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	script := `#!/bin/sh
 set -eu
-printf '%s\n' "$*" >> "$BASELINE_ACQUIRE_TRACE"
+printf '%s\n' "$*" >> "$BLINUX_ACQUIRE_TRACE"
 db=""
 mode=""
 while [ "$#" -gt 0 ]; do
@@ -86,10 +86,10 @@ case "$mode" in
  -Sy) mkdir -p "$db/sync"; printf 'fixed-index' > "$db/sync/core.db";;
  -Sp) for n in 1 2 3 4 5; do printf 'https://mirror.example/pkg%s-1-1-x86_64.pkg.tar.zst\n' "$n"; done;;
  -Sw)
-  count=0; [ ! -f "$BASELINE_ACQUIRE_COUNT" ] || count=$(cat "$BASELINE_ACQUIRE_COUNT")
-  count=$((count+1)); printf '%s' "$count" > "$BASELINE_ACQUIRE_COUNT"
+  count=0; [ ! -f "$BLINUX_ACQUIRE_COUNT" ] || count=$(cat "$BLINUX_ACQUIRE_COUNT")
+  count=$((count+1)); printf '%s' "$count" > "$BLINUX_ACQUIRE_COUNT"
   [ "$count" -ge 3 ] || exit 42
-  for n in 1 2 3 4 5; do printf 'authenticated-fixture' > "$BASELINE_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst"; printf 'fixture-signature' > "$BASELINE_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst.sig"; done
+  for n in 1 2 3 4 5; do printf 'authenticated-fixture' > "$BLINUX_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst"; printf 'fixture-signature' > "$BLINUX_PACKAGE_CACHE/pkg$n-1-1-x86_64.pkg.tar.zst.sig"; done
  ;;
  *) exit 99;;
 esac

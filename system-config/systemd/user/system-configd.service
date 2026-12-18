@@ -1,6 +1,6 @@
 [Unit]
 Description=Your own settings: sound, screens, mouse, drives and app sandboxes
-Documentation=https://github.com/codemodify/baselinelinux
+Documentation=https://github.com/codemodify/blinux
 # The login screen and other system accounts have none.
 ConditionUser=!@system
 

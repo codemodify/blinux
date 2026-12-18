@@ -13,6 +13,6 @@ iptables
 nano
 less
 qemu-guest-agent
-baseline-update
-baseline-installer
-baseline-keyring
+system-update
+system-installer
+system-keyring

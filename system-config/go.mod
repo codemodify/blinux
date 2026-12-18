@@ -1,4 +1,4 @@
-module github.com/codemodify/baselinelinux/system-config
+module github.com/codemodify/blinux/system-config
 
 go 1.27.0
 

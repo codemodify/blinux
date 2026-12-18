@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // hyprland is the desktop on the Hyprland window manager. It is told what to do

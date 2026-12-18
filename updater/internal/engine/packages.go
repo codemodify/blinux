@@ -106,10 +106,10 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 		}
 	}
 	if cache == "" {
-		cache = os.Getenv("BASELINE_PACKAGE_CACHE")
+		cache = os.Getenv("BLINUX_PACKAGE_CACHE")
 	}
 	if cache == "" {
-		cache = "/var/cache/baseline-update/packages"
+		cache = "/var/cache/system-update/packages"
 		if exists(Metadata + "/installation.json") {
 			cache = Data + "/cache/arch"
 		}
@@ -130,7 +130,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[baseline]\nSigLevel = Required\nServer = " + distro.server() + "\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[blinux]\nSigLevel = Required\nServer = " + distro.server() + "\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
 	if err = durableWrite(filepath.Join(work, "pacman.conf"), []byte(conf), 0600); err != nil {
 		return nil, err
 	}
@@ -227,7 +227,7 @@ func syncRepositoryMetadata(args []string) error {
 	}
 	text := strings.TrimSpace(string(out))
 	if strings.Contains(strings.ToLower(text), "could not resolve host") {
-		return errors.New("network name resolution is unavailable; connect Ethernet or Wi-Fi, then rerun baseline-update")
+		return errors.New("network name resolution is unavailable; connect Ethernet or Wi-Fi, then rerun system-update")
 	}
 	lines := strings.Split(text, "\n")
 	if len(lines) > 8 {
@@ -321,7 +321,7 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	}
 	// The new system's boot files are built once, by buildBoot: the kernel's and
 	// sbctl's own steps for them would build and sign files nobody uses.
-	hooks := filepath.Join(root, "etc/baseline-install-hooks")
+	hooks := filepath.Join(root, "etc/system-install-hooks")
 	if err := os.MkdirAll(hooks, 0755); err != nil {
 		return err
 	}
@@ -331,12 +331,12 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 			return err
 		}
 	}
-	options += "HookDir = /etc/baseline-install-hooks/\n"
-	if err := durableWrite(filepath.Join(root, "etc/baseline-install-pacman.conf"), []byte(options), 0600); err != nil {
+	options += "HookDir = /etc/system-install-hooks/\n"
+	if err := durableWrite(filepath.Join(root, "etc/system-install-pacman.conf"), []byte(options), 0600); err != nil {
 		return err
 	}
-	defer os.Remove(filepath.Join(root, "etc/baseline-install-pacman.conf"))
-	args := []string{"/usr/bin/pacman", "--config", "/etc/baseline-install-pacman.conf", "--noconfirm", "--overwrite", "*", "-U"}
+	defer os.Remove(filepath.Join(root, "etc/system-install-pacman.conf"))
+	args := []string{"/usr/bin/pacman", "--config", "/etc/system-install-pacman.conf", "--noconfirm", "--overwrite", "*", "-U"}
 	for _, p := range archives {
 		args = append(args, "/var/cache/pacman/pkg/"+filepath.Base(p))
 	}
@@ -361,7 +361,7 @@ var Languages = []string{"en_US.UTF-8"}
 // buildLanguages compiles the languages of a new system into it.
 func buildLanguages(root string) error {
 	var list strings.Builder
-	list.WriteString("# The languages built into this system, by Baseline's updater.\n")
+	list.WriteString("# The languages built into this system, by blinux's updater.\n")
 	for _, l := range Languages {
 		list.WriteString(l + " " + l[strings.LastIndexByte(l, '.')+1:] + "\n")
 	}
@@ -377,7 +377,7 @@ var skippedHooks = []string{"90-mkinitcpio-install.hook", "zz-sbctl.hook"}
 // checkOwnPrograms catches an Arch library change that the sandbox tool was not
 // built for, before the long verification.
 func checkOwnPrograms(root string) error {
-	out, err := sandboxCommand(context.Background(), root, "/usr/bin/ldd", "/usr/lib/baseline/baseline-sandbox").CombinedOutput()
+	out, err := sandboxCommand(context.Background(), root, "/usr/bin/ldd", "/usr/lib/system-sandbox/system-sandbox").CombinedOutput()
 	if err != nil || strings.Contains(string(out), "not found") {
 		return fmt.Errorf("the sandbox tool is incompatible with the resolved Arch libraries: %s", strings.TrimSpace(string(out)))
 	}
@@ -432,7 +432,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = buildBoot(stage, filepath.Join(work, "boot"), secureBootKeys, d); err != nil {
 		return err
 	}
-	if err = bootPublicationSpace(filepath.Join(work, "boot/baseline", d.Core)); err != nil {
+	if err = bootPublicationSpace(filepath.Join(work, "boot/blinux", d.Core)); err != nil {
 		return err
 	}
 	varPath := filepath.Join(Data, "state/cores", d.StateOrCore(), "var")
@@ -452,7 +452,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 			return err
 		}
 	}
-	if err = writeAccountAdditions(filepath.Join(work, "account-baseline"), filepath.Join(stage, "etc"), filepath.Join(Data, "state/cores", d.StateOrCore(), "account-additions")); err != nil {
+	if err = writeAccountAdditions(filepath.Join(work, "account-blinux"), filepath.Join(stage, "etc"), filepath.Join(Data, "state/cores", d.StateOrCore(), "account-additions")); err != nil {
 		return err
 	}
 	for _, p := range sharedVarPaths {
@@ -497,7 +497,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = phase(s, st, "writing inactive core"); err != nil {
 		return err
 	}
-	if err = run("mkfs.ext4", "-F", "-L", "baseline-"+d.Slot, dev); err != nil {
+	if err = run("mkfs.ext4", "-F", "-L", "blinux-"+d.Slot, dev); err != nil {
 		return err
 	}
 	mountpoint := filepath.Join(work, "mounted")

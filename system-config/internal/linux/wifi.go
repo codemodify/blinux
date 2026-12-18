@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 	dbus "goframework.io/system-dbus"
 )
 

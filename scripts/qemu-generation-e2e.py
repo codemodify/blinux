@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fresh complete-system installation and real Arch A/B update in disposable local QEMU.
 
-Requires a local Baseline ISO with QGA, KVM (including nested KVM inside the guest),
+Requires a local blinux ISO with QGA, KVM (including nested KVM inside the guest),
 OVMF, Go and the core payload build dependencies. Only a newly created regular
 qcow2 file is exposed as /dev/vda. No host folders or block devices are shared.
 Archive dates must contain different kernel versions to exercise a real update.
@@ -25,7 +25,7 @@ import tarfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("baseline_qemu_fixture", ROOT / "scripts/qemu-test.py")
+spec = importlib.util.spec_from_file_location("blinux_qemu_fixture", ROOT / "scripts/qemu-test.py")
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
@@ -58,19 +58,19 @@ test "$slot" = a -o "$slot" = b
 device="$(readlink -f "/dev/disk/by-partuuid/$partuuid")"
 test -b "$device"
 test "$(lsblk -dn -o PKNAME "$device" | xargs)" = vda
-test "$(blkid -s LABEL -o value "$device")" = "baseline-$slot"
+test "$(blkid -s LABEL -o value "$device")" = "blinux-$slot"
 test "$(readlink -f "$(findmnt -n -o SOURCE /)")" != "$device"
-actual="$(grep -o '"pending": *"[^"]*"' /baseline/update/state.json | cut -d'"' -f4)"
+actual="$(grep -o '"pending": *"[^"]*"' /blinux/update/state.json | cut -d'"' -f4)"
 test "$actual" = "$pending"
-mountpoint="$(mktemp -d /run/baseline-failed-trial.XXXXXX)"
+mountpoint="$(mktemp -d /run/blinux-failed-trial.XXXXXX)"
 cleanup() { mountpoint -q "$mountpoint" && umount "$mountpoint"; rmdir "$mountpoint"; }
 trap cleanup EXIT
 mount "$device" "$mountpoint"
-test -f "$mountpoint/usr/lib/baseline/data-partuuid"
-mv "$mountpoint/usr/lib/baseline/data-partuuid" \
-   "$mountpoint/usr/lib/baseline/data-partuuid.e2e-broken"
+test -f "$mountpoint/usr/lib/blinux/data-partuuid"
+mv "$mountpoint/usr/lib/blinux/data-partuuid" \
+   "$mountpoint/usr/lib/blinux/data-partuuid.e2e-broken"
 sync -f "$mountpoint"
-test ! -e "$mountpoint/usr/lib/baseline/data-partuuid"
+test ! -e "$mountpoint/usr/lib/blinux/data-partuuid"
 umount "$mountpoint"
 rmdir "$mountpoint"
 trap - EXIT
@@ -99,7 +99,7 @@ class Harness:
 
     def note(self, phase):
         self.phase = phase
-        print("baseline-generation-e2e:", phase, flush=True)
+        print("blinux-generation-e2e:", phase, flush=True)
 
     def write_json(self, name, value):
         (self.out / name).write_text(json.dumps(value, indent=2) + "\n")
@@ -129,10 +129,10 @@ class Harness:
                 raise
 
     def logged(self, command, name, stdin=None, timeout=120):
-        remote = "/tmp/baseline-e2e-" + name
+        remote = "/tmp/blinux-e2e-" + name
         # Arguments remain positional: neither archive dates nor passwords are
         # interpolated into shell source. Password data is only process stdin.
-        argv = ["/bin/bash", "-c", 'log=$1; shift; exec "$@" >"$log" 2>&1', "baseline-e2e", remote, *command]
+        argv = ["/bin/bash", "-c", 'log=$1; shift; exec "$@" >"$log" 2>&1', "blinux-e2e", remote, *command]
         try:
             self.guest(argv, data=stdin, timeout=timeout)
         finally:
@@ -184,16 +184,16 @@ class Harness:
         return options + (["--packages", str(self.args.packages)] if self.args.packages else [])
 
     def publish_own_packages(self, step, broken=False):
-        """Put a newer set of Baseline's packages in the guest's local source."""
-        env = dict(os.environ, BASELINE_TEST_BROKEN_HEALTH="1") if broken else None
+        """Put a newer set of blinux's packages in the guest's local source."""
+        env = dict(os.environ, BLINUX_TEST_BROKEN_HEALTH="1") if broken else None
         with (self.out / ("packages-" + step + ".log")).open("wb") as log:
             subprocess.run([str(ROOT / "scripts/build-packages.sh"), *self.distro_options(), self.own_version(step)], cwd=ROOT, check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
         archive = self.out / ("packages-" + step + ".tar")
         with tarfile.open(archive, "w") as tar:
             for path in sorted((ROOT / "build/repository").iterdir()):
                 tar.add(path, arcname=path.name)
-        self.vm.upload(archive, "/tmp/baseline-e2e-packages.tar")
-        self.guest(["/bin/bash", "-c", "rm -f /baseline/repository/* && tar --no-same-owner -C /baseline/repository -xf /tmp/baseline-e2e-packages.tar && rm /tmp/baseline-e2e-packages.tar"])
+        self.vm.upload(archive, "/tmp/blinux-e2e-packages.tar")
+        self.guest(["/bin/bash", "-c", "rm -f /blinux/repository/* && tar --no-same-owner -C /blinux/repository -xf /tmp/blinux-e2e-packages.tar && rm /tmp/blinux-e2e-packages.tar"])
 
     def check_slot_secrets(self, slot):
         """The read-only system copy must not contain any password hash."""
@@ -201,9 +201,9 @@ class Harness:
 
     def artifacts(self):
         try:
-            self.guest(["/bin/bash", "-c", "journalctl -b --no-pager -u baseline-update-health.service -u baseline-update-watchdog.service >/tmp/baseline-e2e-services.log"], timeout=30)
-            self.download("/tmp/baseline-e2e-services.log", "services-" + self.phase + ".log", optional=True)
-            self.download("/baseline/update/state.json", "final-state.json", optional=True)
+            self.guest(["/bin/bash", "-c", "journalctl -b --no-pager -u system-update-health.service -u system-update-watchdog.service >/tmp/blinux-e2e-services.log"], timeout=30)
+            self.download("/tmp/blinux-e2e-services.log", "services-" + self.phase + ".log", optional=True)
+            self.download("/blinux/update/state.json", "final-state.json", optional=True)
         except (OSError, RuntimeError):
             pass
 
@@ -214,20 +214,20 @@ class Harness:
         password_path = self.out / "account-password"
         with os.fdopen(os.open(password_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
             f.write(self.password + "\n")
-        self.write_json("fixtures.json", {"baseline": str(self.args.baseline_date), "update": str(self.args.update_date),
+        self.write_json("fixtures.json", {"blinux": str(self.args.blinux_date), "update": str(self.args.update_date),
                                          "user": self.args.user, "iso": str(self.args.iso), "iso_sha256": sha256(self.args.iso)})
         self.vm.wait(self.args.boot_timeout)
         self.tool("machine")
 
         self.note("fresh-arch-install")
-        self.logged(["/usr/bin/baseline-install", "--disk", "/dev/vda", "--user", self.args.user,
+        self.logged(["/usr/bin/system-install", "--disk", "/dev/vda", "--user", self.args.user,
                      "--yes", "--password-stdin", *(["--encrypt"] if self.args.encrypt else [])], "install.log",
                     stdin=(self.password + "\n").encode(), timeout=self.args.install_timeout)
         self.write_json("retained-cache.json", json.loads(self.tool("copy-cache", data=self.password.encode() if self.args.encrypt else b"", timeout=300)))
 
         self.note("first-boot-slot-a")
         self.boot_disk("installer")
-        baseline = self.check("a", "first-boot.json")
+        blinux = self.check("a", "first-boot.json")
         self.check_password()
         self.check_slot_secrets("a")
         self.guest(["/bin/bash", "-c", "test -c /dev/kvm || { grep -oEm1 'vmx|svm' /proc/cpuinfo; lsmod | grep kvm; modprobe -v kvm_intel || modprobe -v kvm_amd; } >&2; test -c /dev/kvm"])
@@ -236,29 +236,29 @@ class Harness:
         self.publish_own_packages("2")
 
         self.note("prepare-and-verify-slot-b")
-        self.logged(["/usr/bin/baseline-update", "--yes"],
+        self.logged(["/usr/bin/system-update", "--yes"],
                     "update.log", timeout=self.args.update_timeout)
         scheduled = self.snapshot("check", "scheduled.json")
         assert scheduled["persistent"] == before["persistent"], "preparing update changed persistent identity/data"
         assert scheduled["running"] == before["running"], "preparing update changed live kernel/core/package database"
         state = scheduled["state"]
         pending = state.get("pending")
-        assert pending and pending != baseline["deployment"] and state["confirmed"] == baseline["deployment"], "candidate was not scheduled while keeping the running default"
+        assert pending and pending != blinux["deployment"] and state["confirmed"] == blinux["deployment"], "candidate was not scheduled while keeping the running default"
         assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", pending)
-        self.download("/baseline/update/deployments/" + pending + ".json", "candidate.json")
+        self.download("/blinux/update/deployments/" + pending + ".json", "candidate.json")
         candidate = json.loads((self.out / "candidate.json").read_text())
         assert candidate["verified"] and not candidate["physical_healthy"] and candidate["slot"] == "b", "candidate bypassed trial health"
-        assert candidate["kernel"] != baseline["kernel"], "archive dates did not produce a different kernel; choose dates spanning a kernel update"
-        verify_dir = "/baseline/update/operations/" + pending + "/verify/"
+        assert candidate["kernel"] != blinux["kernel"], "archive dates did not produce a different kernel; choose dates spanning a kernel update"
+        verify_dir = "/blinux/update/operations/" + pending + "/verify/"
         for name in ("result.json", "qemu.log", "serial.log"):
             self.download(verify_dir + name, "verification-" + name)
         verification = json.loads((self.out / "verification-result.json").read_text())
         assert verification["passed"] and verification["deployment"] == pending, "local QEMU verification evidence does not match the scheduled deployment"
-        code, stdout, stderr = self.vm.execute(["/usr/bin/baseline-update", "--yes"], timeout=60)
+        code, stdout, stderr = self.vm.execute(["/usr/bin/system-update", "--yes"], timeout=60)
         (self.out / "second-core-refusal.log").write_bytes(stdout + stderr)
         assert code != 0, "second core update was allowed to overwrite a pending candidate"
         after_refusal = self.snapshot("check", "after-refusal.json")
-        assert after_refusal["state"]["pending"] == pending and after_refusal["state"]["confirmed"] == baseline["deployment"], "refused update changed boot selection"
+        assert after_refusal["state"]["pending"] == pending and after_refusal["state"]["confirmed"] == blinux["deployment"], "refused update changed boot selection"
 
         self.note("trial-boot-and-auto-confirm-slot-b")
         self.boot_disk("slot-a")
@@ -267,13 +267,13 @@ class Harness:
         self.check_password()
         assert trial["deployment"] == pending and trial["kernel"] == candidate["kernel"], "booted a different candidate"
         assert retained["persistent"] == before["persistent"], "update lost credentials, ownership or persistent data"
-        assert retained["state"].get("fallback") == baseline["deployment"], "confirmed update lost the previous fallback"
+        assert retained["state"].get("fallback") == blinux["deployment"], "confirmed update lost the previous fallback"
         if self.args.distro:
             distro = json.loads(self.args.distro.read_text())
             for name in (distro["id"], *distro["packages"]):
                 assert name in candidate["packages"], f"the update lost {name}"
             self.guest(["/bin/bash", "-c", '. /etc/os-release && [ "$ID" = "$1" ]', "check", distro["id"]])
-        assert candidate["packages"]["baseline-update"] == self.own_version("2") + "-1", "update did not deliver Baseline's own new version"
+        assert candidate["packages"]["system-update"] == self.own_version("2") + "-1", "update did not deliver blinux's own new version"
         self.check_slot_secrets("b")
 
         self.note("reboot-confirmed-default")
@@ -283,36 +283,36 @@ class Harness:
         assert self.snapshot("check", "final-snapshot.json")["persistent"] == before["persistent"], "confirmed reboot lost persistent data"
 
         self.note("nothing-to-update")
-        self.logged(["/usr/bin/baseline-update", "--yes"], "nothing-new.log", timeout=1800)
+        self.logged(["/usr/bin/system-update", "--yes"], "nothing-new.log", timeout=1800)
         assert "already has the latest packages" in (self.out / "nothing-new.log").read_text()
         assert not self.snapshot("check", "after-nothing-new.json")["state"].get("pending")
 
         self.note("go-back-to-previous-system")
-        self.logged(["/usr/bin/baseline-update", "back", "--yes"], "back.log", timeout=300)
-        assert self.snapshot("check", "back-scheduled.json")["state"]["pending"] == baseline["deployment"]
+        self.logged(["/usr/bin/system-update", "back", "--yes"], "back.log", timeout=300)
+        assert self.snapshot("check", "back-scheduled.json")["state"]["pending"] == blinux["deployment"]
         self.boot_disk("before-going-back")
         back = self.check("a", "went-back.json")
         after_back = self.snapshot("check", "after-back.json")
-        assert back["deployment"] == baseline["deployment"] and back["kernel"] == baseline["kernel"], "did not return to the previous system"
+        assert back["deployment"] == blinux["deployment"] and back["kernel"] == blinux["kernel"], "did not return to the previous system"
         assert after_back["persistent"] == before["persistent"], "going back changed persistent identity/data"
         assert after_back["state"]["rejected"] == pending
         self.check_password()
 
         self.note("rejected-set-is-not-offered-again")
-        self.logged(["/usr/bin/baseline-update", "--yes"], "rejected.log", timeout=1800)
+        self.logged(["/usr/bin/system-update", "--yes"], "rejected.log", timeout=1800)
         assert "the ones you went back from" in (self.out / "rejected.log").read_text()
         assert not self.snapshot("check", "after-rejected.json")["state"].get("pending")
 
         self.note("go-forward-again")
-        self.logged(["/usr/bin/baseline-update", "back", "--yes"], "forward.log", timeout=300)
+        self.logged(["/usr/bin/system-update", "back", "--yes"], "forward.log", timeout=300)
         self.boot_disk("before-going-forward")
         final = self.check("b", "went-forward.json")
         assert final["deployment"] == pending
 
         self.note("bad-update-rejected-before-restart")
         self.publish_own_packages("3", broken=True)
-        remote = "/tmp/baseline-e2e-bad-update.log"
-        code, _, _ = self.vm.execute(["/bin/bash", "-c", 'exec /usr/bin/baseline-update --yes >"$1" 2>&1', "e2e", remote], timeout=self.args.update_timeout)
+        remote = "/tmp/blinux-e2e-bad-update.log"
+        code, _, _ = self.vm.execute(["/bin/bash", "-c", 'exec /usr/bin/system-update --yes >"$1" 2>&1', "e2e", remote], timeout=self.args.update_timeout)
         self.download(remote, "bad-update.log")
         bad = self.snapshot("check", "after-bad-update.json")
         assert code != 0, "a system that fails its health check was accepted"
@@ -321,18 +321,18 @@ class Harness:
 
         self.note("prepare-deliberately-failed-trial")
         self.publish_own_packages("4")
-        self.logged(["/usr/bin/baseline-update", "--yes"],
+        self.logged(["/usr/bin/system-update", "--yes"],
                     "fallback-update.log", timeout=self.args.update_timeout)
         failed_scheduled = self.snapshot("check", "fallback-scheduled.json")
         failed_pending = failed_scheduled["state"].get("pending")
         assert failed_pending and failed_pending != pending, "fallback fixture candidate was not scheduled"
         assert failed_scheduled["state"]["confirmed"] == pending, "known-good default changed before failed trial"
         assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", failed_pending)
-        self.download("/baseline/update/deployments/" + failed_pending + ".json", "fallback-candidate.json")
+        self.download("/blinux/update/deployments/" + failed_pending + ".json", "fallback-candidate.json")
         failed_candidate = json.loads((self.out / "fallback-candidate.json").read_text())
         assert failed_candidate["verified"] and not failed_candidate["physical_healthy"], "failed-trial fixture bypassed local verification"
         assert failed_candidate["slot"] != final["slot"], "failed-trial fixture targeted the running slot"
-        failed_verify_dir = "/baseline/update/operations/" + failed_pending + "/verify/"
+        failed_verify_dir = "/blinux/update/operations/" + failed_pending + "/verify/"
         for name in ("result.json", "qemu.log", "serial.log"):
             self.download(failed_verify_dir + name, "fallback-verification-" + name)
         failed_verification = json.loads((self.out / "fallback-verification-result.json").read_text())
@@ -344,7 +344,7 @@ class Harness:
         self.boot_disk("confirmed-before-failed-trial")
         shutil.copyfile(self.out / "serial-disk.log", self.out / "serial-failed-trial.log")
         serial = (self.out / "serial-failed-trial.log").read_bytes()
-        assert b"Baseline state could not be mounted. Rebooting to the protected fallback." in serial
+        assert b"blinux state could not be mounted. Rebooting to the protected fallback." in serial
         fallback = self.check(final["slot"], "fallback-confirmed.json")
         after_fallback = self.snapshot("check", "after-fallback.json")
         assert fallback["deployment"] == pending, "failed trial did not return to the confirmed deployment"
@@ -359,7 +359,7 @@ class Harness:
         fallback_final = self.check(final["slot"], "fallback-confirmed-default.json")
         assert fallback_final["deployment"] == pending, "fallback did not remain the durable default"
         assert self.snapshot("check", "after-fallback-reboot.json")["persistent"] == before["persistent"]
-        self.write_json("result.json", {"result": "passed", "baseline": baseline, "confirmed": final,
+        self.write_json("result.json", {"result": "passed", "blinux": blinux, "confirmed": final,
                                         "failed_candidate": failed_pending, "fallback": fallback_final,
                                         "scope": "offline install, update with VM check, automatic confirmation, going back and forward, bad update rejected in the VM, failed trial returned, persistent state"})
         print("PASS: installed, updated, went back and forward, rejected a bad update in the VM, recovered from a failed trial, kept credentials and data.")
@@ -368,13 +368,13 @@ class Harness:
 
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--iso", type=Path, required=True, help="explicit local Baseline ISO with QGA")
+    parser.add_argument("--iso", type=Path, required=True, help="explicit local blinux ISO with QGA")
     parser.add_argument("--out", type=Path, required=True, help="new artifact directory; existing paths are rejected")
-    parser.add_argument("--baseline-date", type=datetime.date.fromisoformat, required=True, help="Arch Archive YYYY-MM-DD for initial installation")
+    parser.add_argument("--blinux-date", type=datetime.date.fromisoformat, required=True, help="Arch Archive YYYY-MM-DD for initial installation")
     parser.add_argument("--update-date", type=datetime.date.fromisoformat, required=True, help="later Arch Archive YYYY-MM-DD with a different kernel")
     parser.add_argument("--distro", type=Path, help="the definition file the image was built with")
     parser.add_argument("--packages", type=Path, help="the folder of packages it was built with")
-    parser.add_argument("--user", default="baseline-test")
+    parser.add_argument("--user", default="blinux-test")
     parser.add_argument("--ram", default="12G")
     parser.add_argument("--cpus", type=int, default=4)
     parser.add_argument("--disk-size", default="64G")
@@ -388,7 +388,7 @@ def arguments(argv=None):
     args.iso = args.iso.resolve()
     if not args.iso.is_file(): parser.error("--iso must be an existing local regular file")
     if args.out.exists() or args.out.is_symlink(): parser.error("--out must not already exist")
-    if args.update_date <= args.baseline_date: parser.error("--update-date must be later than --baseline-date")
+    if args.update_date <= args.blinux_date: parser.error("--update-date must be later than --blinux-date")
     if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", args.user) or args.user in ("root", "live"):
         parser.error("--user must be a new ordinary account name")
     if min(args.cpus, args.boot_timeout, args.install_timeout, args.update_timeout) <= 0:
@@ -400,7 +400,7 @@ def main(argv=None):
     args = arguments(argv)
     if args.dry_run:
         print(json.dumps({"iso": str(args.iso), "out": str(args.out.resolve()), "guest_disk": "/dev/vda",
-                          "baseline_mirror": archive_mirror(args.baseline_date).strip(),
+                          "blinux_mirror": archive_mirror(args.blinux_date).strip(),
                           "update_mirror": archive_mirror(args.update_date).strip(),
                           "phases": ["offline install", "first boot and authentication",
                                      "verify inactive core in nested local QEMU", "refuse overwrite of pending core",
@@ -418,12 +418,12 @@ def main(argv=None):
     except KeyboardInterrupt:
         if harness.started:
             harness.write_json("result.json", {"result": "interrupted", "phase": harness.phase})
-        print("baseline-generation-e2e: interrupted", file=sys.stderr)
+        print("blinux-generation-e2e: interrupted", file=sys.stderr)
         return 130
     except (OSError, RuntimeError, AssertionError, ValueError, KeyError, subprocess.SubprocessError) as error:
         if harness.out.is_dir():
             harness.write_json("result.json", {"result": "failed", "phase": harness.phase, "error": str(error)})
-        print("baseline-generation-e2e:", error, file=sys.stderr)
+        print("blinux-generation-e2e:", error, file=sys.stderr)
         return 1
     finally:
         if harness.started:

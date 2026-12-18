@@ -5,7 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/codemodify/baselinelinux/system-config/settings"
+	"github.com/codemodify/blinux/system-config/settings"
 )
 
 func hasProgram(name string) bool {
@@ -16,7 +16,7 @@ func hasProgram(name string) bool {
 // Machine are the settings only an administrator changes.
 func Machine(h *Host) []settings.Part {
 	parts := []settings.Part{machine{h}, hardware{h}, network{h}}
-	if hasProgram("bluetoothctl") { // a desktop brings Bluetooth; Baseline alone has none
+	if hasProgram("bluetoothctl") { // a desktop brings Bluetooth; blinux alone has none
 		parts = append(parts, bluetooth{h})
 	}
 	parts = append(parts, clock{h}, language{h, hasProgram(diskTool)}, users{h}, power{h, hasProgram(diskTool)}, firewall{h}, services{h})
@@ -43,7 +43,7 @@ func User(h *Host) []settings.Part {
 	if d != nil {
 		parts = append(parts, look{h: h, d: d, style: true, config: userConfig()})
 	}
-	// Sound and removable disks come with a desktop; Baseline alone has neither.
+	// Sound and removable disks come with a desktop; blinux alone has neither.
 	if hasProgram("pw-dump") && hasProgram("wpctl") {
 		parts = append(parts, sound{h})
 	}

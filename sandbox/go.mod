@@ -1,3 +1,3 @@
-module github.com/codemodify/baselinelinux/sandbox
+module github.com/codemodify/blinux/sandbox
 
 go 1.25

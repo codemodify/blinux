@@ -1,5 +1,5 @@
 [Unit]
-Description=Return an unconfirmed Baseline trial to its fallback
+Description=Return an unconfirmed blinux trial to its fallback
 DefaultDependencies=no
 Conflicts=shutdown.target
 Before=shutdown.target
@@ -7,7 +7,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/baseline-update internal-watchdog
+ExecStart=/usr/bin/system-update internal-watchdog
 TimeoutStartSec=45s
 Restart=on-failure
 RestartSec=15s

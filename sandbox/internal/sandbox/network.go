@@ -40,7 +40,7 @@ func networkRules(policy string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	b.WriteString("table inet baseline_sandbox {\n chain output { type filter hook output priority 0; policy drop;\n oifname \"lo\" accept\n")
+	b.WriteString("table inet blinux_sandbox {\n chain output { type filter hook output priority 0; policy drop;\n oifname \"lo\" accept\n")
 	// DNS is supplied by the unprivileged transport, never an arbitrary
 	// application-selected host socket. No service ports are published.
 	b.WriteString(" ip daddr 10.0.2.3 udp dport 53 accept\n ip daddr 10.0.2.3 tcp dport 53 accept\n ip6 daddr { fec0::3, fd00::3 } udp dport 53 accept\n ip6 daddr { fec0::3, fd00::3 } tcp dport 53 accept\n")
@@ -254,7 +254,7 @@ func loadRules(owner, netns *os.File, rules string) error {
 	defer cancel()
 	c := exec.CommandContext(ctx, "nsenter", "--user=/proc/self/fd/3", "--preserve-credentials", "--keep-caps", "--", "nsenter", "--net=/proc/self/fd/4", "--", "nft", "-f", "-")
 	c.ExtraFiles = []*os.File{owner, netns}
-	c.Stdin = strings.NewReader("table inet baseline_sandbox\ndelete table inet baseline_sandbox\n" + rules)
+	c.Stdin = strings.NewReader("table inet blinux_sandbox\ndelete table inet blinux_sandbox\n" + rules)
 	if out, err := c.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, out)
 	}
@@ -286,7 +286,7 @@ func (h *networkHandle) monitor(policy, current string) {
 		}
 		if err != nil {
 			h.cmd.Process.Kill()
-			fmt.Fprintln(os.Stderr, "baseline-sandbox: the network changed and its rules could not be loaded, so this app was disconnected. Restart it to connect again:", err)
+			fmt.Fprintln(os.Stderr, "system-sandbox: the network changed and its rules could not be loaded, so this app was disconnected. Restart it to connect again:", err)
 			return
 		}
 		current = rules

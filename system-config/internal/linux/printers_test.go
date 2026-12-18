@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 const kitchen = "ipps://Kitchen%20Printer%20(test)._ipps._tcp.local/"

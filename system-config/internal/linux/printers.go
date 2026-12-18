@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // printers are those CUPS prints on. They are used without a driver, over IPP, which

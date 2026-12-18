@@ -49,7 +49,7 @@ func qga(sock string, request any) (map[string]any, error) {
 }
 
 func guestCommand(sock string) (string, error) {
-	r, err := qga(sock, map[string]any{"execute": "guest-exec", "arguments": map[string]any{"path": "/usr/bin/baseline-update", "arg": []string{"internal-verify"}, "capture-output": true}})
+	r, err := qga(sock, map[string]any{"execute": "guest-exec", "arguments": map[string]any{"path": "/usr/bin/system-update", "arg": []string{"internal-verify"}, "capture-output": true}})
 	if err != nil {
 		return "", err
 	}
@@ -201,17 +201,17 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if err = copyTree("/boot/EFI", filepath.Join(esp, "EFI")); err != nil {
 		return err
 	}
-	bootSource := filepath.Join(work, "boot/baseline", d.Core)
+	bootSource := filepath.Join(work, "boot/blinux", d.Core)
 	if !exists(bootSource) {
-		bootSource = filepath.Join("/boot/baseline", d.Core)
+		bootSource = filepath.Join("/boot/blinux", d.Core)
 	}
-	if err = copyTree(bootSource, filepath.Join(esp, "baseline", d.Core)); err != nil {
+	if err = copyTree(bootSource, filepath.Join(esp, "blinux", d.Core)); err != nil {
 		return err
 	}
-	if err = durableWrite(filepath.Join(esp, "loader/entries", "baseline-"+d.ID+".conf"), []byte(strings.TrimSuffix(entryText(*d), "\n")+" baseline.verify="+nonce+"\n"), 0644); err != nil {
+	if err = durableWrite(filepath.Join(esp, "loader/entries", "blinux-"+d.ID+".conf"), []byte(strings.TrimSuffix(entryText(*d), "\n")+" blinux.verify="+nonce+"\n"), 0644); err != nil {
 		return err
 	}
-	if err = durableWrite(filepath.Join(esp, "loader/loader.conf"), []byte("default baseline-"+d.ID+".conf\ntimeout 0\n"), 0644); err != nil {
+	if err = durableWrite(filepath.Join(esp, "loader/loader.conf"), []byte("default blinux-"+d.ID+".conf\ntimeout 0\n"), 0644); err != nil {
 		return err
 	}
 	if err = fixtureState(s, *d, data); err != nil {
@@ -295,7 +295,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if err = copyFile(vars, varsCopy); err != nil {
 		return err
 	}
-	uidText, err := output("id", "-u", "baseline-verify")
+	uidText, err := output("id", "-u", "blinux-verify")
 	if err != nil {
 		return errors.New("dedicated verifier account is missing")
 	}
@@ -311,7 +311,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 	if !ok {
 		return errors.New("cannot inspect KVM access")
 	}
-	runtime, err := os.MkdirTemp("/run", "baseline-verify-")
+	runtime, err := os.MkdirTemp("/run", "blinux-verify-")
 	if err != nil {
 		return err
 	}
@@ -364,7 +364,7 @@ func verifyVM(s Store, i Installation, d *Deployment, work string) (result error
 		default:
 		}
 		out, e := guestCommand(sock)
-		if e == nil && strings.Contains(out, "BASELINE_VERIFIED "+d.ID+" "+nonce) {
+		if e == nil && strings.Contains(out, "BLINUX_VERIFIED "+d.ID+" "+nonce) {
 			resultPath := filepath.Join(vm, "result.json")
 			return writeJSON(resultPath, map[string]any{"deployment": d.ID, "nonce": nonce, "passed": true, "core_hash": d.CoreHash, "boot_hashes": d.BootHashes, "time": time.Now().UTC()})
 		}

@@ -15,7 +15,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("baseline_qemu_fixture", ROOT / "scripts/qemu-test.py")
+spec = importlib.util.spec_from_file_location("blinux_qemu_fixture", ROOT / "scripts/qemu-test.py")
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
@@ -27,7 +27,7 @@ PLAIN = {" ": "spc", "-": "minus", "=": "equal", "/": "slash", ".": "dot", "\n":
 
 class Settings:
     def __init__(self, out, distro=None):
-        self.distro = json.loads(distro.read_text()) if distro else {"id": "baselinelinux", "name": "Baseline Linux", "packages": []}
+        self.distro = json.loads(distro.read_text()) if distro else {"id": "blinux", "name": "blinux", "packages": []}
         self.vm = fixture.VM(out)
         self.shots = 0
         self.vm.on_password = lambda: (self.screen("disk-password"), self.type(PASSWORD + "\n"))
@@ -119,8 +119,8 @@ class Settings:
 
     def basics(self):
         self.step("what was chosen at installation is in place")
-        self.guest("for i in $(seq 120); do case $(systemctl show -P Result -P ExecMainExitTimestampMonotonic -P ActiveState baseline-update-health | sort | xargs) in "
-                   "'0 '*) ;; *inactive*success) exit 0;; *failed*) break;; esac; sleep 2; done; journalctl -b -u baseline-update-health --no-pager; exit 1", 300)
+        self.guest("for i in $(seq 120); do case $(systemctl show -P Result -P ExecMainExitTimestampMonotonic -P ActiveState system-update-health | sort | xargs) in "
+                   "'0 '*) ;; *inactive*success) exit 0;; *failed*) break;; esac; sleep 2; done; journalctl -b -u system-update-health --no-pager; exit 1", 300)
         self.same("cat /etc/hostname /etc/locale.conf /etc/vconsole.conf", "attic\nLANG=en_US.UTF-8\nKEYMAP=us")
         self.same("readlink -f /etc/localtime", "/usr/share/zoneinfo/Europe/Lisbon")
         self.same(". /etc/os-release; echo $ID, $NAME", f"{self.distro['id']}, {self.distro['name']}")
@@ -218,7 +218,7 @@ class Settings:
         self.guest("system-config --yes set firewall/protection ssh=off && ! systemctl is-active sshd")
         self.guest("system-config do services/services/sshd.service stop 2>/dev/null; system-config show services | grep -q 'Start with the machine'")
         self.guest("system-config set power lid=ignore && busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch | grep -q ignore")
-        self.guest("system-config do updates add name=tree && grep -qx tree /etc/baseline/extra-packages.txt && system-config undo && ! grep -qx tree /etc/baseline/extra-packages.txt")
+        self.guest("system-config do updates add name=tree && grep -qx tree /etc/blinux/extra-packages.txt && system-config undo && ! grep -qx tree /etc/blinux/extra-packages.txt")
         self.step("save the setup, change the machine, bring it back")
         self.guest("cd /tmp && system-config export setup.json && system-config set time zone=UTC && system-config do firewall/allowed/web remove && system-config --yes import setup.json")
         self.same("readlink -f /etc/localtime; nft list table inet system_config | grep -c 8000-8010", "/usr/share/zoneinfo/Asia/Tokyo\n1")

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codemodify/baselinelinux/system-config/open"
+	"github.com/codemodify/blinux/system-config/open"
 	ui "goframework.io/terminal-ui"
 )
 

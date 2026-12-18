@@ -1,17 +1,17 @@
-// Command baseline-guest runs inside a disposable Baseline test machine and checks it
+// Command blinux-guest runs inside a disposable blinux test machine and checks it
 // from within, so that the system itself needs no scripting language. The tests on
 // the host build it, copy it in and run it with the guest agent. It checks; it never
 // repairs.
 //
-//	baseline-guest snapshot seed|check USER MARKER   files that must outlive an update
-//	baseline-guest copy-cache                        the packages kept after installing (disk password on stdin)
-//	baseline-guest healthy                           whether this boot is confirmed and healthy
-//	baseline-guest slot-secrets a|b                  no password in a read-only system copy
-//	baseline-guest installed --user U --slot a|b     the installed system, all of it
-//	baseline-guest password USER                     the user's password is the one on stdin
-//	baseline-guest mirror TEXT                       write pacman's mirror list
-//	baseline-guest machine                           this is a Baseline virtual machine with a disk
-//	baseline-guest terminal ARGV ANSWERS SECONDS     a program in a terminal, answered as it asks
+//	blinux-guest snapshot seed|check USER MARKER   files that must outlive an update
+//	blinux-guest copy-cache                        the packages kept after installing (disk password on stdin)
+//	blinux-guest healthy                           whether this boot is confirmed and healthy
+//	blinux-guest slot-secrets a|b                  no password in a read-only system copy
+//	blinux-guest installed --user U --slot a|b     the installed system, all of it
+//	blinux-guest password USER                     the user's password is the one on stdin
+//	blinux-guest mirror TEXT                       write pacman's mirror list
+//	blinux-guest machine                           this is a blinux virtual machine with a disk
+//	blinux-guest terminal ARGV ANSWERS SECONDS     a program in a terminal, answered as it asks
 package main
 
 import (
@@ -71,7 +71,7 @@ func main() {
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "baseline-guest:", err)
+	fmt.Fprintln(os.Stderr, "blinux-guest:", err)
 	os.Exit(1)
 }
 
@@ -137,14 +137,14 @@ func cmdline() map[string]string {
 
 // running is the state of updates and the deployment this boot is.
 func running() (state, deployment map[string]any, err error) {
-	if err = readJSON("/baseline/update/state.json", &state); err != nil {
+	if err = readJSON("/blinux/update/state.json", &state); err != nil {
 		return
 	}
-	id := cmdline()["baseline.deployment"]
+	id := cmdline()["blinux.deployment"]
 	if id == "" {
 		return nil, nil, errors.New("missing deployment boot selection")
 	}
-	err = readJSON(filepath.Join("/baseline/update/deployments", id+".json"), &deployment)
+	err = readJSON(filepath.Join("/blinux/update/deployments", id+".json"), &deployment)
 	return
 }
 
@@ -173,9 +173,9 @@ func snapshot(args []string) error {
 	mode, name, marker := args[0], args[1], args[2]
 	u, uid, gid := account(name)
 	paths := []string{
-		filepath.Join(u.HomeDir, ".baseline-e2e-home"), "/etc/baseline/e2e-persistent.conf",
-		"/var/lib/iwd/baseline-e2e-" + marker + ".psk", "/var/lib/bluetooth/baseline-e2e-marker",
-		"/var/lib/systemd/rfkill/baseline-e2e-marker",
+		filepath.Join(u.HomeDir, ".blinux-e2e-home"), "/etc/blinux/e2e-persistent.conf",
+		"/var/lib/iwd/blinux-e2e-" + marker + ".psk", "/var/lib/bluetooth/blinux-e2e-marker",
+		"/var/lib/systemd/rfkill/blinux-e2e-marker",
 	}
 	if mode == "seed" {
 		for _, p := range paths {
@@ -260,7 +260,7 @@ func text(b []int8) string {
 }
 
 func copyCache() error {
-	mount := "/mnt/baseline-e2e-cache"
+	mount := "/mnt/blinux-e2e-cache"
 	if err := os.MkdirAll(mount, 0o755); err != nil {
 		return err
 	}
@@ -280,7 +280,7 @@ func copyCache() error {
 		device = "/dev/mapper/e2e-data"
 		defer command("cryptsetup", "close", "e2e-data")
 	}
-	need(must("blkid", "-s", "LABEL", "-o", "value", device) == "baseline-data", "the data partition is not Baseline's")
+	need(must("blkid", "-s", "LABEL", "-o", "value", device) == "blinux-data", "the data partition is not blinux's")
 	must("mount", device, mount)
 	defer command("umount", mount)
 	dest := filepath.Join(mount, "cache/arch")
@@ -310,11 +310,11 @@ func copyCache() error {
 
 func slotSecrets(args []string) error {
 	need(len(args) == 1, "slot-secrets a|b")
-	mount := "/run/baseline-e2e-slot"
+	mount := "/run/blinux-e2e-slot"
 	if err := os.MkdirAll(mount, 0o755); err != nil {
 		return err
 	}
-	must("mount", "-o", "ro", "/dev/disk/by-partlabel/baseline-"+args[0], mount)
+	must("mount", "-o", "ro", "/dev/disk/by-partlabel/blinux-"+args[0], mount)
 	defer command("umount", mount)
 	for _, name := range []string{"shadow", "gshadow"} {
 		data, err := os.ReadFile(filepath.Join(mount, "etc", name))
@@ -365,7 +365,7 @@ func machine() error {
 	if err != nil {
 		return err
 	}
-	need(strings.Contains(string(data), "ID=baselinelinux"), "not a Baseline system")
+	need(strings.Contains(string(data), "ID=blinux"), "not a blinux system")
 	virt, _ := command("systemd-detect-virt", "--vm")
 	need(virt == "qemu" || virt == "kvm", "not a virtual machine: %q", virt)
 	need(must("lsblk", "-dn", "-o", "TYPE", "/dev/vda") == "disk", "no disk at /dev/vda")
@@ -380,15 +380,15 @@ func installed(args []string) error {
 	offline := f.Bool("expect-no-network", false, "require only loopback and no routes instead of checking DNS")
 	f.Parse(args)
 	need(*name != "" && (*slot == "a" || *slot == "b"), "installed --user U --slot a|b")
-	core, err := os.ReadFile("/usr/lib/baseline/core-id")
-	need(err == nil && os.Geteuid() == 0, "run as root inside a freshly installed Baseline test guest")
+	core, err := os.ReadFile("/usr/lib/blinux/core-id")
+	need(err == nil && os.Geteuid() == 0, "run as root inside a freshly installed blinux test guest")
 	evidence := map[string]any{}
 	id := strings.TrimSpace(string(core))
-	got, _ := os.ReadFile("/usr/lib/baseline/slot")
+	got, _ := os.ReadFile("/usr/lib/blinux/slot")
 	need(strings.TrimSpace(string(got)) == *slot, "expected slot %s, found %s", *slot, got)
 	kernel := must("uname", "-r")
 	evidence["core"], evidence["slot"], evidence["kernel"] = id, *slot, kernel
-	need(cmdline()["baseline.core"] == id, "kernel command line and immutable core identity differ")
+	need(cmdline()["blinux.core"] == id, "kernel command line and immutable core identity differ")
 	state, d, err := running()
 	if err != nil {
 		return err
@@ -411,7 +411,7 @@ func installed(args []string) error {
 	need(strings.Contains(varSource, "/state/cores/"+generation+"/var"), "pacman database is not private to this deployment")
 	evidence["var_source"] = varSource
 	for _, p := range []string{"/etc", "/var", "/home", "/srv"} {
-		f, err := os.CreateTemp(p, ".baseline-state-check-")
+		f, err := os.CreateTemp(p, ".blinux-state-check-")
 		if err != nil {
 			return err
 		}
@@ -437,7 +437,7 @@ func installed(args []string) error {
 	}
 	start := "terminal"
 	var definition map[string]any
-	if readJSON("/usr/lib/baseline/distro.json", &definition) == nil {
+	if readJSON("/usr/lib/blinux/distro.json", &definition) == nil {
 		if s, ok := definition["start"].(string); ok && s != "" {
 			start = s
 		}

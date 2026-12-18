@@ -3,7 +3,7 @@ package linux
 import (
 	"context"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // Airplane mode turns off every radio at once: Wi-Fi, Bluetooth and mobile data. The

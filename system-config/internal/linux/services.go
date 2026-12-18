@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // services are the background programs that can be switched on and off.
@@ -18,7 +18,7 @@ func (services) About() Area {
 // essential services keep the machine running, reachable and recoverable. Those
 // with settings of their own are changed there.
 func essential(name string) bool {
-	for _, prefix := range []string{"systemd-", "dbus", "polkit", "system-config", "baseline-", "getty", "autovt", "serial-getty",
+	for _, prefix := range []string{"systemd-", "dbus", "polkit", "system-config", "blinux-", "getty", "autovt", "serial-getty",
 		"console-getty", "container-getty", "sshd", "avahi-daemon", "iwd", "bluetooth", "nftables", "iptables", "ip6tables", "emergency", "rescue", "user@", "debug-shell"} {
 		if strings.HasPrefix(name, prefix) {
 			return true

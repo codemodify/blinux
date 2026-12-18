@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-// ownRepository holds Baseline's and a spinoff's signed packages. It is a local
+// ownRepository holds blinux's and a spinoff's signed packages. It is a local
 // folder on the data partition until these packages have a download address.
 const ownRepository = Data + "/repository"
 
 // extraPackages is the administrator's list of additional Arch packages that are
 // built into every new system, for software that cannot run in a sandbox.
-const extraPackages = "/etc/baseline/extra-packages.txt"
+const extraPackages = "/etc/blinux/extra-packages.txt"
 
 var validPackage = regexp.MustCompile(`^[a-z0-9@_+][a-z0-9@._+-]*$`)
 
@@ -28,7 +28,7 @@ func packageSeeds() ([]string, error) {
 	return packageSeedsFrom(d.ID, extraPackages)
 }
 
-// packageSeedsFrom names what a system contains: the package "baseline" or that
+// packageSeedsFrom names what a system contains: the package "blinux" or that
 // of a spinoff, whose dependencies are the whole system, and the administrator's additions.
 func packageSeedsFrom(system, extra string) ([]string, error) {
 	pkgs := []string{system}

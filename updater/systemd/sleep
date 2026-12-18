@@ -4,4 +4,4 @@ case "${SYSTEMD_SLEEP_ACTION:-$2}" in
     hibernate | hybrid-sleep | suspend-then-hibernate | suspend-after-failed-hibernate) ;;
     *) exit 0 ;;
 esac
-exec /usr/bin/baseline-update internal-hibernate "$1"
+exec /usr/bin/system-update internal-hibernate "$1"

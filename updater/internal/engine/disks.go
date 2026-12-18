@@ -13,7 +13,7 @@ import (
 // is the path, the size in bytes and the model, apart by tabs.
 func disksCommand(args []string) error {
 	if len(args) != 0 {
-		return errors.New("usage: baseline-update disks")
+		return errors.New("usage: system-update disks")
 	}
 	distro, err := readDistro("/" + imageDistroFile)
 	if err != nil {

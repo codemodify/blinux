@@ -107,8 +107,8 @@ func TestParseLoaderDefaultRejectsMissingOrAmbiguousSelection(t *testing.T) {
 		want string
 		bad  bool
 	}{
-		{"normal", "default baseline-generation.conf\ntimeout 3\neditor no\n", "baseline-generation.conf", false},
-		{"comment", "# generated\ndefault baseline-generation.conf # retained\n", "baseline-generation.conf", false},
+		{"normal", "default blinux-generation.conf\ntimeout 3\neditor no\n", "blinux-generation.conf", false},
+		{"comment", "# generated\ndefault blinux-generation.conf # retained\n", "blinux-generation.conf", false},
 		{"missing", "timeout 3\n", "", true},
 		{"duplicate", "default one.conf\ndefault two.conf\n", "", true},
 		{"extra-field", "default one.conf extra\n", "", true},
@@ -445,7 +445,7 @@ func TestDecodeEFILoaderStringRejectsMalformedValues(t *testing.T) {
 		}
 		return out
 	}
-	for _, value := range []string{"", "baseline-candidate.conf", "unicode-🚀.conf"} {
+	for _, value := range []string{"", "blinux-candidate.conf", "unicode-🚀.conf"} {
 		got, err := decodeEFILoaderString(encode(value))
 		if err != nil || got != value {
 			t.Fatalf("decode %q = %q, %v", value, got, err)

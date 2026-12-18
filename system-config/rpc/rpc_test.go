@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/codemodify/baselinelinux/system-config/engine"
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	"github.com/codemodify/blinux/system-config/engine"
+	. "github.com/codemodify/blinux/system-config/settings"
 	"goframework.io/networking-connections/peer"
 )
 

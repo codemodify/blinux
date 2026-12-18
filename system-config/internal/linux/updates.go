@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
-// updates is the front of baseline-update. Machines without it have no such area.
+// updates is the front of system-update. Machines without it have no such area.
 type updates struct{ h *Host }
 
-const extraFile = "etc/baseline/extra-packages.txt"
+const extraFile = "etc/blinux/extra-packages.txt"
 
 func (updates) About() Area {
 	return Area{ID: "updates", Title: "System updates", Help: "New versions, going back, and extra system software"}
@@ -32,7 +32,7 @@ func (s *systemInfo) String() string {
 }
 
 func (p updates) Read(ctx context.Context) ([]Section, error) {
-	out, err := p.h.Run(ctx, "", "baseline-update", "status", "--json")
+	out, err := p.h.Run(ctx, "", "system-update", "status", "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -90,9 +90,9 @@ func (p updates) Apply(ctx context.Context, c Change) (*Request, error) {
 	text := p.h.read(extraFile)
 	switch c.Section + "/" + c.Action {
 	case "system/update":
-		return nil, p.h.Stream(ctx, c.Output, "baseline-update", "--yes")
+		return nil, p.h.Stream(ctx, c.Output, "system-update", "--yes")
 	case "system/back":
-		return nil, p.h.Stream(ctx, c.Output, "baseline-update", "back", "--yes")
+		return nil, p.h.Stream(ctx, c.Output, "system-update", "back", "--yes")
 	case "extra/add":
 		name := c.Values["name"]
 		if !validPackage.MatchString(name) {

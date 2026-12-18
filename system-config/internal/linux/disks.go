@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // disks lists storage, and opens and ejects removable volumes as the user.

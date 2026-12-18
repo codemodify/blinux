@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 func TestHardware(t *testing.T) {

@@ -22,7 +22,7 @@ import (
 )
 
 const Schema = 1
-const Data = "/baseline"
+const Data = "/blinux"
 const Metadata = Data + "/update"
 
 var sharedVarPaths = []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "log"}
@@ -125,7 +125,7 @@ func durableWrite(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".baseline-write-")
+	f, err := os.CreateTemp(filepath.Dir(path), ".blinux-write-")
 	if err != nil {
 		return err
 	}
@@ -251,7 +251,7 @@ func (s Store) lockAfterStart(checking func() bool, pause time.Duration) (*os.Fi
 // startCheck says whether the check after starting is running or about to. systemd ends
 // it after some minutes at the latest.
 func startCheck() bool {
-	out, err := exec.Command("systemctl", "show", "-P", "ActiveState", "-P", "Job", "baseline-update-health.service").Output()
+	out, err := exec.Command("systemctl", "show", "-P", "ActiveState", "-P", "Job", "system-update-health.service").Output()
 	return err == nil && checkRunning(string(out))
 }
 

@@ -371,7 +371,7 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 	}
 	for id := range knownCore {
 		if !keepCore[id] {
-			if err := add(filepath.Join(bootRoot, "baseline", id)); err != nil {
+			if err := add(filepath.Join(bootRoot, "blinux", id)); err != nil {
 				return fail(err)
 			}
 		}
@@ -400,7 +400,7 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 		}
 	}
 	// All metadata, references, paths and mount exclusions were checked before the
-	// first deletion. The updater lock and root-owned parents prevent other Baseline
+	// first deletion. The updater lock and root-owned parents prevent other blinux
 	// operations from replacing these managed paths while cleanup runs.
 	for _, path := range plan {
 		if err := cleanupPath(path); err != nil {

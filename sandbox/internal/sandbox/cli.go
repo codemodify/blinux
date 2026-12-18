@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const usage = `Usage: baseline-sandbox [--store DIR] [--yes] COMMAND ...
+const usage = `Usage: system-sandbox [--store DIR] [--yes] COMMAND ...
   add APP [--access|--with|--without LIST]
                                Install an app in its own environment
   apps                         List the apps with a ready-made profile
@@ -48,7 +48,7 @@ requires --copy-grants or --no-copy-grants in non-interactive mode (before clone
 Each environment is one trust boundary; its programs share granted access.
 Always: private data, read-only software, no host-session bus.
 Audio is playing sound; the microphone, recording. Wayland/GPU access does not grant portals.
-Legacy ~/.baseline/sandbox trees are not loaded or automatically migrated.
+Legacy ~/.blinux/sandbox trees are not loaded or automatically migrated.
 `
 
 func Main(args []string) error {
@@ -66,7 +66,7 @@ func Main(args []string) error {
 	if err != nil {
 		return err
 	}
-	m := Manager{Store: filepath.Join(home, ".baseline", "sandboxes"), In: os.Stdin, Out: os.Stdout}
+	m := Manager{Store: filepath.Join(home, ".blinux", "sandboxes"), In: os.Stdin, Out: os.Stdout}
 	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
 		switch args[0] {
 		case "--help":

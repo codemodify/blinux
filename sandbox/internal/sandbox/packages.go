@@ -97,7 +97,7 @@ func runEngine(work string, req engineRequest, stdout, stderr io.Writer) (Plan, 
 	root := filepath.Join(work, "root")
 	// A sandbox has no service manager. Package scripts that talk to one are told that
 	// all is well, unless the sandbox has the real program.
-	args := []string{"bwrap", "--unshare-ipc", "--unshare-uts", "--unshare-pid", "--hostname", "baseline-installer", "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", "/tmp", "--dir", "/etc", "--symlink", "/proc/self/mounts", "/etc/mtab", "--ro-bind", "/etc/ssl", "/etc/ssl", "--ro-bind", "/etc/ca-certificates", "/etc/ca-certificates", "--bind", root, "/target", "--proc", "/target/proc", "--dev", "/target/dev", "--tmpfs", "/target/run", "--symlink", "/usr/bin/true", "/target/run/baseline/systemctl", "--tmpfs", "/target/tmp", "--bind", filepath.Join(work, "keyring"), "/keyring", "--bind", filepath.Join(work, "cache"), "/cache", "--ro-bind", filepath.Join(work, "request.json"), "/request", "--bind", result, "/result", "--ro-bind", binary, "/engine", "--clearenv", "--setenv", "PATH", "/usr/bin:/run/baseline", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--chdir", "/"}
+	args := []string{"bwrap", "--unshare-ipc", "--unshare-uts", "--unshare-pid", "--hostname", "system-installer", "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", "/tmp", "--dir", "/etc", "--symlink", "/proc/self/mounts", "/etc/mtab", "--ro-bind", "/etc/ssl", "/etc/ssl", "--ro-bind", "/etc/ca-certificates", "/etc/ca-certificates", "--bind", root, "/target", "--proc", "/target/proc", "--dev", "/target/dev", "--tmpfs", "/target/run", "--symlink", "/usr/bin/true", "/target/run/blinux/systemctl", "--tmpfs", "/target/tmp", "--bind", filepath.Join(work, "keyring"), "/keyring", "--bind", filepath.Join(work, "cache"), "/cache", "--ro-bind", filepath.Join(work, "request.json"), "/request", "--bind", result, "/result", "--ro-bind", binary, "/engine", "--clearenv", "--setenv", "PATH", "/usr/bin:/run/blinux", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--chdir", "/"}
 	if req.Phase == "apply" || req.Operation == "remove" {
 		args = append(args, "--unshare-net")
 	} else {
@@ -301,12 +301,12 @@ func (m *Manager) change(name, op string, pkgs []string, review func(Plan, *Meta
 func materializeRoot(root string) error {
 	// Only software-owned configuration is inside a generation. App HOME and
 	// XDG state are separately mounted by the runtime.
-	for _, d := range []string{"home/sandbox", "run", "tmp", "proc", "dev", "mnt", "var/tmp", "var/lib/baseline-state", "var/cache/baseline"} {
+	for _, d := range []string{"home/sandbox", "run", "tmp", "proc", "dev", "mnt", "var/tmp", "var/lib/blinux-state", "var/cache/blinux"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0755); err != nil {
 			return err
 		}
 	}
-	for p, v := range map[string]string{"etc/passwd": "sandbox:x:1000:1000:sandbox:/home/sandbox:/bin/bash\n", "etc/group": "sandbox:x:1000:\n", "etc/hostname": "baseline-sandbox\n"} {
+	for p, v := range map[string]string{"etc/passwd": "sandbox:x:1000:1000:sandbox:/home/sandbox:/bin/bash\n", "etc/group": "sandbox:x:1000:\n", "etc/hostname": "system-sandbox\n"} {
 		path := filepath.Join(root, p)
 		st, err := os.Lstat(path)
 		if err == nil && st.Mode()&os.ModeSymlink != 0 {

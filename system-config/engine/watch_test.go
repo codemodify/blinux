@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 func TestWatch(t *testing.T) {

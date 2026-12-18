@@ -5,7 +5,7 @@
 #
 # --arch-date uses the Arch Linux archive of that day instead of the current
 # mirrors. Tests use it to install an older system and then update it.
-# --version is the version of Baseline's packages, see scripts/build-packages.sh.
+# --version is the version of blinux's packages, see scripts/build-packages.sh.
 # --distro makes the image of a spinoff, see scripts/build-packages.sh.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -44,13 +44,13 @@ fi
 # A keyring of our own: neither the host's trust nor its files are changed.
 rm -rf "$build/gnupg" "$build/keyrings"
 mkdir -p "$build/keyrings" "$build/cache"
-cp /usr/share/pacman/keyrings/archlinux* "$build/keyring"/baseline* "$build/keyrings/"
+cp /usr/share/pacman/keyrings/archlinux* "$build/keyring"/blinux* "$build/keyrings/"
 pacman-key --gpgdir "$build/gnupg" --init
-pacman-key --gpgdir "$build/gnupg" --populate-from "$build/keyrings" --populate archlinux baseline
+pacman-key --gpgdir "$build/gnupg" --populate-from "$build/keyrings" --populate archlinux blinux
 gpgconf --homedir "$build/gnupg" --kill all
 
 # Our packages can be rebuilt under the same version; never use an older build.
-rm -f "$build/cache"/baseline*
+rm -f "$build/cache"/blinux*
 for file in "$build/repository"/*.pkg.tar.zst*; do rm -f "$build/cache/${file##*/}"; done
 rm -rf "$build/profile"
 cp -a "$root/iso" "$build/profile"
@@ -64,7 +64,7 @@ CacheDir = $build/cache
 GPGDir = $build/gnupg
 SigLevel = Required DatabaseOptional
 LocalFileSigLevel = Required
-[baseline]
+[blinux]
 SigLevel = Required
 Server = file://$build/repository
 [core]
@@ -73,9 +73,9 @@ Include = $build/mirrorlist
 Include = $build/mirrorlist
 CONF
 sed 's/#.*//' "$root/packages/live.txt" | awk 'NF { print $1 }' >"$build/profile/packages.x86_64"
-install -Dm644 "$build/mirrorlist" "$build/profile/airootfs/usr/share/baseline/mirrorlist"
+install -Dm644 "$build/mirrorlist" "$build/profile/airootfs/usr/share/blinux/mirrorlist"
 
-share="$build/profile/airootfs/usr/share/baseline"
+share="$build/profile/airootfs/usr/share/blinux"
 mkdir -p "$share/offline-install/packages" "$share/repository"
 cp -a "$build/repository/." "$share/repository/"
 
@@ -84,7 +84,7 @@ trap 'rm -rf "$plan"' EXIT
 mkdir -p "$plan/root" "$plan/db/local"
 pac=(pacman --config "$build/profile/pacman.conf" --root "$plan/root" --dbpath "$plan/db" --logfile "$plan/log" --noconfirm)
 "${pac[@]}" -Sy
-system=baseline
+system=blinux
 if [[ -f "$build/distro.json" ]]; then
   system="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$build/distro.json")"
   install -Dm644 "$build/distro.json" "$share/distro.json"

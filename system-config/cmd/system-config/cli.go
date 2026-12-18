@@ -16,9 +16,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/codemodify/baselinelinux/system-config/engine"
-	"github.com/codemodify/baselinelinux/system-config/rpc"
-	"github.com/codemodify/baselinelinux/system-config/settings"
+	"github.com/codemodify/blinux/system-config/engine"
+	"github.com/codemodify/blinux/system-config/rpc"
+	"github.com/codemodify/blinux/system-config/settings"
 	"goframework.io/terminal"
 	"goframework.io/terminal/cells"
 )

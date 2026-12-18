@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disposable local QEMU fixture and QGA transport for Baseline integration tests.
+"""Disposable local QEMU fixture and QGA transport for blinux integration tests.
 
 No host block devices are accepted. The output directory owns a newly created
 qcow2 disk, firmware variables and logs. Boot an ISO to provision it, then use
@@ -68,7 +68,7 @@ class RPC:
             return send(command, arguments)
 
 
-GUEST_TOOL = "/run/baseline-guest"
+GUEST_TOOL = "/run/blinux-guest"
 _guest_tool = None
 
 
@@ -77,7 +77,7 @@ def guest_tool():
     global _guest_tool
     if _guest_tool is None:
         root = Path(__file__).resolve().parent.parent
-        out = root / "build/guest/baseline-guest"
+        out = root / "build/guest/blinux-guest"
         out.parent.mkdir(parents=True, exist_ok=True)
         env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"], "GOPROXY": "off", "GOWORK": "off",
                "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64", "GOFLAGS": "-p=4", "GOMEMLIMIT": "2GiB"}
@@ -107,7 +107,7 @@ class VM:
             raise RuntimeError("ISO must be a regular file")
         self.out.mkdir(parents=True, exist_ok=False)
         os.chmod(self.out, 0o700)
-        runtime = tempfile.mkdtemp(prefix="baseline-qemu-")
+        runtime = tempfile.mkdtemp(prefix="blinux-qemu-")
         firmware = None
         for directory in ("/usr/share/edk2/x64", "/usr/share/edk2-ovmf/x64", "/usr/share/OVMF"):
             for suffix in (".4m.fd", "_4M.fd", ".fd"):
@@ -137,7 +137,7 @@ class VM:
         drive_path = str(self.out / "disk.qcow2")
         if not Path(drive_path).is_file():
             raise RuntimeError("test disk must be a regular file")
-        args = ["qemu-system-x86_64", "-name", "baseline-generation-test", "-machine", "q35,smm=on,accel=kvm" if cfg.get("secure_boot") else "q35,accel=kvm",
+        args = ["qemu-system-x86_64", "-name", "blinux-generation-test", "-machine", "q35,smm=on,accel=kvm" if cfg.get("secure_boot") else "q35,accel=kvm",
                 "-cpu", cfg.get("cpu", "host"), "-smp", str(cfg["cpus"]), "-m", cfg["ram"],
                 "-drive", f"if=pflash,format=raw,readonly=on,file={cfg['firmware']}",
                 "-drive", f"if=pflash,format=raw,file={self.out / 'OVMF_VARS.fd'}",

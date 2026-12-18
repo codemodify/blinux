@@ -1,9 +1,9 @@
-# baseline-sandbox
+# system-sandbox
 
-`baseline-sandbox` manages named environments containing official Arch packages. Each
+`system-sandbox` manages named environments containing official Arch packages. Each
 name is a trust boundary: programs in the same environment share its software,
 private files and explicit permissions. Create separate names when programs
-should not trust one another. Management works from the terminal without Baseline
+should not trust one another. Management works from the terminal without blinux
 Desktop, Commander, or worldR.
 
 The current implementation replaces the old shell wrapper with a Go controller
@@ -15,23 +15,23 @@ certification or a guarantee that every Arch package works in confinement.
 ## Apps
 
 ```bash
-baseline-sandbox apps                  # apps with a ready-made profile
-baseline-sandbox add chromium          # shows its access, asks once, installs
-baseline-sandbox add gimp --access screen,graphics,pictures
-baseline-sandbox add firefox --with sound,notifications
-baseline-sandbox new tools --without screen,graphics,downloads
-baseline-sandbox open firefox https://archlinux.org
+system-sandbox apps                  # apps with a ready-made profile
+system-sandbox add chromium          # shows its access, asks once, installs
+system-sandbox add gimp --access screen,graphics,pictures
+system-sandbox add firefox --with sound,notifications
+system-sandbox new tools --without screen,graphics,downloads
+system-sandbox open firefox https://archlinux.org
 ```
 
 `add` makes an environment with the app's name. A profile in
-`/usr/share/baseline/apps.d/NAME.json` (or `/etc/baseline/apps.d`, which wins) lists its
+`/usr/share/system-sandbox/apps.d/NAME.json` (or `/etc/system-sandbox/apps.d`, which wins) lists its
 packages, the access it was made for, names it may own on the session bus, and its limits.
 Every sandbox, an app's or an empty one from `new`, starts with the same access: the
 internet and the local network, the screen with graphics acceleration, sound, the
 microphone, and the Downloads folder (the owner, 2026-12-17, choosing each).
 Notifications, the other folders and this machine's own services start off. Sound
 without the microphone plays and records nothing: the sandbox reaches the sound server
-on a socket of its own that refuses recording (`sandbox/pipewire/baseline-sound-only.conf`).
+on a socket of its own that refuses recording (`sandbox/pipewire/blinux-sound-only.conf`).
 `--access LIST` gives only what it names (`none` for nothing), `--with LIST` the default
 and what it names, `--without LIST` the default but what it names; `grant`, `revoke` and `network`, or
 Settings, change it later. Letters and graphics drivers are added with the screen and
@@ -64,7 +64,7 @@ Its launcher entries take the place of the package's, so every way of opening th
 (the menu, a file's default app) goes through the sandbox.
 
 With `"default": true` too, every user gets it without being asked: at each login
-`baseline-sandbox defaults` adds the ones whose packages are installed and that the
+`system-sandbox defaults` adds the ones whose packages are installed and that the
 user does not have yet. `delete` takes it away until the next login. In Settings, Apps
 shows such an app as part of the system, with the access it was given.
 
@@ -76,16 +76,16 @@ shows such an app as part of the system, with the access it was given.
 Run as your regular user in a login session with a systemd user manager:
 
 ```bash
-baseline-sandbox new tools
-baseline-sandbox install tools curl jq
-baseline-sandbox run tools jq --version
-baseline-sandbox shell tools
-baseline-sandbox update tools
-baseline-sandbox update --all
-baseline-sandbox remove tools jq
-baseline-sandbox clone tools experiment
-baseline-sandbox del experiment
-baseline-sandbox list
+system-sandbox new tools
+system-sandbox install tools curl jq
+system-sandbox run tools jq --version
+system-sandbox shell tools
+system-sandbox update tools
+system-sandbox update --all
+system-sandbox remove tools jq
+system-sandbox clone tools experiment
+system-sandbox del experiment
+system-sandbox list
 ```
 
 `new` creates Bash and essential command-line tools, not the complete Arch `base`
@@ -121,8 +121,8 @@ automation. Place global options before the command. A noninteractive clone also
 requires an explicit grant-copy choice:
 
 ```bash
-baseline-sandbox --yes --no-copy-grants clone tools experiment
-baseline-sandbox --yes --copy-grants clone tools trusted-copy
+system-sandbox --yes --no-copy-grants clone tools experiment
+system-sandbox --yes --copy-grants clone tools trusted-copy
 ```
 
 Clones copy internal software, configuration, data and credentials independently.
@@ -139,20 +139,20 @@ with no capabilities and `no_new_privs`. Shells have exactly the same permission
 as other programs in that environment.
 
 ```bash
-baseline-sandbox permissions tools
-baseline-sandbox network tools internet
-baseline-sandbox network tools local
-baseline-sandbox network tools host
-baseline-sandbox network tools internet,local,host
-baseline-sandbox network tools offline
-baseline-sandbox grant tools folder /home/alice/Documents /mnt/documents
-baseline-sandbox grant tools folder /home/alice/Exports /mnt/exports --write
-baseline-sandbox revoke tools folder /mnt/documents
-baseline-sandbox grant tools wayland
-baseline-sandbox grant tools audio
-baseline-sandbox grant tools gpu
-baseline-sandbox grant tools notifications
-baseline-sandbox revoke tools audio
+system-sandbox permissions tools
+system-sandbox network tools internet
+system-sandbox network tools local
+system-sandbox network tools host
+system-sandbox network tools internet,local,host
+system-sandbox network tools offline
+system-sandbox grant tools folder /home/alice/Documents /mnt/documents
+system-sandbox grant tools folder /home/alice/Exports /mnt/exports --write
+system-sandbox revoke tools folder /mnt/documents
+system-sandbox grant tools wayland
+system-sandbox grant tools audio
+system-sandbox grant tools gpu
+system-sandbox grant tools notifications
+system-sandbox revoke tools audio
 ```
 
 Network permissions are independent and can be combined:
@@ -200,12 +200,12 @@ socket grant does not automatically provide those features.
 ## Attached and background programs
 
 ```bash
-baseline-sandbox run tools COMMAND ARGUMENTS...
-baseline-sandbox run --background tools COMMAND ARGUMENTS...
-baseline-sandbox status tools
-baseline-sandbox logs tools
-baseline-sandbox logs tools --follow
-baseline-sandbox stop tools
+system-sandbox run tools COMMAND ARGUMENTS...
+system-sandbox run --background tools COMMAND ARGUMENTS...
+system-sandbox status tools
+system-sandbox logs tools
+system-sandbox logs tools --follow
+system-sandbox stop tools
 ```
 
 Normal `run` remains attached, preserves argument boundaries and propagates the
@@ -233,13 +233,13 @@ This example keeps PostgreSQL offline and disables its TCP listener. Peer
 credentials authenticate clients sharing the named environment's UID.
 
 ```bash
-baseline-sandbox new database
-baseline-sandbox install database postgresql
-baseline-sandbox run database bash -c 'mkdir -p "$HOME/postgres-socket"; initdb -D "$HOME/postgres-data" --no-locale --encoding=UTF8 --auth-local=peer --auth-host=scram-sha-256'
-baseline-sandbox run --background database postgres -D /home/sandbox/postgres-data -k /home/sandbox/postgres-socket -h ''
-baseline-sandbox run database bash -c 'for attempt in $(seq 1 30); do pg_isready -h "$HOME/postgres-socket" && break; sleep 1; done; psql -h "$HOME/postgres-socket" -d postgres -c "SELECT 40+2"'
-baseline-sandbox logs database
-baseline-sandbox stop database
+system-sandbox new database
+system-sandbox install database postgresql
+system-sandbox run database bash -c 'mkdir -p "$HOME/postgres-socket"; initdb -D "$HOME/postgres-data" --no-locale --encoding=UTF8 --auth-local=peer --auth-host=scram-sha-256'
+system-sandbox run --background database postgres -D /home/sandbox/postgres-data -k /home/sandbox/postgres-socket -h ''
+system-sandbox run database bash -c 'for attempt in $(seq 1 30); do pg_isready -h "$HOME/postgres-socket" && break; sleep 1; done; psql -h "$HOME/postgres-socket" -d postgres -c "SELECT 40+2"'
+system-sandbox logs database
+system-sandbox stop database
 ```
 
 The database files remain for the next launch; run `initdb` only for a new data
@@ -250,7 +250,7 @@ future iteration, or must run together under one managed `run` today.
 
 ## Storage, build and requirements
 
-Fresh environments live under `~/.baseline/sandboxes/NAME`:
+Fresh environments live under `~/.blinux/sandboxes/NAME`:
 
 ```text
 metadata.json             current/previous generation and saved permissions
@@ -263,10 +263,10 @@ logs/                     bounded supervised background output
 
 Use `--store /absolute/private/directory` before the command for a different
 location. The store must be owned by the current user with mode 0700, and its
-path cannot traverse symlinks. On installed Baseline, home/data belong on persistent
+path cannot traverse symlinks. On installed blinux, home/data belong on persistent
 storage. A live ISO's RAM overlay is a poor location for large package trees;
 use a disposable disk for tests. There are no automatic migrations or reads of
-legacy `~/.baseline/sandbox` stores. Old `create`, `destroy`, `exec`, `--bind` and
+legacy `~/.blinux/sandbox` stores. Old `create`, `destroy`, `exec`, `--bind` and
 `--no-home` interfaces are not aliases in this fresh-install implementation.
 
 The host needs modern Linux with unprivileged user namespaces and cgroup v2,
@@ -282,11 +282,11 @@ cd sandbox
 go test ./...
 cd ../..
 scripts/install-sandbox.sh /path/to/image-root
-scripts/qemu-sandbox-e2e.sh --iso /path/to/baselinelinux.iso
+scripts/qemu-sandbox-e2e.sh --iso /path/to/blinux.iso
 ```
 
-The installer builds `/usr/lib/baseline/baseline-sandbox` and the static
-`baseline-sandbox-init` policy gate, plus `/usr/bin/baseline-sandbox`. Build headers
+The installer builds `/usr/lib/system-sandbox/system-sandbox` and the static
+`system-sandbox-init` policy gate, plus `/usr/bin/system-sandbox`. Build headers
 for libalpm/libseccomp and a C compiler are required. The controller links to the
 core's libalpm ABI; a future core with a changed ABI must rebuild it and validate
 startup before activation. The QEMU runner uses a newly created qcow2 disk,

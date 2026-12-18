@@ -31,7 +31,7 @@ func TestDistro(t *testing.T) {
 		`{"format":2,"id":"a","name":"A","packages":[]}`, `{"format":1,"id":"A b","name":"A","packages":[]}`,
 		`{"format":1,"id":"a","name":"A"}`, `{"format":1,"id":"a","name":"A","packages":["--root"]}`,
 		`{"format":1,"id":"a","name":"A","packages":["x","x"]}`, `{"format":1,"id":"a","name":"A","packages":["a"]}`,
-		`{"format":1,"id":"a","name":"A\"\nB","packages":[]}`, `{"format":1,"id":"baseline","name":"A","packages":[]}`,
+		`{"format":1,"id":"a","name":"A\"\nB","packages":[]}`, `{"format":1,"id":"blinux","name":"A","packages":[]}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"script":"x"}`, `{"format":1,"id":"a","name":"A","packages":[]} x`,
 		`{"format":1,"id":"a","name":"A","packages":[],"start":"web"}`, `{"format":1,"id":"a","name":"A","packages":[],"disk":{"system_gib":4}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"https://example.org","key":"k"}}`,
@@ -63,16 +63,16 @@ func TestNewerDefinitionOnAMachine(t *testing.T) {
 	}
 }
 
-func TestNoDistroIsBaseline(t *testing.T) {
+func TestNoDistroIsblinux(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "distro.json")
 	d, err := readDistro(path)
-	if err != nil || d.ID != "baseline" || !strings.Contains(d.osRelease(), "ID=baselinelinux\n") {
+	if err != nil || d.ID != "blinux" || !strings.Contains(d.osRelease(), "ID=blinux\n") {
 		t.Fatal(d, err)
 	}
 	if err = os.WriteFile(path, []byte("{"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = readDistro(path); err == nil {
-		t.Fatal("a damaged definition must stop an update, not turn the system into Baseline")
+		t.Fatal("a damaged definition must stop an update, not turn the system into blinux")
 	}
 }

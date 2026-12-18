@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
-iso_name="baselinelinux"
-iso_label="BASELINE_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
-iso_publisher="Baseline Linux <https://github.com/codemodify/baselinelinux>"
-iso_application="Baseline Linux installer"
+iso_name="blinux"
+iso_label="BLINUX_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
+iso_publisher="blinux <https://github.com/codemodify/blinux>"
+iso_application="blinux installer"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
-install_dir="baseline"
+install_dir="blinux"
 buildmodes=('iso')
 bootmodes=('uefi.systemd-boot')
 pacman_conf="pacman.conf"

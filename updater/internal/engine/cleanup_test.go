@@ -26,9 +26,9 @@ func cleanupFixture(t *testing.T) (Store, State, string, string, cleanupMounts) 
 		t.Fatal(err)
 	}
 	for _, path := range []string{
-		filepath.Join(boot, "baseline/shared-core/keep"),
-		filepath.Join(boot, "baseline/old-core/remove"),
-		filepath.Join(boot, "loader/entries/baseline-obsolete.conf"),
+		filepath.Join(boot, "blinux/shared-core/keep"),
+		filepath.Join(boot, "blinux/old-core/remove"),
+		filepath.Join(boot, "loader/entries/blinux-obsolete.conf"),
 		filepath.Join(data, "state/cores/confirmed-state/keep"),
 		filepath.Join(data, "state/cores/fallback-state/keep"),
 		filepath.Join(data, "state/cores/old-state/remove"),
@@ -61,7 +61,7 @@ func TestCleanupRemovesOnlyUnselectedManagedPayloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{
-		filepath.Join(boot, "baseline/shared-core/keep"),
+		filepath.Join(boot, "blinux/shared-core/keep"),
 		filepath.Join(data, "state/cores/confirmed-state/keep"),
 		filepath.Join(data, "state/cores/fallback-state/keep"),
 		filepath.Join(s.Root, "deployments/obsolete.json"),
@@ -72,8 +72,8 @@ func TestCleanupRemovesOnlyUnselectedManagedPayloads(t *testing.T) {
 		}
 	}
 	for _, path := range []string{
-		filepath.Join(boot, "baseline/old-core"),
-		filepath.Join(boot, "loader/entries/baseline-obsolete.conf"),
+		filepath.Join(boot, "blinux/old-core"),
+		filepath.Join(boot, "loader/entries/blinux-obsolete.conf"),
 		filepath.Join(data, "state/cores/old-state"),
 		filepath.Join(s.Root, "operations/failed-operation/verify/disk.raw"),
 	} {
@@ -85,7 +85,7 @@ func TestCleanupRemovesOnlyUnselectedManagedPayloads(t *testing.T) {
 
 func TestCleanupSymlinkRefusalIsAtomic(t *testing.T) {
 	s, st, data, boot, mounts := cleanupFixture(t)
-	oldCore := filepath.Join(boot, "baseline/old-core")
+	oldCore := filepath.Join(boot, "blinux/old-core")
 	if err := os.RemoveAll(oldCore); err != nil {
 		t.Fatal(err)
 	}

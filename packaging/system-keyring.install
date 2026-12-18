@@ -1,6 +1,6 @@
 populate() {
 	if usr/bin/pacman-key -l >/dev/null 2>&1; then
-		usr/bin/pacman-key --populate baseline
+		usr/bin/pacman-key --populate blinux
 	fi
 }
 post_install() { populate; }

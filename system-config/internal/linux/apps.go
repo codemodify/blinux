@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
-// apps is the front of baseline-sandbox: each user's own sandboxes.
+// apps is the front of system-sandbox: each user's own sandboxes.
 type apps struct{ h *Host }
 
 func (apps) About() Area {
@@ -59,7 +59,7 @@ func accessArgs(values Values) []string {
 	return []string{"--access", strings.Join(words, ",")}
 }
 
-const sandboxTool = "baseline-sandbox"
+const sandboxTool = "system-sandbox"
 
 // grants by field, as the tool names them.
 var grants = []struct{ field, name, title, help string }{

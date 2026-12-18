@@ -19,10 +19,10 @@ import (
 // nothing else on the disk can be read by then.
 
 const (
-	mappedData    = "baseline-data"
+	mappedData    = "blinux-data"
 	keyboardToken = "7"
 	swapFile      = Data + "/swap/hibernation"
-	swapUnit      = "baseline-swap.service"
+	swapUnit      = "blinux-swap.service"
 )
 
 var layoutPattern = regexp.MustCompile(`^[A-Za-z0-9_.@-]+$`)
@@ -47,7 +47,7 @@ func encryptData(device, password, layout string) (string, error) {
 		return "", err
 	}
 	// Telling an SSD which blocks are free is kept in the lock for every later start.
-	const name = "baseline-install-data"
+	const name = "system-install-data"
 	if err := feed(password, "cryptsetup", "open", "--type", "luks2", "--key-file=-", "--allow-discards", "--persistent", device, name); err != nil {
 		return "", err
 	}
@@ -58,7 +58,7 @@ func storeLayout(device, layout string) error {
 	if !layoutPattern.MatchString(layout) {
 		return fmt.Errorf("invalid keyboard layout %q", layout)
 	}
-	token, err := json.Marshal(map[string]any{"type": "baseline-keyboard", "keyslots": []string{}, "layout": layout})
+	token, err := json.Marshal(map[string]any{"type": "blinux-keyboard", "keyslots": []string{}, "layout": layout})
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func storeLayout(device, layout string) error {
 
 // dataPartition is the partition of the running system's data, locked or not.
 func dataPartition() (string, error) {
-	uuid, err := os.ReadFile("/usr/lib/baseline/data-partuuid")
+	uuid, err := os.ReadFile("/usr/lib/blinux/data-partuuid")
 	if err != nil {
 		return "", err
 	}
@@ -108,10 +108,10 @@ func parseMemory(text string) (uint64, error) {
 	return 0, errors.New("the size of the memory is unknown")
 }
 
-const diskUsage = `Usage: baseline-update disk [status [--json]]
-       baseline-update disk password            the old and the new one, a line each on standard input
-       baseline-update disk keyboard LAYOUT     for typing the password at the start
-       baseline-update disk hibernation on|off  on takes as much disk space as there is memory`
+const diskUsage = `Usage: system-update disk [status [--json]]
+       system-update disk password            the old and the new one, a line each on standard input
+       system-update disk keyboard LAYOUT     for typing the password at the start
+       system-update disk hibernation on|off  on takes as much disk space as there is memory`
 
 func diskCommand(args []string) error {
 	if len(args) == 0 {
@@ -252,7 +252,7 @@ func hibernationOff() error {
 // turns hardware watchdogs off meanwhile: their timers lose their settings with the
 // power, and would reset the machine shortly after it has come back.
 func aroundHibernation(when string) error {
-	const folder = "/run/baseline-update/hibernation/"
+	const folder = "/run/system-update/hibernation/"
 	switch when {
 	case "pre":
 		o, err := observeBoot()

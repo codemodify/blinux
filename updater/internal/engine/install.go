@@ -18,7 +18,7 @@ func install(args []string) error {
 	if err != nil {
 		return err
 	}
-	fs := flag.NewFlagSet("baseline-install", flag.ContinueOnError)
+	fs := flag.NewFlagSet("system-install", flag.ContinueOnError)
 	disk := fs.String("disk", "", "disk to erase")
 	user := fs.String("user", "user", "administrator account")
 	var machine machineSettings
@@ -84,7 +84,7 @@ func install(args []string) error {
 		return err
 	}
 	system := fmt.Sprintf("+%dG", distro.Disk.SystemGiB)
-	if err = run("sgdisk", "-n", "1:0:+1G", "-t", "1:EF00", "-c", "1:baseline-esp", "-n", "2:0:"+system, "-t", "2:8300", "-c", "2:baseline-a", "-n", "3:0:"+system, "-t", "3:8300", "-c", "3:baseline-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:baseline-data", diskPath); err != nil {
+	if err = run("sgdisk", "-n", "1:0:+1G", "-t", "1:EF00", "-c", "1:blinux-esp", "-n", "2:0:"+system, "-t", "2:8300", "-c", "2:blinux-a", "-n", "3:0:"+system, "-t", "3:8300", "-c", "3:blinux-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:blinux-data", diskPath); err != nil {
 		return err
 	}
 	if err = run("partprobe", diskPath); err != nil {
@@ -113,7 +113,7 @@ func install(args []string) error {
 		if key == "esp" {
 			err = run("mkfs.fat", "-F32", p)
 		} else {
-			args := []string{"-F", "-L", "baseline-" + key}
+			args := []string{"-F", "-L", "blinux-" + key}
 			if key == "data" {
 				args = append(args, dataFormat...)
 			}
@@ -123,7 +123,7 @@ func install(args []string) error {
 			return err
 		}
 	}
-	runtime, err := os.MkdirTemp("/run", "baseline-install-")
+	runtime, err := os.MkdirTemp("/run", "system-install-")
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func install(args []string) error {
 		return err
 	}
 	defer func() { _ = run("umount", dataMount) }()
-	work, err := os.MkdirTemp(dataMount, ".baseline-install-")
+	work, err := os.MkdirTemp(dataMount, ".system-install-")
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func install(args []string) error {
 	cache := filepath.Join(dataMount, "cache/arch")
 	fmt.Println("Preparing fresh complete system installation; logs:", work)
 	fmt.Println("Authenticated package cache:", cache)
-	archives, err := acquireOffline(work, cache, "/usr/share/baseline/offline-install")
+	archives, err := acquireOffline(work, cache, "/usr/share/blinux/offline-install")
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func install(args []string) error {
 	if err = sandbox(root, "/usr/bin/passwd", "--lock", "root"); err != nil {
 		return err
 	}
-	for p, content := range map[string]string{"etc/sudoers.d/baseline-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-baseline.network": "# system-config: default\n[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "usr/lib/os-release": distro.osRelease()} {
+	for p, content := range map[string]string{"etc/sudoers.d/blinux-wheel": "%wheel ALL=(ALL:ALL) ALL\n", "etc/systemd/network/20-blinux.network": "# system-config: default\n[Match]\nName=en* eth* wl*\n[Network]\nDHCP=yes\n", "etc/iwd/main.conf": "[General]\nEnableNetworkConfiguration=false\n", "usr/lib/os-release": distro.osRelease()} {
 		mode := os.FileMode(0644)
 		if strings.Contains(p, "sudoers") {
 			mode = 0440
@@ -192,7 +192,7 @@ func install(args []string) error {
 	if err = sandbox(root, "/usr/bin/systemd-machine-id-setup"); err != nil {
 		return err
 	}
-	for _, p := range []string{"boot", "baseline"} {
+	for _, p := range []string{"boot", "blinux"} {
 		if err = os.MkdirAll(filepath.Join(root, p), 0755); err != nil {
 			return err
 		}
@@ -200,13 +200,13 @@ func install(args []string) error {
 	if err = run("mount", "-o", "umask=0077", parts["esp"], filepath.Join(root, "boot")); err != nil {
 		return err
 	}
-	if err = run("mount", "--bind", dataMount, filepath.Join(root, "baseline")); err != nil {
+	if err = run("mount", "--bind", dataMount, filepath.Join(root, "blinux")); err != nil {
 		return err
 	}
-	if err = copyTree(filepath.Join(root, "home"), filepath.Join(root, "baseline/home")); err != nil {
+	if err = copyTree(filepath.Join(root, "home"), filepath.Join(root, "blinux/home")); err != nil {
 		return err
 	}
-	if err = copyTree(filepath.Join(root, "srv"), filepath.Join(root, "baseline/srv")); err != nil {
+	if err = copyTree(filepath.Join(root, "srv"), filepath.Join(root, "blinux/srv")); err != nil {
 		return err
 	}
 	if err = run("bootctl", "--esp-path="+filepath.Join(root, "boot"), "--no-variables", "install"); err != nil {
@@ -223,13 +223,13 @@ func install(args []string) error {
 	if err = initialize(root, diskPath, "a"); err != nil {
 		return err
 	}
-	if err = setCredential(filepath.Join(root, "baseline/state/etc-overrides/shadow"), *user, hash); err != nil {
+	if err = setCredential(filepath.Join(root, "blinux/state/etc-overrides/shadow"), *user, hash); err != nil {
 		return err
 	}
-	if err = copyTree("/usr/share/baseline/repository", filepath.Join(root, ownRepository)); err != nil {
+	if err = copyTree("/usr/share/blinux/repository", filepath.Join(root, ownRepository)); err != nil {
 		return err
 	}
-	transaction := filepath.Join(root, "baseline/update/initial-transaction")
+	transaction := filepath.Join(root, "blinux/update/initial-transaction")
 	for _, name := range []string{"archives.json", "repositories.json", "package-urls.txt"} {
 		if err = copyFile(filepath.Join(work, name), filepath.Join(transaction, name)); err != nil {
 			return err

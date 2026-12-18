@@ -39,7 +39,7 @@ func (w *boundedLog) Write(p []byte) (int, error) {
 		}
 	}
 	if w.size >= logLimit && !w.truncated {
-		_, err := w.file.WriteString("\n[baseline-sandbox: output limit reached; additional output is discarded]\n")
+		_, err := w.file.WriteString("\n[system-sandbox: output limit reached; additional output is discarded]\n")
 		if err != nil {
 			return 0, err
 		}

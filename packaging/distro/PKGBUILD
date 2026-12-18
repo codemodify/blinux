@@ -2,11 +2,11 @@
 # sets DISTRO_FILE to the checked definition.
 _field() { python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print("\n".join(v) if isinstance(v,list) else v)' "${DISTRO_FILE:?}" "$1"; }
 pkgname="$(_field id)"
-pkgver=${BASELINE_VERSION:?}
+pkgver=${BLINUX_VERSION:?}
 pkgrel=1
 pkgdesc="The complete $(_field name) system"
 arch=(any)
 license=(custom)
-mapfile -t depends < <(echo baseline; _field packages | sed '/^$/d')
+mapfile -t depends < <(echo blinux; _field packages | sed '/^$/d')
 
-package() { install -Dm644 "$DISTRO_FILE" "$pkgdir/usr/lib/baseline/distro.json"; }
+package() { install -Dm644 "$DISTRO_FILE" "$pkgdir/usr/lib/blinux/distro.json"; }

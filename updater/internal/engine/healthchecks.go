@@ -13,8 +13,8 @@ import (
 )
 
 // healthDirectory holds extra checks supplied by a spinoff's packages, such as
-// "the desktop started". Baseline itself never names a desktop.
-const healthDirectory = "/usr/lib/baseline/health.d"
+// "the desktop started". blinux itself never names a desktop.
+const healthDirectory = "/usr/lib/system-update/health.d"
 
 const healthCheckTimeout = 60 * time.Second
 

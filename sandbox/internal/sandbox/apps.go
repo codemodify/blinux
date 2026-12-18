@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// Profile is what Baseline knows about an app: its packages and the access it needs.
+// Profile is what blinux knows about an app: its packages and the access it needs.
 // Profiles are root-owned files named APP.json; the first folder that has one wins.
 type Profile struct {
 	Title    string   `json:"title"`
@@ -78,7 +78,7 @@ func (l Limits) properties() []string {
 	return p
 }
 
-var profileDirs = []string{"/etc/baseline/apps.d", "/usr/share/baseline/apps.d"}
+var profileDirs = []string{"/etc/system-sandbox/apps.d", "/usr/share/system-sandbox/apps.d"}
 
 func readProfile(name string) (*Profile, error) {
 	if err := validName(name); err != nil {

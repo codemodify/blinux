@@ -136,7 +136,7 @@ func sharedRuntime(runtime, prefix string) (string, error) {
 	if !filepath.IsAbs(runtime) {
 		return "", fmt.Errorf("a system app needs the session's runtime folder")
 	}
-	dir := filepath.Join(runtime, "baseline-sandbox", prefix)
+	dir := filepath.Join(runtime, "system-sandbox", prefix)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}

@@ -1,6 +1,6 @@
 [Unit]
 Description=Machine settings
-Documentation=https://github.com/codemodify/baselinelinux
+Documentation=https://github.com/codemodify/blinux
 After=dbus.service
 
 [Service]

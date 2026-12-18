@@ -14,11 +14,11 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/codemodify/baselinelinux/system-config/engine"
-	"github.com/codemodify/baselinelinux/system-config/internal/approve"
-	"github.com/codemodify/baselinelinux/system-config/internal/linux"
-	"github.com/codemodify/baselinelinux/system-config/open"
-	"github.com/codemodify/baselinelinux/system-config/rpc"
+	"github.com/codemodify/blinux/system-config/engine"
+	"github.com/codemodify/blinux/system-config/internal/approve"
+	"github.com/codemodify/blinux/system-config/internal/linux"
+	"github.com/codemodify/blinux/system-config/open"
+	"github.com/codemodify/blinux/system-config/rpc"
 	"goframework.io/networking-connections/peer"
 )
 

@@ -106,7 +106,7 @@ func TestSystemRoot(t *testing.T) {
 		}
 	}
 	runtime := t.TempDir()
-	dir, err := sharedRuntime(runtime, "baseline-sandbox-x-mail-")
+	dir, err := sharedRuntime(runtime, "system-sandbox-x-mail-")
 	if st, e := os.Stat(dir); err != nil || e != nil || st.Mode().Perm() != 0o700 || !strings.HasPrefix(dir, runtime) {
 		t.Fatal(dir, err, e)
 	}

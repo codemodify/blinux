@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 	dbus "goframework.io/system-dbus"
 	"goframework.io/system-dbus/dbustest"
 )
@@ -186,7 +186,7 @@ func TestFirewall(t *testing.T) {
 }
 
 func TestExtraPackages(t *testing.T) {
-	h, _ := host(t, map[string]string{extraFile: "# drivers\nnvidia-open # card\n"}, map[string]string{"baseline-update status --json": `{"running":{"kernel":"7"}}`})
+	h, _ := host(t, map[string]string{extraFile: "# drivers\nnvidia-open # card\n"}, map[string]string{"system-update status --json": `{"running":{"kernel":"7"}}`})
 	p := updates{h}
 	if err := apply(t, p, Request{Section: "extra", Action: "add", Values: Values{"name": "openvpn"}}); err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func TestExtraPackages(t *testing.T) {
 
 func TestSandboxes(t *testing.T) {
 	status := `{"name":"web","app":{"title":"The Web"},"permissions":{"network":"offline","audio":true,"folders":[{"source":"/home/me/Pictures","target":"/mnt/Pictures"}]}}`
-	answers := map[string]string{"baseline-sandbox list": "web abc\n", "baseline-sandbox status web": status + "\nNo running managed processes.\n"}
+	answers := map[string]string{"system-sandbox list": "web abc\n", "system-sandbox status web": status + "\nNo running managed processes.\n"}
 	h, calls := host(t, nil, answers)
 	p := apps{h}
 	sections, err := p.Read(ctx)
@@ -221,11 +221,11 @@ func TestSandboxes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"network web internet", "revoke web audio", "grant web wayland"} {
-		if !slices.Contains(*calls, "baseline-sandbox --yes "+want) {
+		if !slices.Contains(*calls, "system-sandbox --yes "+want) {
 			t.Error(want, *calls)
 		}
 	}
-	answers["baseline-sandbox status web"] = status + "\nbaseline-sandbox-web.service\n"
+	answers["system-sandbox status web"] = status + "\nsystem-sandbox-web.service\n"
 	if err = apply(t, p, change); err == nil {
 		t.Error("changed the access of running apps")
 	}
@@ -234,7 +234,7 @@ func TestSandboxes(t *testing.T) {
 		"add gimp --access none":            {"name": "gimp", "screen": Off},
 		"add gimp --access screen,pictures": {"name": "gimp", "screen": On, "graphics": Off, "pictures": On},
 	} {
-		if err = apply(t, p, Request{Section: "sandboxes", Action: "add", Values: values}); err != nil || (*calls)[len(*calls)-1] != "baseline-sandbox --yes "+want {
+		if err = apply(t, p, Request{Section: "sandboxes", Action: "add", Values: values}); err != nil || (*calls)[len(*calls)-1] != "system-sandbox --yes "+want {
 			t.Error(want, err, (*calls)[len(*calls)-1])
 		}
 	}
@@ -246,8 +246,8 @@ func TestSandboxes(t *testing.T) {
 
 func TestSystemSandboxes(t *testing.T) {
 	status := `{"name":"mail","system":true,"app":{"title":"Mail"},"permissions":{"network":"internet"}}`
-	answers := map[string]string{"baseline-sandbox list": "mail system\n", "baseline-sandbox status mail": status + "\nNo running managed processes.\n",
-		"baseline-sandbox apps": "gimp\tGIMP\tthe screen\nmusic\tMusic\tthe screen\tsystem\n"}
+	answers := map[string]string{"system-sandbox list": "mail system\n", "system-sandbox status mail": status + "\nNo running managed processes.\n",
+		"system-sandbox apps": "gimp\tGIMP\tthe screen\nmusic\tMusic\tthe screen\tsystem\n"}
 	h, _ := host(t, nil, answers)
 	sections, err := apps{h}.Read(ctx)
 	if err != nil {
@@ -417,7 +417,7 @@ func TestPower(t *testing.T) {
 }
 
 func TestHibernation(t *testing.T) {
-	answers := map[string]string{"baseline-update disk status --json": `{"encrypted":true,"hibernation":false,"hibernation_bytes":17179869184}`}
+	answers := map[string]string{"system-update disk status --json": `{"encrypted":true,"hibernation":false,"hibernation_bytes":17179869184}`}
 	h, calls := host(t, nil, answers)
 	p := power{h, true}
 	sections, err := p.Read(ctx)
@@ -427,10 +427,10 @@ func TestHibernation(t *testing.T) {
 	if _, offered := FindOption(sections[0].Fields[0].Options, "hibernate"); sections[0].Fields[0].ID != "lid" || offered {
 		t.Fatal("the lid hibernates without room for it")
 	}
-	if err = apply(t, p, Request{Section: "hibernation", Values: Values{"on": On}}); err != nil || (*calls)[len(*calls)-1] != "baseline-update disk hibernation on" {
+	if err = apply(t, p, Request{Section: "hibernation", Values: Values{"on": On}}); err != nil || (*calls)[len(*calls)-1] != "system-update disk hibernation on" {
 		t.Fatal(err, *calls)
 	}
-	answers["baseline-update disk status --json"] = `{"hibernation":true}`
+	answers["system-update disk status --json"] = `{"hibernation":true}`
 	if err = apply(t, p, Request{Section: "power", Values: Values{"lid": "hibernate"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -440,19 +440,19 @@ func TestHibernation(t *testing.T) {
 }
 
 func TestEncryption(t *testing.T) {
-	answers := map[string]string{"baseline-update disk status --json": `{"encrypted":false}`}
+	answers := map[string]string{"system-update disk status --json": `{"encrypted":false}`}
 	h, calls := host(t, nil, answers)
 	p := encryption{h}
 	if sections, err := p.Read(ctx); err != nil || len(sections[0].Actions) != 0 {
 		t.Fatal(sections, err)
 	}
-	answers["baseline-update disk status --json"] = `{"encrypted":true}`
+	answers["system-update disk status --json"] = `{"encrypted":true}`
 	change := Request{Section: "disk", Action: "password", Values: Values{"old": "a", "new": "b", "again": "c"}}
 	if err := apply(t, p, change); err == nil {
 		t.Fatal("accepted passwords that differ")
 	}
 	change.Values["again"] = "b"
-	if err := apply(t, p, change); err != nil || !strings.HasPrefix((*calls)[len(*calls)-1], "baseline-update disk password") {
+	if err := apply(t, p, change); err != nil || !strings.HasPrefix((*calls)[len(*calls)-1], "system-update disk password") {
 		t.Fatal(err, *calls)
 	}
 }

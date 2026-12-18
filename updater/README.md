@@ -1,10 +1,10 @@
-# Baseline generation updater
+# blinux generation updater
 
-`baseline-update` is the installed Go transaction engine. Run it with root privileges.
+`system-update` is the installed Go transaction engine. Run it with root privileges.
 It fetches official Arch packages and
 builds on the installed machine. It never upgrades the running root with pacman.
 
-Commands are `baseline-update`, `baseline-update back` and `baseline-update status`. The update builds one complete
+Commands are `system-update`, `system-update back` and `system-update status`. The update builds one complete
 system slot. `--yes` accepts the displayed change plan
 for automation; it never bypasses compatibility, local QEMU or physical health.
 Activation waits for a user-initiated reboot. Manual slot writes and promotion
@@ -13,7 +13,7 @@ are retired. Legacy mutable installations are refused.
 Fresh installation uses an explicit disk, explicit erase confirmation and a
 user-supplied password. Root login remains locked. Use a disk of at least 34 GiB;
 the layout has a 1 GiB ESP, two 12 GiB complete-system slots and the remaining
-data space. Baseline starts in a terminal.
+data space. blinux starts in a terminal.
 
 Construction and local verification also require free data space and inodes;
 34 GiB is an installation floor, not a guarantee of space for every future
@@ -23,14 +23,14 @@ these checks do not reserve capacity against concurrent writers.
 
 ## State and identity
 
-- Core partitions are immutable after construction. `/usr/lib/baseline/core-id` is
+- Core partitions are immutable after construction. `/usr/lib/blinux/core-id` is
   deployment-owned identity, independent of persistent machine settings.
-- `/baseline/update` stores schema-versioned installation identity,
+- `/blinux/update` stores schema-versioned installation identity,
   deployment manifests, the transaction journal and boot selections.
-- `/baseline/state/etc-overrides` contains writable machine overrides above each
+- `/blinux/state/etc-overrides` contains writable machine overrides above each
   selected system's package defaults. Initial seeding copies accounts,
   credentials and deliberate machine settings, not an old fstab or os-release.
-- `/baseline/state/cores/<state-generation>/var` is private version-sensitive
+- `/blinux/state/cores/<state-generation>/var` is private version-sensitive
   state, including pacman's database; the `cores` directory name is historical.
 - Shared state explicitly includes `/home`, `/srv`, iwd credentials, Bluetooth pairings,
   rfkill settings and logs. They are not rolled back with a software generation.
@@ -42,7 +42,7 @@ transaction. The installed package cache is on data, root-owned and not exposed
 writable to sandbox applications. Fresh installation always constructs on the
 confirmed target disk, copies its signed package transaction from the ISO, and
 places that cache on the target disk's data partition without network access.
-`BASELINE_PACKAGE_CACHE` can select an absolute cache path for disposable update
+`BLINUX_PACKAGE_CACHE` can select an absolute cache path for disposable update
 integration fixtures.
 
 ## Verification
@@ -55,16 +55,16 @@ account inside private namespaces, with only fixture images, virtual networking
 and `/dev/kvm`. Production data is never attached to the guest writable.
 
 Checks include root/kernel/package identity, console administration, required
-services and any extra checks in `/usr/lib/baseline/health.d/`. Physical boot assessment confirms
+services and any extra checks in `/usr/lib/system-update/health.d/`. Physical boot assessment confirms
 a deployment automatically or selects its protected fallback. Boot journal and
 interruption tests live next to the engine; systemd timer and watchdog assets
 support bounded trial assessment.
 
-If an Arch ABI changes underneath a bundled native Baseline component, linker checks
+If an Arch ABI changes underneath a bundled native blinux component, linker checks
 or QEMU verification must reject the update. Neither check establishes support
 for untested physical hardware.
 
-Baseline's own programs are signed packages from `/baseline/repository`, a local folder
+blinux's own programs are signed packages from `/blinux/repository`, a local folder
 until they have a download address. Never publish different contents under a version
 that was already used: machines keep the old file and refuse the new one.
 

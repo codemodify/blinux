@@ -26,4 +26,4 @@ build() {
     add_binary /usr/lib/systemd/systemd-hibernate-resume
     add_runscript
 }
-help() { echo 'Open and mount Baseline deployment state before switching to the immutable core.'; }
+help() { echo 'Open and mount blinux deployment state before switching to the immutable core.'; }

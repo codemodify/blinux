@@ -51,20 +51,20 @@ func TestCheckPlan(t *testing.T) {
 
 func TestPackageSeeds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "extra.txt")
-	got, err := packageSeedsFrom("baseline", path)
-	if err != nil || !reflect.DeepEqual(got, []string{"baseline"}) {
+	got, err := packageSeedsFrom("blinux", path)
+	if err != nil || !reflect.DeepEqual(got, []string{"blinux"}) {
 		t.Fatalf("%v %v", got, err)
 	}
-	if err = os.WriteFile(path, []byte("# drivers\nnvidia-open # graphics\n\nnvidia-open\nbaseline\n"), 0644); err != nil {
+	if err = os.WriteFile(path, []byte("# drivers\nnvidia-open # graphics\n\nnvidia-open\nblinux\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err = packageSeedsFrom("baseline", path); err != nil || !reflect.DeepEqual(got, []string{"baseline", "nvidia-open"}) {
+	if got, err = packageSeedsFrom("blinux", path); err != nil || !reflect.DeepEqual(got, []string{"blinux", "nvidia-open"}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	if err = os.WriteFile(path, []byte("--overwrite\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = packageSeedsFrom("baseline", path); err == nil {
+	if _, err = packageSeedsFrom("blinux", path); err == nil {
 		t.Fatal("an option was accepted as a package name")
 	}
 }
@@ -103,10 +103,10 @@ func TestTrialFallback(t *testing.T) {
 		entry, want string
 		bad         bool
 	}{
-		{"baseline-current.conf", "", false},
-		{"baseline-older.conf", "older", false},
+		{"blinux-current.conf", "", false},
+		{"blinux-older.conf", "older", false},
 		{"arch.conf", "", true},
-		{"baseline-../x.conf", "", true},
+		{"blinux-../x.conf", "", true},
 	} {
 		got, err := trialFallback(c.entry, "current")
 		if got != c.want || (err != nil) != c.bad {

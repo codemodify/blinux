@@ -1,5 +1,5 @@
-# Every Baseline system contains these Arch packages. They become dependencies of
-# the "baseline" package. Nothing here may need a desktop.
+# Every blinux system contains these Arch packages. They become dependencies of
+# the "blinux" package. Nothing here may need a desktop.
 
 # Kernel, boot and firmware
 base

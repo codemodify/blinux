@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/codemodify/baselinelinux/installer/install"
-	"github.com/codemodify/baselinelinux/system-config/form"
-	"github.com/codemodify/baselinelinux/system-config/settings"
+	"github.com/codemodify/blinux/installer/install"
+	"github.com/codemodify/blinux/system-config/form"
+	"github.com/codemodify/blinux/system-config/settings"
 	ui "goframework.io/terminal-ui"
 	widgets "goframework.io/terminal-ui-widgets"
 )

@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	. "github.com/codemodify/baselinelinux/system-config/settings"
+	. "github.com/codemodify/blinux/system-config/settings"
 )
 
 // network is the machine's connections: addresses through systemd-networkd, and

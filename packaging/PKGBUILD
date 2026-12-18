@@ -1,89 +1,89 @@
-# Baseline's own software. Run scripts/build-packages.sh, which sets BASELINE_SOURCE,
-# BASELINE_VERSION and the signing key.
-pkgbase=baseline
-pkgname=(baseline baseline-update baseline-sandbox baseline-keyring system-config baseline-installer)
-pkgver=${BASELINE_VERSION:?}
+# blinux's own software. Run scripts/build-packages.sh, which sets BLINUX_SOURCE,
+# BLINUX_VERSION and the signing key.
+pkgbase=blinux
+pkgname=(blinux system-update system-sandbox system-keyring system-config system-installer)
+pkgver=${BLINUX_VERSION:?}
 pkgrel=1
 arch=(x86_64)
-url=https://github.com/codemodify/baselinelinux
+url=https://github.com/codemodify/blinux
 license=(custom)
 makedepends=(go pacman libseccomp)
 options=(!debug)
 
 build() {
   export GOPROXY=off GOFLAGS=-trimpath GOTOOLCHAIN=local GOWORK=off
-  (cd "$BASELINE_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/baseline-update" ./cmd/baseline-update)
-  (cd "$BASELINE_SOURCE/sandbox" && CGO_ENABLED=1 go build -o "$srcdir/baseline-sandbox" ./cmd/baseline-sandbox)
-  (cd "$BASELINE_SOURCE/sandbox" && CGO_ENABLED=0 go build -o "$srcdir/baseline-sandbox-init" ./cmd/baseline-sandbox-init)
+  (cd "$BLINUX_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/system-update" ./cmd/system-update)
+  (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=1 go build -o "$srcdir/system-sandbox" ./cmd/system-sandbox)
+  (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=0 go build -o "$srcdir/system-sandbox-init" ./cmd/system-sandbox-init)
   # These use goframework from the workspace that build-packages.sh prepares.
   unset GOWORK
-  (cd "$BASELINE_SOURCE/system-config" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
-  (cd "$BASELINE_SOURCE/installer" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
+  (cd "$BLINUX_SOURCE/system-config" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
+  (cd "$BLINUX_SOURCE/installer" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
 }
 
-package_baseline() {
-  pkgdesc="The complete Baseline Linux base system"
+package_blinux() {
+  pkgdesc="The complete blinux base system"
   arch=(any)
-  mapfile -t depends < <(sed 's/#.*//' "$BASELINE_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
-  depends+=(baseline-update baseline-sandbox baseline-keyring system-config)
+  mapfile -t depends < <(sed 's/#.*//' "$BLINUX_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
+  depends+=(system-update system-sandbox system-keyring system-config)
 }
 
-package_baseline-update() {
-  pkgdesc="Installs, updates and restores Baseline Linux systems"
+package_system-update() {
+  pkgdesc="Installs, updates and restores blinux systems"
   depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive logrotate mkinitcpio pacman parted rsync sbctl systemd util-linux)
-  local from="$BASELINE_SOURCE"
-  install -Dm755 "$srcdir/baseline-update" "$pkgdir/usr/bin/baseline-update"
-  install -Dm755 "$from/installer/baseline-install" "$pkgdir/usr/bin/baseline-install"
-  install -Dm755 "$from/updater/initcpio/hooks/baseline-state" "$pkgdir/usr/lib/initcpio/hooks/baseline-state"
-  install -Dm755 "$from/updater/initcpio/install/baseline-state" "$pkgdir/usr/lib/initcpio/install/baseline-state"
+  local from="$BLINUX_SOURCE"
+  install -Dm755 "$srcdir/system-update" "$pkgdir/usr/bin/system-update"
+  install -Dm755 "$from/installer/system-install" "$pkgdir/usr/bin/system-install"
+  install -Dm755 "$from/updater/initcpio/hooks/blinux-state" "$pkgdir/usr/lib/initcpio/hooks/blinux-state"
+  install -Dm755 "$from/updater/initcpio/install/blinux-state" "$pkgdir/usr/lib/initcpio/install/blinux-state"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/updater/systemd/*.service "$from"/updater/systemd/*.timer
-  install -Dm644 "$from/updater/systemd/60-baseline-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-baseline-watchdog.conf"
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/baseline-update.conf" <<<'u baseline-verify - "Baseline update verifier" / /usr/bin/nologin'
+  install -Dm644 "$from/updater/systemd/60-blinux-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-blinux-watchdog.conf"
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/system-update.conf" <<<'u blinux-verify - "blinux update verifier" / /usr/bin/nologin'
   # Room for hibernation, where the person has allowed it.
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
-  ln -s ../baseline-swap.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/baseline-swap.service"
-  install -Dm755 "$from/updater/systemd/sleep" "$pkgdir/usr/lib/systemd/system-sleep/baseline-update"
+  ln -s ../blinux-swap.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/blinux-swap.service"
+  install -Dm755 "$from/updater/systemd/sleep" "$pkgdir/usr/lib/systemd/system-sleep/system-update"
   # Plain log files under /var/log turn over weekly; the journal keeps its own size.
-  install -Dm644 /dev/stdin "$pkgdir/etc/logrotate.d/baseline" <<<$'/var/log/*.log {\n  weekly\n  rotate 4\n  compress\n  missingok\n  notifempty\n  copytruncate\n}'
+  install -Dm644 /dev/stdin "$pkgdir/etc/logrotate.d/blinux" <<<$'/var/log/*.log {\n  weekly\n  rotate 4\n  compress\n  missingok\n  notifempty\n  copytruncate\n}'
   # Kernel messages below errors stay in the log and off the console's windows.
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/50-baseline-console.conf" <<<'kernel.printk = 4 4 1 7'
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/50-blinux-console.conf" <<<'kernel.printk = 4 4 1 7'
   # File managers do not offer the system's own partitions as drives.
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/61-baseline-disks.rules" <<<$'SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="baseline-*", ENV{UDISKS_IGNORE}="1"\nSUBSYSTEM=="block", ENV{DM_NAME}=="baseline-*", ENV{UDISKS_IGNORE}="1"'
-  install -dm755 "$pkgdir/usr/lib/baseline/health.d"
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/61-blinux-disks.rules" <<<$'SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="blinux-*", ENV{UDISKS_IGNORE}="1"\nSUBSYSTEM=="block", ENV{DM_NAME}=="blinux-*", ENV{UDISKS_IGNORE}="1"'
+  install -dm755 "$pkgdir/usr/lib/system-update/health.d"
   # Only the VM test sets this, to prove that a failing check stops an update.
-  if [[ -n "${BASELINE_TEST_BROKEN_HEALTH:-}" ]]; then
-    install -Dm755 /dev/stdin "$pkgdir/usr/lib/baseline/health.d/50-test-failure" <<<$'#!/bin/sh\necho "deliberate test failure"\nexit 1'
+  if [[ -n "${BLINUX_TEST_BROKEN_HEALTH:-}" ]]; then
+    install -Dm755 /dev/stdin "$pkgdir/usr/lib/system-update/health.d/50-test-failure" <<<$'#!/bin/sh\necho "deliberate test failure"\nexit 1'
   fi
 }
 
-package_baseline-sandbox() {
+package_system-sandbox() {
   pkgdesc="Sandboxed applications from Arch packages"
   depends=(bubblewrap libseccomp nftables pacman slirp4netns systemd xdg-dbus-proxy)
-  install -Dm755 -t "$pkgdir/usr/lib/baseline" "$srcdir/baseline-sandbox" "$srcdir/baseline-sandbox-init"
-  install -Dm644 -t "$pkgdir/usr/share/baseline/apps.d" "$BASELINE_SOURCE"/sandbox/apps.d/*.json
+  install -Dm755 -t "$pkgdir/usr/lib/blinux" "$srcdir/system-sandbox" "$srcdir/system-sandbox-init"
+  install -Dm644 -t "$pkgdir/usr/share/system-sandbox/apps.d" "$BLINUX_SOURCE"/sandbox/apps.d/*.json
   # Sound without the microphone (read by pipewire-pulse, where a desktop has it)
-  install -Dm644 -t "$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d" "$BASELINE_SOURCE/sandbox/pipewire/baseline-sound-only.conf"
-  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" "$BASELINE_SOURCE/sandbox/systemd/user/baseline-sandbox-defaults.service"
+  install -Dm644 -t "$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d" "$BLINUX_SOURCE/sandbox/pipewire/blinux-sound-only.conf"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" "$BLINUX_SOURCE/sandbox/systemd/user/system-sandbox-defaults.service"
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
-  ln -s ../baseline-sandbox-defaults.service "$pkgdir/usr/lib/systemd/user/default.target.wants/baseline-sandbox-defaults.service"
+  ln -s ../system-sandbox-defaults.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-sandbox-defaults.service"
   install -d "$pkgdir/usr/bin"
   # The program finds its start gate next to its real location.
-  ln -s ../lib/baseline/baseline-sandbox "$pkgdir/usr/bin/baseline-sandbox"
+  ln -s ../lib/blinux/system-sandbox "$pkgdir/usr/bin/system-sandbox"
 }
 
-package_baseline-keyring() {
-  pkgdesc="Keys that sign Baseline Linux packages"
+package_system-keyring() {
+  pkgdesc="Keys that sign blinux packages"
   arch=(any)
   depends=(pacman)
-  install=baseline-keyring.install
-  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" "$BASELINE_KEYRING/baseline.gpg" "$BASELINE_KEYRING/baseline-trusted"
+  install=system-keyring.install
+  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" "$BLINUX_KEYRING/blinux.gpg" "$BLINUX_KEYRING/blinux-trusted"
 }
 
 package_system-config() {
   pkgdesc="Shows and changes a machine's settings from a terminal"
   depends=(iproute2 nftables pam pciutils systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'udisks2: USB drives' 'cups: printers' 'glibc-locales: all languages')
-  local from="$BASELINE_SOURCE/system-config"
+  local from="$BLINUX_SOURCE/system-config"
   install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/systemd/*.service
   # Each person's own settings, such as sound and screens, from their login on.
@@ -94,11 +94,11 @@ package_system-config() {
   # An update without working settings or firewall is refused.
   # Rules for hypridle until a person sets their own.
   install -Dm644 "$from/share/hypridle.conf" "$pkgdir/usr/share/system-config/hypridle.conf"
-  install -Dm755 "$from/health/20-system-config" "$pkgdir/usr/lib/baseline/health.d/20-system-config"
+  install -Dm755 "$from/health/20-system-config" "$pkgdir/usr/lib/system-update/health.d/20-system-config"
 }
 
-package_baseline-installer() {
-  pkgdesc="Installs Baseline Linux from a terminal window"
-  depends=(baseline-update kbd systemd)
-  install -Dm755 "$srcdir/baseline-install-tui" "$pkgdir/usr/bin/baseline-install-tui"
+package_system-installer() {
+  pkgdesc="Installs blinux from a terminal window"
+  depends=(system-update kbd systemd)
+  install -Dm755 "$srcdir/system-install-tui" "$pkgdir/usr/bin/system-install-tui"
 }

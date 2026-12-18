@@ -1,6 +1,6 @@
 // Package install is what every installer front end shares: what the image says about
 // the system it installs, the questions to ask, how the answers are checked, and the
-// machine they are carried out on. The front ends only draw; baseline-install does the
+// machine they are carried out on. The front ends only draw; system-install does the
 // work.
 package install
 
@@ -17,11 +17,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/codemodify/baselinelinux/system-config/settings"
+	"github.com/codemodify/blinux/system-config/settings"
 )
 
 // DistroFile is where the image keeps its definition.
-const DistroFile = "/usr/share/baseline/distro.json"
+const DistroFile = "/usr/share/blinux/distro.json"
 
 // Distro is what the installer says about the system it installs. The image's
 // definition file has every value filled in by the build.
@@ -33,12 +33,12 @@ type Distro struct {
 	Defaults struct{ Hostname, Language, User, Password string }
 }
 
-// ReadDistro reads the definition, or gives Baseline's own values without one.
+// ReadDistro reads the definition, or gives blinux's own values without one.
 func ReadDistro(path string) Distro {
-	d := Distro{Name: "Baseline Linux"}
-	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 12, "baseline", "en_US.UTF-8"
+	d := Distro{Name: "blinux"}
+	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 12, "blinux", "en_US.UTF-8"
 	if text, err := os.ReadFile(path); err == nil {
-		// baseline-install reads the same file and refuses a damaged one.
+		// system-install reads the same file and refuses a damaged one.
 		_ = json.Unmarshal(text, &d)
 	}
 	return d
@@ -153,7 +153,7 @@ func lines(name string, args ...string) ([]string, error) {
 }
 
 func (Live) Choices() (c Choices, err error) {
-	found, err := lines("baseline-update", "disks")
+	found, err := lines("system-update", "disks")
 	if err != nil {
 		return c, err
 	}
@@ -174,7 +174,7 @@ func (Live) Choices() (c Choices, err error) {
 	return c, nil
 }
 
-// Disks reads the list of baseline-update disks: path, bytes and model, by tabs.
+// Disks reads the list of system-update disks: path, bytes and model, by tabs.
 func Disks(found []string) []settings.Option {
 	var disks []settings.Option
 	for _, line := range found {
@@ -188,7 +188,7 @@ func Disks(found []string) []settings.Option {
 	return disks
 }
 
-// Built are the languages Baseline builds into every system, besides C.UTF-8 (the
+// Built are the languages blinux builds into every system, besides C.UTF-8 (the
 // updater's Languages): only English for now.
 var Built = []string{"en_US.UTF-8"}
 
@@ -214,7 +214,7 @@ type writer func(string)
 
 func (w writer) Write(b []byte) (int, error) { w(string(b)); return len(b), nil }
 
-// Arguments are baseline-install's for the answers; the password goes on its input.
+// Arguments are system-install's for the answers; the password goes on its input.
 func Arguments(v settings.Values) []string {
 	args := []string{"--disk", v["disk"], "--user", v["user"], "--hostname", v["hostname"],
 		"--language", v["language"], "--keyboard", v["keyboard"], "--timezone", v["timezone"], "--yes", "--password-stdin"}
@@ -225,7 +225,7 @@ func Arguments(v settings.Values) []string {
 }
 
 func (Live) Install(ctx context.Context, v settings.Values, output func(string)) error {
-	c := exec.CommandContext(ctx, "baseline-install", Arguments(v)...)
+	c := exec.CommandContext(ctx, "system-install", Arguments(v)...)
 	c.Stdin = io.MultiReader(strings.NewReader(v["password"]), strings.NewReader("\n"))
 	c.Stdout = writer(output)
 	c.Stderr = c.Stdout

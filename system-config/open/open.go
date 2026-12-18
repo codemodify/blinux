@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/codemodify/baselinelinux/system-config/engine"
-	"github.com/codemodify/baselinelinux/system-config/internal/linux"
-	"github.com/codemodify/baselinelinux/system-config/rpc"
+	"github.com/codemodify/blinux/system-config/engine"
+	"github.com/codemodify/blinux/system-config/internal/linux"
+	"github.com/codemodify/blinux/system-config/rpc"
 )
 
 // Ask shows a question for a password; ok is false when the person gives up.
