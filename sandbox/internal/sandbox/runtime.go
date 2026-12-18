@@ -268,9 +268,9 @@ func (m *Manager) runWith(name string, args []string, background bool, importDir
 			var result runResult
 			if json.Unmarshal(b, &result) == nil && result.Error != "" {
 				if !background {
-					// The unit reports the program's own exit status.
+					// The reason, and the unit's exit status, which the command passes on.
 					if err = <-done; err != nil {
-						return err
+						return fmt.Errorf("%s (%w)", result.Error, err)
 					}
 				}
 				return errors.New(result.Error)
@@ -428,8 +428,10 @@ func runtimeMain(path string) (retErr error) {
 	if r.Permissions.Wayland && r.System {
 		args = append(args, goframeworkLook()...)
 	}
-	if r.Permissions.Wayland {
-		if r.Runtime == "" || r.Wayland == "" || filepath.Base(r.Wayland) != r.Wayland {
+	// Without a display, as in a service or on a text console, a program starts without
+	// windows, as it would outside: the grant allows the screen, it does not need one.
+	if r.Permissions.Wayland && r.Wayland != "" {
+		if r.Runtime == "" || filepath.Base(r.Wayland) != r.Wayland {
 			return errors.New("Wayland grant requires a local named Wayland socket in this session")
 		}
 		sock := filepath.Join(r.Runtime, r.Wayland)
