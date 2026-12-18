@@ -146,6 +146,9 @@ type engineRequest struct {
 	Packages  []string `json:"packages"`
 	Mirrors   []string `json:"mirrors"`
 	Expected  string   `json:"expected,omitempty"`
+	// Files are package files, in /files, that the caller has checked: their own
+	// signatures are not Arch's. Their dependencies come from Arch.
+	Files []string `json:"files,omitempty"`
 }
 
 func cstring(s string) (*C.char, func()) {
@@ -270,6 +273,22 @@ func engineMain() error {
 			requestedNames = append(requestedNames, pkgName(p))
 			if C.alpm_add_pkg(h, p) < 0 && C.alpm_errno(h) != C.ALPM_ERR_TRANS_DUP_TARGET {
 				return alpmError(h, "add "+name)
+			}
+		}
+		for _, file := range req.Files {
+			if strings.Contains(file, "/") {
+				return fmt.Errorf("invalid package file %q", file)
+			}
+			path, f := cstring("/files/" + file)
+			var p *C.alpm_pkg_t
+			rc := C.alpm_pkg_load(h, path, 1, 0, &p)
+			f()
+			if rc < 0 || p == nil {
+				return alpmError(h, "read "+file)
+			}
+			requestedNames = append(requestedNames, pkgName(p))
+			if C.alpm_add_pkg(h, p) < 0 {
+				return alpmError(h, "add "+file)
 			}
 		}
 	}

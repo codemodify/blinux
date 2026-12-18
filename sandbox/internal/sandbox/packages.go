@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -97,7 +98,7 @@ func runEngine(work string, req engineRequest, stdout, stderr io.Writer) (Plan, 
 	root := filepath.Join(work, "root")
 	// A sandbox has no service manager. Package scripts that talk to one are told that
 	// all is well, unless the sandbox has the real program.
-	args := []string{"bwrap", "--unshare-ipc", "--unshare-uts", "--unshare-pid", "--hostname", "system-installer", "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", "/tmp", "--dir", "/etc", "--symlink", "/proc/self/mounts", "/etc/mtab", "--ro-bind", "/etc/ssl", "/etc/ssl", "--ro-bind", "/etc/ca-certificates", "/etc/ca-certificates", "--bind", root, "/target", "--proc", "/target/proc", "--dev", "/target/dev", "--tmpfs", "/target/run", "--symlink", "/usr/bin/true", "/target/run/blinux/systemctl", "--tmpfs", "/target/tmp", "--bind", filepath.Join(work, "keyring"), "/keyring", "--bind", filepath.Join(work, "cache"), "/cache", "--ro-bind", filepath.Join(work, "request.json"), "/request", "--bind", result, "/result", "--ro-bind", binary, "/engine", "--clearenv", "--setenv", "PATH", "/usr/bin:/run/blinux", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--chdir", "/"}
+	args := []string{"bwrap", "--unshare-ipc", "--unshare-uts", "--unshare-pid", "--hostname", "system-installer", "--tmpfs", "/", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", "/tmp", "--dir", "/etc", "--symlink", "/proc/self/mounts", "/etc/mtab", "--ro-bind", "/etc/ssl", "/etc/ssl", "--ro-bind", "/etc/ca-certificates", "/etc/ca-certificates", "--bind", root, "/target", "--proc", "/target/proc", "--dev", "/target/dev", "--tmpfs", "/target/run", "--symlink", "/usr/bin/true", "/target/run/blinux/systemctl", "--tmpfs", "/target/tmp", "--bind", filepath.Join(work, "keyring"), "/keyring", "--bind", filepath.Join(work, "cache"), "/cache", "--ro-bind", filepath.Join(work, "request.json"), "/request", "--bind", result, "/result", "--ro-bind", binary, "/engine", "--ro-bind", filepath.Join(work, "files"), "/files", "--clearenv", "--setenv", "PATH", "/usr/bin:/run/blinux", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8", "--chdir", "/"}
 	if req.Phase == "apply" || req.Operation == "remove" {
 		args = append(args, "--unshare-net")
 	} else {
@@ -141,7 +142,17 @@ func (m *Manager) showPlan(name string, p Plan) {
 }
 
 func (m *Manager) packageOperation(name, op string, pkgs []string) error {
-	return m.change(name, op, pkgs, func(plan Plan, _ *Metadata) (string, error) {
+	return m.changeWith(name, op, pkgs, nil, func(plan Plan, _ *Metadata) (string, error) {
+		m.showPlan(name, plan)
+		return "Apply this complete package plan?", nil
+	})
+}
+
+// installFiles installs package files into a sandbox, with what they need from Arch.
+// Their signatures are not checked here: the caller has checked them (App Katalog's
+// script checks its publisher's). They change only this sandbox.
+func (m *Manager) installFiles(name string, files []string) error {
+	return m.changeWith(name, "install", nil, files, func(plan Plan, _ *Metadata) (string, error) {
 		m.showPlan(name, plan)
 		return "Apply this complete package plan?", nil
 	})
@@ -149,6 +160,10 @@ func (m *Manager) packageOperation(name, op string, pkgs []string) error {
 
 // change makes a new software generation. review shows the plan and returns the question.
 func (m *Manager) change(name, op string, pkgs []string, review func(Plan, *Metadata) (string, error)) error {
+	return m.changeWith(name, op, pkgs, nil, review)
+}
+
+func (m *Manager) changeWith(name, op string, pkgs, files []string, review func(Plan, *Metadata) (string, error)) error {
 	lock, err := m.lock(name)
 	if err != nil {
 		return err
@@ -200,11 +215,25 @@ func (m *Manager) change(name, op string, pkgs []string, review func(Plan, *Meta
 	if err = os.Mkdir(filepath.Join(work, "cache"), 0700); err != nil {
 		return err
 	}
+	if err = os.Mkdir(filepath.Join(work, "files"), 0700); err != nil {
+		return err
+	}
+	var fileNames []string
+	for _, file := range files {
+		base := filepath.Base(file)
+		if !strings.HasSuffix(base, ".pkg.tar.zst") || slices.Contains(fileNames, base) {
+			return fmt.Errorf("%s is not a package file (NAME.pkg.tar.zst), or is named twice", file)
+		}
+		if err = copyFile(file, filepath.Join(work, "files", base), 0600); err != nil {
+			return err
+		}
+		fileNames = append(fileNames, base)
+	}
 	urls, err := mirrors()
 	if err != nil {
 		return err
 	}
-	req := engineRequest{Phase: "plan", Operation: op, Packages: pkgs, Mirrors: urls}
+	req := engineRequest{Phase: "plan", Operation: op, Packages: pkgs, Mirrors: urls, Files: fileNames}
 	fmt.Fprintln(m.Out, "Resolving official Arch packages...")
 	plan, err := runEngine(work, req, m.Out, m.Out)
 	if err != nil {

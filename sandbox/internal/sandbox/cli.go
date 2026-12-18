@@ -22,6 +22,7 @@ const usage = `Usage: system-sandbox [--store DIR] [--yes] COMMAND ...
                                Create a minimal Arch environment
   list                         List environments
   install NAME PACKAGE...      Reviewed install plus coherent full upgrade
+  install-file NAME FILE...    Install package files checked elsewhere, with what they need from Arch
   update NAME | update --all   Reviewed full upgrade
   remove NAME PACKAGE...       Reviewed removal and dependency cleanup
   del NAME                     Confirm deletion of software and internal data
@@ -177,6 +178,11 @@ func Main(args []string) error {
 			fmt.Fprintln(m.Out, n, meta.Generation)
 		}
 		return nil
+	case "install-file":
+		if len(args) < 2 {
+			return errors.New("install-file requires NAME and package files")
+		}
+		return m.installFiles(args[0], args[1:])
 	case "install", "remove":
 		if len(args) < 2 {
 			return fmt.Errorf("%s requires NAME and packages", command)
