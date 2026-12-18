@@ -1,0 +1,5 @@
+# Arch packages that blinux adds to alinux's. They become dependencies of the
+# "blinux" package. Nothing here may need a desktop.
+
+# Sandboxed apps
+bubblewrap

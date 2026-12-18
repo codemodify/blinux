@@ -1,84 +1,46 @@
 # blinux
 
-An Arch-based operating system that is hard to break. It is used from a terminal, and
-desktop distributions such as CodaLinux are built on top of it.
+[alinux](https://github.com/codemodify/alinux) made hard to break, for machines that
+people use every day. Desktop distributions such as
+[clinux](https://github.com/codemodify/clinux) are built on it.
 
-- The disk holds two complete, read-only systems. An update builds the one that is not
-  in use, checks it in a virtual machine, and tries it once at the next restart. If
-  anything fails, the machine stays on the system that works.
-- `system-update back` returns to the system used before the last update.
-- Apps are installed into sandboxes, separate from the system.
-
-This is an early version for its developers. Do not install it on a disk whose
-contents matter. The design and its state are in [design.md](design.md).
-
-## Commands
-
-| Command | Purpose |
+| Layer | Adds |
 |---|---|
-| `system-config` | Show and change settings, see [docs/system-config.md](docs/system-config.md) |
-| `system-config-tui` | The same in a window |
-| `system-install-tui` | Install to a disk. The installer image opens it by itself |
-| `system-install` | Install to a disk from the command line or a script |
-| `sudo system-update` | Prepare the latest system for the next restart |
-| `sudo system-update back` | Return to the previous system |
-| `system-update status` | Show the systems on this machine |
-| `system-sandbox` | Install and run sandboxed apps, see [docs/sandbox.md](docs/sandbox.md) |
+| alinux | Arch with `system-config`, `system-update` and `system-installer` |
+| blinux | what is below, on top of alinux |
+| clinux | the desktop, Terminal and App Katalog |
 
-Arch packages that cannot run in a sandbox, such as drivers, are added with
-`system-config do updates add name=PACKAGE`. The next update builds them into the new system.
+blinux adds:
+
+- **Sandboxes** for apps, separate from the system: `system-sandbox`, see
+  [docs/sandbox.md](docs/sandbox.md).
+- **Two system copies.** An update builds the copy that is not in use, checks it in a
+  virtual machine, and tries it once at the next restart. If anything fails, the
+  machine stays on the copy that works. `system-update back` returns to the previous one.
+- **A data partition** with the homes, optionally encrypted; Secure Boot with the
+  machine's own keys; hibernation.
+
+The tools for all of this are alinux's; blinux is the package that turns them on.
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
-| `updater/` | Install, update and boot selection |
-| `sandbox/` | Sandboxed apps |
-| `system-config/` | Settings: the engine, the Linux part, command line and window |
-| `installer/` | The installer window and command |
-| `packages/` | Arch packages in the system and on the installer image |
-| `packaging/` | How blinux's own software becomes pacman packages |
-| `iso/` | The installer image |
-| `scripts/` | Builds and VM tests |
+| `sandbox/` | `system-sandbox` |
+| `packages/layer.txt` | Arch packages blinux adds to alinux's |
+| `packaging/` | The `blinux` and `system-sandbox` packages |
+| `scripts/` | Builds, on alinux's scripts |
 
 ## Build and test
 
-Needs an Arch machine with `archiso`, Go and `libseccomp`. Nothing runs as root.
+alinux is expected next to this repository, or where `ALINUX` says.
 
 ```sh
-(cd updater && go vet ./... && go test -race ./...)
 (cd sandbox && go vet ./... && go test -race ./...)
-(cd system-config && go vet ./... && go test -race ./...)
-(cd installer && go vet ./... && go test -race ./...)
-
-scripts/build-iso.sh                       # build/out/*.iso, from current Arch
+scripts/build-packages.sh          # build/repository: alinux's and blinux's packages
+scripts/build-iso.sh               # build/out/*.iso, an image that installs blinux
+sandbox/tests/qemu-e2e.py --iso build/out/*.iso --out build/sandbox-e2e
 ```
 
-The VM test installs an older Arch and updates it, so its image uses a past date. Its machine
-takes 12G of memory (and runs another inside it): give the command at least 14G.
-
-```sh
-scripts/build-iso.sh --arch-date 2026-11-22
-scripts/qemu-generation-e2e.py --iso build/out/*.iso --out build/e2e \
-  --blinux-date 2026-11-22 --update-date 2026-12-12
-```
-
-The settings test installs through the installer window, then changes settings from the
-command line and the window. It works with either image:
-
-```sh
-scripts/qemu-settings-e2e.py --iso build/out/*.iso --out build/settings
-```
-
-`system-config` and `installer` use goframework from a local checkout:
-`$GOFRAMEWORK`, or `~/go/src/goframework.io`. `scripts/build-packages.sh` writes the
-`go.work` files for it.
-
-A distribution built on blinux is one file, see [distro-format.md](distro-format.md).
-`scripts/build-iso.sh` and both VM tests accept it with `--distro`.
-
-The build signs packages with a development key that it creates in `.dev-key`. That
-folder is never committed, and the key is not meant for public releases.
-`BLINUX_SIGNING_HOME` names the GnuPG folder of another key, a release key, which
-the build then signs with; it never creates one there. Machines follow an update channel
-when the definition file names one (`source`).
+Both scripts take alinux's options (`--distro FILE`, `--packages DIR`, `--version`,
+`--arch-date`): a spinoff whose `parent` is `blinux` builds through them.

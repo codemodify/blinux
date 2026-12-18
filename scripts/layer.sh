@@ -1,0 +1,19 @@
+# Sourced by blinux's build scripts: builds blinux's own packages into
+# build/layer-packages, and finds alinux.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+alinux="$(realpath -e "${ALINUX:-$root/../alinux}")"
+export ALINUX_BUILD="$root/build" ALINUX_LAYER=blinux
+version=""
+for ((i = 1; i <= $#; i++)); do
+  [[ "${!i}" == --version ]] && { j=$((i + 1)); version="${!j}"; }
+done
+# Unnamed, the version is alinux's: blinux's packages move with it.
+version="${version:-0.1.$(git -C "$alinux" rev-list --count HEAD)}"
+layer="$root/build/layer-packages"
+work="$(mktemp -d "$root/build/makepkg.XXXXXX" 2>/dev/null || { mkdir -p "$root/build" && mktemp -d "$root/build/makepkg.XXXXXX"; })"
+trap 'rm -rf "$work"' EXIT
+cp "$root/packaging/PKGBUILD" "$work/"
+(cd "$work" && BLINUX_SOURCE="$root" BLINUX_VERSION="$version" PKGDEST="$work/out" SRCDEST="$work" \
+  BUILDDIR="$work/tmp" PACKAGER='blinux development' PKGEXT=.pkg.tar.zst makepkg --nodeps --noconfirm >&2)
+rm -rf "$layer"
+mv "$work/out" "$layer"

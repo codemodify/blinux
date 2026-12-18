@@ -1,8 +1,0 @@
-
-  Welcome to the blinux installer.
-
-  Install in a window:         system-install-tui
-  Install from a command line: system-install --help
-
-  Installing does not need a network.
-

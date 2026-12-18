@@ -7,12 +7,14 @@ new qcow2 created by qemu-test.py; no host directory or block device is shared.
 import argparse
 import importlib.util
 import hashlib
+import os
 from pathlib import Path
 import subprocess
 import time
 
 REPO = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("blinux_qemu", REPO / "scripts/qemu-test.py")
+ALINUX = Path(os.environ.get("ALINUX", REPO.parent / "alinux"))
+spec = importlib.util.spec_from_file_location("alinux_qemu", ALINUX / "scripts/qemu-test.py")
 qemu = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qemu)
 
