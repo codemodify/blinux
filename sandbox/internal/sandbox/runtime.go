@@ -58,10 +58,21 @@ func (m *Manager) units(name string) ([]string, error) {
 	}
 	return units, nil
 }
+
+// ended reports whether a unit has no processes left: inactive, failed or gone.
+func ended(unit string) bool {
+	out, err := userCommand("systemctl", "--user", "show", unit, "--property=ActiveState").Output()
+	if err != nil {
+		return false
+	}
+	state := strings.TrimSpace(strings.TrimPrefix(string(out), "ActiveState="))
+	return state == "inactive" || state == "failed"
+}
+
 func stopUnits(units []string) error {
 	for _, u := range units {
 		out, err := userCommand("systemctl", "--user", "kill", "--signal=SIGTERM", "--kill-whom=all", u).CombinedOutput()
-		if err != nil {
+		if err != nil && !ended(u) { // a unit that ended on its own since it was listed is stopped
 			return fmt.Errorf("graceful stop %s: %w: %s", u, err, out)
 		}
 	}
