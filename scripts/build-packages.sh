@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build alinux's and blinux's signed packages into build/repository, with alinux's
-# scripts/build-packages.sh: it takes the same options, see there.
+# scripts/build-packages.gos: it takes the same options, see there.
 set -euo pipefail
 if [[ " $* " == *" --print-key "* ]]; then
-  exec "$(realpath -e "${ALINUX:-$(dirname "${BASH_SOURCE[0]}")/../../alinux}")/scripts/build-packages.sh" "$@"
+  alinux="$(realpath -e "${ALINUX:-$(dirname "${BASH_SOURCE[0]}")/../../alinux}")"
+  exec "$alinux/scripts/gos.sh" "$alinux/scripts/build-packages.gos" "$@"
 fi
 . "$(dirname "${BASH_SOURCE[0]}")/layer.sh" "$@"
-"$alinux/scripts/build-packages.sh" --packages "$layer" "$@"
+"$alinux/scripts/gos.sh" "$alinux/scripts/build-packages.gos" --packages "$layer" "$@"
