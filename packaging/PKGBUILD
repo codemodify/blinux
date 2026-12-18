@@ -1,7 +1,7 @@
 # blinux's own software. Run scripts/build-packages.sh, which sets BLINUX_SOURCE and
 # BLINUX_VERSION.
 pkgbase=blinux
-pkgname=(blinux system-sandbox)
+pkgname=(blinux system-sandbox gos)
 pkgver=${BLINUX_VERSION:?}
 pkgrel=1
 arch=(x86_64)
@@ -14,15 +14,24 @@ build() {
   export GOPROXY=off GOFLAGS=-trimpath GOTOOLCHAIN=local GOWORK=off
   (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=1 go build -o "$srcdir/system-sandbox" ./cmd/system-sandbox)
   (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=0 go build -o "$srcdir/system-sandbox-init" ./cmd/system-sandbox-init)
+  (cd "$GOS_SOURCE" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/gos" .)
 }
 
 package_blinux() {
   pkgdesc="The complete blinux system: alinux, made hard to break"
   arch=(any)
   mapfile -t depends < <(sed 's/#.*//' "$BLINUX_SOURCE/packages/layer.txt" | awk 'NF { print $1 }')
-  depends+=(alinux system-sandbox)
+  depends+=(alinux system-sandbox gos)
   # system-update reads which layer this system is.
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/system-update/layer" <<<blinux
+}
+
+package_gos() {
+  pkgdesc="Go Script: scripts in Go, run with gos script.gos"
+  url=https://github.com/codemodify/gos
+  depends=(go)
+  install -Dm755 "$srcdir/gos" "$pkgdir/usr/bin/gos"
+  install -Dm644 "$GOS_SOURCE/license" "$pkgdir/usr/share/licenses/gos/license"
 }
 
 package_system-sandbox() {

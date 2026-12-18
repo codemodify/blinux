@@ -13,7 +13,12 @@ layer="$root/build/layer-packages"
 work="$(mktemp -d "$root/build/makepkg.XXXXXX" 2>/dev/null || { mkdir -p "$root/build" && mktemp -d "$root/build/makepkg.XXXXXX"; })"
 trap 'rm -rf "$work"' EXIT
 cp "$root/packaging/PKGBUILD" "$work/"
-(cd "$work" && BLINUX_SOURCE="$root" BLINUX_VERSION="$version" PKGDEST="$work/out" SRCDEST="$work" \
+# Go Script is worked on in its own repository. This commit was tested here; move it
+# on deliberately, and test again.
+gos_commit=1b245f0
+mkdir "$work/gos"
+git -C "$(realpath -e "${GOS:-$root/../gos}")" archive "$gos_commit" | tar -x -C "$work/gos"
+(cd "$work" && GOS_SOURCE="$work/gos" BLINUX_SOURCE="$root" BLINUX_VERSION="$version" PKGDEST="$work/out" SRCDEST="$work" \
   BUILDDIR="$work/tmp" PACKAGER='blinux development' PKGEXT=.pkg.tar.zst makepkg --nodeps --noconfirm >&2)
 rm -rf "$layer"
 mv "$work/out" "$layer"
