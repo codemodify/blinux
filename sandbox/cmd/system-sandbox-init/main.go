@@ -23,7 +23,7 @@ func main() {
 	if lookErr != nil {
 		status = "missing\n"
 	}
-	if err := os.WriteFile("/run/blinux-namespace-ready", []byte(status), 0600); err != nil {
+	if err := os.WriteFile("/run/system-sandbox-namespace-ready", []byte(status), 0600); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(125)
 	}
@@ -33,7 +33,7 @@ func main() {
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		b, err := os.ReadFile("/run/blinux-start")
+		b, err := os.ReadFile("/run/system-sandbox-start")
 		if err == nil && strings.TrimSpace(string(b)) == "start" {
 			break
 		}

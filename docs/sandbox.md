@@ -31,7 +31,7 @@ internet and the local network, the screen with graphics acceleration, sound, th
 microphone, and the Downloads folder (the owner, 2026-12-17, choosing each).
 Notifications, the other folders and this machine's own services start off. Sound
 without the microphone plays and records nothing: the sandbox reaches the sound server
-on a socket of its own that refuses recording (`sandbox/pipewire/blinux-sound-only.conf`).
+on a socket of its own that refuses recording (`sandbox/pipewire/system-sandbox-sound-only.conf`).
 `--access LIST` gives only what it names (`none` for nothing), `--with LIST` the default
 and what it names, `--without LIST` the default but what it names; `grant`, `revoke` and `network`, or
 Settings, change it later. Letters and graphics drivers are added with the screen and
@@ -86,7 +86,15 @@ system-sandbox remove tools jq
 system-sandbox clone tools experiment
 system-sandbox del experiment
 system-sandbox list
+system-sandbox install-file tools ./app-1.0-1-x86_64.pkg.tar.zst
+system-sandbox import tools ./project src
 ```
+
+`install-file` installs package files that are not in Arch's repositories, with
+what they need from Arch. It does not check who made them: the caller checks a
+file's signature first, as clinux's first-login script does for App Katalog.
+`import` copies a folder from outside into the sandbox's home, or into a folder
+there; the sandbox only reads the original.
 
 `new` creates Bash and essential command-line tools, not the complete Arch `base`
 package set. `install` includes a coherent full upgrade against the official
@@ -250,7 +258,7 @@ future iteration, or must run together under one managed `run` today.
 
 ## Storage, build and requirements
 
-Fresh environments live under `~/.blinux/sandboxes/NAME`:
+Fresh environments live under `~/.local/share/system-sandbox/NAME`:
 
 ```text
 metadata.json             current/previous generation and saved permissions

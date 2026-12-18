@@ -434,7 +434,7 @@ func planRemoval(h *C.alpm_handle_t, names []string) error {
 }
 
 func seccompFile() (*os.File, error) {
-	f, err := os.CreateTemp("", "blinux-seccomp-")
+	f, err := os.CreateTemp("", "system-sandbox-seccomp-")
 	if err != nil {
 		return nil, err
 	}

@@ -50,7 +50,7 @@ requires --copy-grants or --no-copy-grants in non-interactive mode (before clone
 Each environment is one trust boundary; its programs share granted access.
 Always: private data, read-only software, no host-session bus.
 Audio is playing sound; the microphone, recording. Wayland/GPU access does not grant portals.
-Legacy ~/.blinux/sandbox trees are not loaded or automatically migrated.
+Sandboxes of earlier versions, in ~/.blinux, are not loaded or moved.
 `
 
 func Main(args []string) error {
@@ -68,7 +68,7 @@ func Main(args []string) error {
 	if err != nil {
 		return err
 	}
-	m := Manager{Store: filepath.Join(home, ".blinux", "sandboxes"), In: os.Stdin, Out: os.Stdout}
+	m := Manager{Store: filepath.Join(home, ".local/share/system-sandbox"), In: os.Stdin, Out: os.Stdout}
 	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
 		switch args[0] {
 		case "--help":

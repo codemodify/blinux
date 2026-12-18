@@ -281,19 +281,19 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 						continue
 					}
 					size := filepath.Base(filepath.Dir(filepath.Dir(f)))
-					icon = "blinux." + meta.Name + "." + name
+					icon = "system-sandbox." + meta.Name + "." + name
 					if err = put("icons/hicolor/"+size+"/apps/"+icon+ext, content); err != nil {
 						return err
 					}
 				}
 			}
 			tool := "system-sandbox"
-			if home, e := os.UserHomeDir(); e != nil || m.Store != filepath.Join(home, ".blinux", "sandboxes") {
+			if home, e := os.UserHomeDir(); e != nil || m.Store != filepath.Join(home, ".local/share/system-sandbox") {
 				tool += " --store " + m.Store
 			}
 			// A system app's entry takes the place of the system's, of the same name, so
 			// that the app starts nowhere else, and stays the default for its files.
-			file := "applications/blinux." + meta.Name + "." + e.file
+			file := "applications/system-sandbox." + meta.Name + "." + e.file
 			if meta.System {
 				file = "applications/" + e.file
 			}
@@ -303,7 +303,7 @@ func (m *Manager) publishLaunchers(meta *Metadata) error {
 		}
 	}
 	for _, path := range old {
-		if !written[path] && filepath.IsLocal(path) && (strings.HasPrefix(filepath.Base(path), "blinux.") || meta.System && strings.HasPrefix(path, "applications/")) {
+		if !written[path] && filepath.IsLocal(path) && (strings.HasPrefix(filepath.Base(path), "system-sandbox.") || meta.System && strings.HasPrefix(path, "applications/")) {
 			os.Remove(filepath.Join(data, path))
 		}
 	}

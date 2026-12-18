@@ -40,7 +40,7 @@ package_system-sandbox() {
   install -Dm755 -t "$pkgdir/usr/lib/system-sandbox" "$srcdir/system-sandbox" "$srcdir/system-sandbox-init"
   install -Dm644 -t "$pkgdir/usr/share/system-sandbox/apps.d" "$BLINUX_SOURCE"/sandbox/apps.d/*.json
   # Sound without the microphone (read by pipewire-pulse, where a desktop has it)
-  install -Dm644 -t "$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d" "$BLINUX_SOURCE/sandbox/pipewire/blinux-sound-only.conf"
+  install -Dm644 -t "$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d" "$BLINUX_SOURCE/sandbox/pipewire/system-sandbox-sound-only.conf"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" "$BLINUX_SOURCE/sandbox/systemd/user/system-sandbox-defaults.service"
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
   ln -s ../system-sandbox-defaults.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-sandbox-defaults.service"
