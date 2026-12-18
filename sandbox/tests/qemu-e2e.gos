@@ -1,0 +1,155 @@
+#!/usr/bin/env gos
+
+// Builds and tests signed Arch sandboxes in a new disposable local QEMU machine.
+//
+//	sandbox/tests/qemu-e2e.gos --iso build/out/blinux-*.iso [--out FOLDER]
+//
+// Needs an installer image from scripts/build-iso.sh, and alinux beside this folder,
+// whose tests/vm runs the machine. The machine uses the network. The only disk it
+// formats is the new qcow2 the test makes; no host folder or block device is shared.
+// The *-guest.sh scripts run in the machine's live system, which has bash.
+
+package main
+
+import (
+	"crypto/sha256"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../../../alinux/tests/vm"
+)
+
+func main() {
+	script, _ := filepath.Abs(os.Args[0])
+	repo := filepath.Dir(filepath.Dir(filepath.Dir(script)))
+	iso := flag.String("iso", "", "the installer image")
+	out := flag.String("out", filepath.Join(repo, "build", time.Now().Format("sandbox-e2e-20060102-150405")), "a new folder")
+	keepRunning := flag.Bool("keep-running", false, "leave the machine running")
+	flag.Parse()
+	if *iso == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	machine, err := vm.New(*out, filepath.Join(filepath.Dir(repo), "alinux"))
+	if err == nil {
+		err = test(machine, repo, *iso)
+	}
+	if !*keepRunning && machine != nil {
+		machine.Stop()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "sandbox-e2e:", err)
+		os.Exit(1)
+	}
+}
+
+func command(name string, args ...string) error {
+	c := exec.Command(name, args...)
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+func test(machine *vm.VM, repo, iso string) error {
+	if err := machine.Create(iso, "64G", "4096", 4); err != nil {
+		return err
+	}
+	if err := machine.Wait(4 * time.Minute); err != nil {
+		return err
+	}
+	toolroot := filepath.Join(machine.Out, "toolroot")
+	if err := os.Mkdir(toolroot, 0o755); err != nil {
+		return err
+	}
+	if err := command(filepath.Join(repo, "scripts/build-packages.sh")); err != nil {
+		return err
+	}
+	packages, _ := filepath.Glob(filepath.Join(repo, "build/repository/system-sandbox-*.pkg.tar.zst"))
+	if len(packages) == 0 {
+		return fmt.Errorf("no system-sandbox package in build/repository")
+	}
+	if err := command("bsdtar", "-xf", packages[0], "-C", toolroot); err != nil {
+		return err
+	}
+
+	run := func(phase string, args []string, timeout time.Duration) error {
+		fmt.Println(phase)
+		r, err := machine.Execute(args, nil, timeout)
+		if err != nil {
+			return err
+		}
+		log := filepath.Join(machine.Out, phase+".log")
+		if err := os.WriteFile(log, append(r.Stdout, r.Stderr...), 0o644); err != nil {
+			return err
+		}
+		if r.Code != 0 {
+			return fmt.Errorf("%s exited %d; see %s", phase, r.Code, log)
+		}
+		return nil
+	}
+
+	err := run("provision", []string{"/bin/bash", "-euc", `
+		test -b /dev/vda
+		test -z "$(lsblk -n -o MOUNTPOINTS /dev/vda | tr -d '[:space:]')"
+		mkfs.ext4 -F /dev/vda
+		mkdir /sandbox-data
+		mount /dev/vda /sandbox-data
+		useradd -m -U -s /bin/bash sandbox-test
+		chown sandbox-test:sandbox-test /sandbox-data
+		loginctl enable-linger sandbox-test
+		systemctl start user@$(id -u sandbox-test).service
+		# This is dependency provisioning in the disposable live test image.
+		pacman -Sy --noconfirm --needed bubblewrap libseccomp slirp4netns xdg-dbus-proxy nftables python-gobject
+		install -d /usr/lib/system-sandbox
+	`}, 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	var hashes string
+	for _, name := range []string{"system-sandbox", "system-sandbox-init"} {
+		local := filepath.Join(toolroot, "usr/lib/system-sandbox", name)
+		data, err := os.ReadFile(local)
+		if err != nil {
+			return err
+		}
+		hashes += fmt.Sprintf("%x  %s\n", sha256.Sum256(data), name)
+		if err := machine.Upload(local, "/usr/lib/system-sandbox/"+name); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(machine.Out, "binary-sha256.txt"), []byte(hashes), 0o644); err != nil {
+		return err
+	}
+	for _, script := range []string{"network-guest.sh", "lifecycle-guest.sh", "security-guest.sh", "postgres-guest.sh"} {
+		if err := machine.Upload(filepath.Join(repo, "sandbox/tests", script), "/tmp/"+script); err != nil {
+			return err
+		}
+	}
+	err = run("signed-arch-install", []string{"/bin/bash", "-euc", `
+		chmod 755 /usr/lib/system-sandbox/system-sandbox*
+		uid=$(id -u sandbox-test)
+		blinux() { runuser -u sandbox-test -- env HOME=/home/sandbox-test XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus /usr/lib/system-sandbox/system-sandbox --store /sandbox-data/store --yes "$@"; }
+		blinux new demo
+		blinux install demo curl jq
+	`}, 15*time.Minute)
+	if err != nil {
+		return err
+	}
+	for _, phase := range []string{"network", "lifecycle", "security", "postgres"} {
+		if err := run(phase, []string{"env", "SYSTEM_SANDBOX_E2E_DISPOSABLE=1", "bash", "/tmp/" + phase + "-guest.sh"}, 15*time.Minute); err != nil {
+			return err
+		}
+	}
+	pass := "Signed Arch install, IPv4/IPv6 network separation, address-change revocation, lifecycle, filtered bus and transaction-failure isolation passed.\n"
+	if err := os.WriteFile(filepath.Join(machine.Out, "PASS"), []byte(pass), 0o644); err != nil {
+		return err
+	}
+	fmt.Println("PASS: evidence in " + machine.Out)
+	return nil
+}

@@ -48,7 +48,8 @@ blinux --yes grant demo folder "$external" /mnt/external
 blinux run demo /bin/bash -c 'set -e; grep external-safe /mnt/external/sentinel; test ! -w /mnt/external/sentinel; if echo bad >/mnt/external/new-file 2>/dev/null; then exit 91; fi'
 reject blinux --yes clone demo rejected-clone
 blinux --yes --no-copy-grants clone demo copied
-blinux permissions copied | grep '"network": "offline"'
+# Without the grants, a clone starts with the defaults, as a new sandbox does.
+blinux permissions copied | grep '"network": "internet,local"'
 blinux run copied /bin/bash -c 'set -e; grep durable-state "$HOME/canary"; test ! -e /mnt/external; echo clone-only > "$HOME/canary"'
 blinux run demo /bin/bash -c 'grep durable-state "$HOME/canary"'
 reject blinux del copied </dev/null

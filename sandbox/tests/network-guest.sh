@@ -18,7 +18,7 @@ s.listen()
 def answer(c):
  with c:
   c.recv(8192)
-  c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 22\r\n\r\nblinux-host-service\n")
+  c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 20\r\n\r\nblinux-host-service\n")
 while True:
  threading.Thread(target=answer,args=(s.accept()[0],),daemon=True).start()
 PYTHON

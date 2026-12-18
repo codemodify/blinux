@@ -39,7 +39,7 @@ alinux is expected next to this repository, or where `ALINUX` says.
 (cd sandbox && go vet ./... && go test -race ./...)
 scripts/build-packages.sh          # build/repository: alinux's and blinux's packages
 scripts/build-iso.sh               # build/out/*.iso, an image that installs blinux
-sandbox/tests/qemu-e2e.py --iso build/out/*.iso --out build/sandbox-e2e
+sandbox/tests/qemu-e2e.gos --iso build/out/*.iso --out build/sandbox-e2e   # Go Script, gos 85adf96 or later
 ```
 
 Both scripts take alinux's options (`--distro FILE`, `--packages DIR`, `--version`,
