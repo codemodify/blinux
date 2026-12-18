@@ -1,0 +1,39 @@
+#!/usr/bin/env gos
+
+// Builds alinux's and blinux's signed packages into build/repository, with alinux's
+// scripts/build-packages.gos: it takes the same options, see there.
+//
+//	../alinux/scripts/gos.sh scripts/build-packages.gos [--distro FILE] [--packages DIR]... [VERSION]
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"slices"
+
+	"github.com/codemodify/blinux/scripts/layer@./layer"
+)
+
+func main() {
+	if err := build(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "build-packages:", err)
+		os.Exit(1)
+	}
+}
+
+func build(args []string) error {
+	root, alinux, err := layer.Folders(os.Args[0])
+	if err != nil {
+		return err
+	}
+	// The key needs no packages.
+	if slices.Contains(args, "--print-key") {
+		return layer.Alinux(alinux, "build-packages.gos", args...)
+	}
+	packages, err := layer.Build(root, alinux, layer.Version(args))
+	if err != nil {
+		return err
+	}
+	return layer.Alinux(alinux, "build-packages.gos", append([]string{"--packages", packages}, args...)...)
+}

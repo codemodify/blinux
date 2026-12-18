@@ -4,7 +4,7 @@
 //
 //	sandbox/tests/qemu-e2e.gos --iso build/out/blinux-*.iso [--out FOLDER]
 //
-// Needs an installer image from scripts/build-iso.sh, and alinux beside this folder,
+// Needs an installer image from scripts/build-iso.gos, and alinux beside this folder,
 // whose tests/vm runs the machine. The machine uses the network. The only disk it
 // formats is the new qcow2 the test makes; no host folder or block device is shared.
 // The *-guest.sh scripts run in the machine's live system, which has bash.
@@ -67,7 +67,7 @@ func test(machine *vm.VM, repo, iso string) error {
 	if err := os.Mkdir(toolroot, 0o755); err != nil {
 		return err
 	}
-	if err := command(filepath.Join(repo, "scripts/build-packages.sh")); err != nil {
+	if err := command(filepath.Join(filepath.Dir(repo), "alinux/scripts/gos.sh"), filepath.Join(repo, "scripts/build-packages.gos")); err != nil {
 		return err
 	}
 	packages, _ := filepath.Glob(filepath.Join(repo, "build/repository/system-sandbox-*.pkg.tar.zst"))

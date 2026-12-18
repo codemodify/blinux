@@ -1,4 +1,4 @@
-# blinux's own software. Run scripts/build-packages.sh, which sets BLINUX_SOURCE and
+# blinux's own software. Run scripts/build-packages.gos, which sets BLINUX_SOURCE and
 # BLINUX_VERSION.
 pkgbase=blinux
 pkgname=(blinux system-sandbox gos)
