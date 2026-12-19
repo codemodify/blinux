@@ -15,7 +15,7 @@ blinux adds:
 - **Sandboxes** for apps, separate from the system: `system-sandbox`, see
   [docs/sandbox.md](docs/sandbox.md).
 - **Two system copies.** An update builds the copy that is not in use, checks it in a
-  virtual machine, and tries it once at the next restart. If anything fails, the
+  container, and tries it once at the next restart. If anything fails, the
   machine stays on the copy that works. `system-update back` returns to the previous one.
 - **A data partition** with the homes, optionally encrypted; Secure Boot with the
   machine's own keys; hibernation.
