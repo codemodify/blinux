@@ -288,13 +288,14 @@ be usable for package installation.
 ```bash
 cd sandbox
 go test ./...
-cd ../..
-scripts/install-sandbox.sh /path/to/image-root
-scripts/qemu-sandbox-e2e.sh --iso /path/to/blinux.iso
+cd ..
+../alinux/scripts/gos.sh scripts/build-packages.gos
+../alinux/scripts/gos.sh sandbox/tests/qemu-e2e.gos --iso build/out/blinux-*.iso
 ```
 
-The installer builds `/usr/lib/system-sandbox/system-sandbox` and the static
-`system-sandbox-init` policy gate, plus `/usr/bin/system-sandbox`. Build headers
+The `system-sandbox` package (packaging/PKGBUILD) holds
+`/usr/lib/system-sandbox/system-sandbox` and the static `system-sandbox-init`
+policy gate, plus `/usr/bin/system-sandbox`. Build headers
 for libalpm/libseccomp and a C compiler are required. The controller links to the
 core's libalpm ABI; a future core with a changed ABI must rebuild it and validate
 startup before activation. The QEMU runner uses a newly created qcow2 disk,
