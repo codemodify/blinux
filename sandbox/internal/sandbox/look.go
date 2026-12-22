@@ -22,6 +22,11 @@ var lookRules = []string{
 	"--broadcast=" + portalName + "=org.freedesktop.portal.Settings.*@" + portalPath,
 }
 
+// An app that may use the screen may also put an icon in the desktop's tray. The
+// desktop's tray calls the app back at its own address: an app has no bus name of
+// its own to take for it.
+var trayRules = []string{"--talk=org.kde.StatusNotifierWatcher"}
+
 // An app that may use the screen may also see it: share it in a call, record it. The
 // desktop keeps nobody from that. The portal answers through a request and a session
 // of the app's own, and hands over the pictures itself, so no sound or camera comes

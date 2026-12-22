@@ -27,11 +27,14 @@ type launchRequest struct {
 	Ready       string      `json:"ready"`
 	Own         []string    `json:"own,omitempty"`
 	Log         string      `json:"log,omitempty"`
-	// System runs on the system's own software. Shared is then the folder the app's
-	// runs share as their runtime folder, so that a window finds the program
-	// started for another.
-	System bool   `json:"system,omitempty"`
-	Shared string `json:"shared,omitempty"`
+	// System runs on the system's own software.
+	System bool `json:"system,omitempty"`
+	// Shared is the folder all runs of the sandbox share as their runtime folder,
+	// and SharedTmp as /tmp, so that a program started again finds the one already
+	// running and hands over to it, as it would outside, instead of both opening
+	// the same profile.
+	Shared    string `json:"shared,omitempty"`
+	SharedTmp string `json:"shared_tmp,omitempty"`
 	// Import is a folder of the person's that the run sees, read-only, at /mnt/import.
 	Import string `json:"import,omitempty"`
 }
@@ -201,11 +204,16 @@ func (m *Manager) runWith(name string, args []string, background bool, importDir
 	if meta.App != nil {
 		req.Own = meta.App.Own
 	}
-	if meta.System {
-		req.System = true
+	req.System = meta.System
+	if filepath.IsAbs(req.Runtime) {
 		if req.Shared, err = sharedRuntime(req.Runtime, m.unitPrefix(name)); err != nil {
 			return err
 		}
+		if req.SharedTmp, err = sharedRuntime(req.Runtime, m.unitPrefix(name)+"tmp"); err != nil {
+			return err
+		}
+	} else if meta.System {
+		return fmt.Errorf("a system app needs the session's runtime folder")
 	}
 	if meta.Permissions.Wayland {
 		// An app that cannot be read has no names.
@@ -361,7 +369,13 @@ func runtimeMain(path string) (retErr error) {
 		root = systemRoot()
 	}
 	args := append([]string{"--unshare-all", "--uid", "1000", "--gid", "1000", "--cap-drop", "ALL"}, root...)
-	args = append(args, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/system-sandbox", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/system-sandbox", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/system-sandbox", "--setenv", "XDG_CACHE_HOME", "/var/cache/system-sandbox", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3")
+	tmp := []string{"--tmpfs", "/tmp"}
+	if r.SharedTmp != "" {
+		tmp = []string{"--bind", r.SharedTmp, "/tmp"}
+	}
+	args = append(args, "--proc", "/proc", "--dev", "/dev")
+	args = append(args, tmp...)
+	args = append(args, "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--bind", filepath.Join(r.Data, "home"), "/home/sandbox", "--bind", filepath.Join(r.Data, "state"), "/var/lib/system-sandbox", "--bind", filepath.Join(r.Data, "cache"), "/var/cache/system-sandbox", "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/home/sandbox", "--setenv", "USER", "sandbox", "--setenv", "LOGNAME", "sandbox", "--setenv", "LANG", "C.UTF-8", "--setenv", "XDG_CONFIG_HOME", "/home/sandbox/.config", "--setenv", "XDG_DATA_HOME", "/home/sandbox/.local/share", "--setenv", "XDG_STATE_HOME", "/var/lib/system-sandbox", "--setenv", "XDG_CACHE_HOME", "/var/cache/system-sandbox", "--setenv", "XDG_RUNTIME_DIR", "/run/user/1000", "--chdir", "/home/sandbox", "--seccomp", "3")
 	if r.Shared != "" {
 		args = append(args, "--bind", r.Shared, "/run/user/1000")
 	} else {
@@ -410,6 +424,7 @@ func runtimeMain(path string) (retErr error) {
 		if st, err := os.Stat(filepath.Join(r.Runtime, "bus")); err == nil && st.Mode()&os.ModeSocket != 0 {
 			rules = append(rules, lookRules...)
 			rules = append(rules, shareRules...)
+			rules = append(rules, trayRules...)
 		}
 	}
 	if r.Permissions.Notifications || len(r.Own) > 0 || len(rules) > 0 {
