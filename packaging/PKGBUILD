@@ -32,6 +32,11 @@ package_gos() {
   depends=(go)
   install -Dm755 "$srcdir/gos" "$pkgdir/usr/bin/gos"
   install -Dm644 "$GOS_SOURCE/license" "$pkgdir/usr/share/licenses/gos/license"
+  # Go keeps what it downloads in ~/go unless told otherwise: a folder people did not
+  # make, in their home. It goes with the other data of programs, for shells and for
+  # what starts at login (scripts that run once, App Katalog) alike.
+  install -Dm644 /dev/stdin "$pkgdir/etc/profile.d/go-path.sh" <<<'export GOPATH="${XDG_DATA_HOME:-$HOME/.local/share}/go"'
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/environment.d/50-go-path.conf" <<<'GOPATH=${XDG_DATA_HOME:-$HOME/.local/share}/go'
 }
 
 package_system-sandbox() {
