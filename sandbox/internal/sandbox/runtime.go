@@ -496,6 +496,18 @@ func runtimeMain(path string) (retErr error) {
 			args = append(args, deviceDescription(node)...)
 		}
 	}
+	if r.Permissions.Camera {
+		// V4L2's nodes: each camera's picture, and the media controller that sets it up.
+		video, _ := filepath.Glob("/dev/video*")
+		media, _ := filepath.Glob("/dev/media*")
+		if len(video) == 0 {
+			fmt.Fprintln(os.Stderr, "system-sandbox: this machine has no camera now; starting without one")
+		}
+		for _, node := range append(video, media...) {
+			args = append(args, "--dev-bind", node, node)
+			args = append(args, deviceDescription(node)...)
+		}
+	}
 	infoR, infoW, err := os.Pipe()
 	if err != nil {
 		return err

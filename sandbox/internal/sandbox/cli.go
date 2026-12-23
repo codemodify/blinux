@@ -36,14 +36,14 @@ const usage = `Usage: system-sandbox [--store DIR] [--yes] COMMAND ...
   stop NAME                    Graceful stop (no SIGKILL)
   permissions NAME             Show persistent permissions
   grant NAME folder SOURCE /mnt/NAME [--write]
-  grant NAME wayland|audio|microphone|gpu|notifications
-  revoke NAME folder /mnt/NAME | revoke NAME wayland|audio|microphone|gpu|notifications
+  grant NAME wayland|audio|microphone|camera|gpu|notifications
+  revoke NAME folder /mnt/NAME | revoke NAME wayland|audio|microphone|camera|gpu|notifications
   network NAME offline|internet[,local][,host]
   limits NAME MEMORY [CPU TASKS]   Such as 4G or 50%, 200 (percent of one CPU), 512
 
 A new environment may use internet,local,screen,graphics,sound,microphone,downloads. --access LIST
 gives exactly LIST, --with LIST adds to these, --without LIST takes from them. LIST:
-internet,local,screen,graphics,sound,microphone,notifications,downloads,documents,
+internet,local,screen,graphics,sound,microphone,camera,notifications,downloads,documents,
 pictures,music,videos, or none. grant, revoke and network change it later.
 
 Global --yes explicitly approves displayed mutation/stop plans. Clone additionally
@@ -510,6 +510,8 @@ func (m *Manager) permission(name, op string, args []string) error {
 			meta.Permissions.Microphone = grant
 		case "gpu":
 			meta.Permissions.GPU = grant
+		case "camera":
+			meta.Permissions.Camera = grant
 		case "folder":
 			if grant {
 				if len(args) < 3 || len(args) > 4 {

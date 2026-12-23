@@ -34,6 +34,7 @@ type Permissions struct {
 	Audio         bool    `json:"audio,omitempty"` // playing sound
 	Microphone    bool    `json:"microphone,omitempty"`
 	GPU           bool    `json:"gpu,omitempty"`
+	Camera        bool    `json:"camera,omitempty"`
 	Notifications bool    `json:"notifications,omitempty"`
 }
 type Metadata struct {

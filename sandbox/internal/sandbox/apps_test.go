@@ -298,7 +298,9 @@ func TestChooseAccess(t *testing.T) {
 		{args: []string{"web", "--with", "notifications,music"}, rest: []string{"web"},
 			access: []string{"internet", "local", "screen", "graphics", "sound", "microphone", "notifications", "downloads", "music"}},
 		{args: []string{"web", "--access", "sound,screen"}, rest: []string{"web"}, access: []string{"screen", "sound"}},
-		{args: []string{"web", "--without", "camera"}, fails: true},
+		{args: []string{"web", "--without", "teleport"}, fails: true},
+		{args: []string{"web", "--with", "camera"}, rest: []string{"web"},
+			access: []string{"internet", "local", "screen", "graphics", "sound", "microphone", "camera", "downloads"}},
 	} {
 		rest, access, err := chooseAccess(c.args)
 		if (err != nil) != c.fails || !slices.Equal(rest, c.rest) || !slices.Equal(access, c.access) || (c.access != nil) != (access != nil) {

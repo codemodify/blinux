@@ -138,6 +138,7 @@ var accessWords = []struct{ word, says string }{
 	{"graphics", "graphics acceleration"},
 	{"sound", "sound"},
 	{"microphone", "the microphone"},
+	{"camera", "the camera"},
 	{"notifications", "notifications"},
 	{"downloads", "your Downloads folder"},
 	{"documents", "your Documents folder"},
@@ -219,6 +220,8 @@ func accessPermissions(words []string) (Permissions, error) {
 			p.Audio = true
 		case "microphone":
 			p.Microphone = true
+		case "camera":
+			p.Camera = true
 		case "notifications":
 			p.Notifications = true
 		case "downloads", "documents", "pictures", "music", "videos":
