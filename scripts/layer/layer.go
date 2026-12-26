@@ -106,11 +106,16 @@ func Build(root, alinux, version string) (string, error) {
 	if err := archive.Run(); err != nil {
 		return "", fmt.Errorf("gos %s from %s: %w", commit, gos, err)
 	}
+	terminal, err := terminalSources(root, work)
+	if err != nil {
+		return "", err
+	}
 	makepkg := exec.Command("makepkg", "--nodeps", "--noconfirm")
 	makepkg.Dir, makepkg.Stdout, makepkg.Stderr = work, os.Stderr, os.Stderr
 	makepkg.Env = append(os.Environ(), "GOS_SOURCE="+source, "BLINUX_SOURCE="+root, "BLINUX_VERSION="+version,
 		"PKGDEST="+filepath.Join(work, "out"), "SRCDEST="+work, "BUILDDIR="+filepath.Join(work, "tmp"),
-		"PACKAGER=blinux development", "PKGEXT=.pkg.tar.zst")
+		"PACKAGER=blinux development", "PKGEXT=.pkg.tar.zst",
+		"TERMINAL_SOURCE="+terminal.source, "TERMINAL_VERSION="+terminal.version, "WORKSPACE_SOURCE="+terminal.workspace)
 	if err := makepkg.Run(); err != nil {
 		return "", fmt.Errorf("blinux's packages: %w", err)
 	}
@@ -136,4 +141,75 @@ func gosCommit(alinux string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("alinux's scripts/gos.sh names no gos commit")
+}
+
+// TerminalCommit is the Terminal's commit blinux builds terminald from
+// (packaging/terminal.commit); clinux builds the Terminal's window from the same one.
+func TerminalCommit(root string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(root, "packaging/terminal.commit"))
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			return line, nil
+		}
+	}
+	return "", fmt.Errorf("packaging/terminal.commit names no commit")
+}
+
+type terminalBuild struct{ source, version, workspace string }
+
+// terminalSources puts the Terminal's pinned commit and a copy of the Terminal Workspace
+// in work, each with a go.work on the local goframework (GOFRAMEWORK, or
+// ~/go/src/goframework.io) until it is published; the workspace's names the Terminal's
+// copy too.
+func terminalSources(root, work string) (terminalBuild, error) {
+	var b terminalBuild
+	commit, err := TerminalCommit(root)
+	if err != nil {
+		return b, err
+	}
+	apps := os.Getenv("SUITE") // the suite's apps, beside blinux unless named
+	if apps == "" {
+		apps = filepath.Join(root, "..")
+	}
+	repository := filepath.Join(apps, "terminal")
+	framework := os.Getenv("GOFRAMEWORK")
+	if framework == "" {
+		framework = filepath.Join(os.Getenv("HOME"), "go/src/goframework.io")
+	}
+	b.source = filepath.Join(work, "src/github.com/codemodify/terminal")
+	b.workspace = filepath.Join(work, "src/github.com/codemodify/blinux/workspace")
+	for _, dir := range []string{b.source, filepath.Dir(b.workspace)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return b, err
+		}
+	}
+	steps := [][]string{
+		{"sh", "-c", `git -C "$1" archive "$2" | tar -x -C "$3"`, "sh", repository, commit, b.source},
+		{"cp", "-a", filepath.Join(root, "workspace"), b.workspace},
+		{"rm", "-f", filepath.Join(b.workspace, "go.work"), filepath.Join(b.workspace, "go.work.sum")},
+		{"python3", filepath.Join(framework, "tools/app-workspace.py"), b.source},
+		{"python3", filepath.Join(framework, "tools/app-workspace.py"), b.workspace},
+	}
+	for _, step := range steps {
+		c := exec.Command(step[0], step[1:]...)
+		c.Stdout, c.Stderr = os.Stderr, os.Stderr
+		if err := c.Run(); err != nil {
+			return b, fmt.Errorf("the Terminal's sources (%s): %w", strings.Join(step, " "), err)
+		}
+	}
+	use := exec.Command("go", "work", "use", b.source)
+	use.Dir, use.Stderr = b.workspace, os.Stderr
+	use.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if err := use.Run(); err != nil {
+		return b, fmt.Errorf("go work use the Terminal: %w", err)
+	}
+	date, err := exec.Command("git", "-C", repository, "log", "-1", "--format=%cd", "--date=format:%Y.%m.%d.%H%M", commit).Output()
+	if err != nil {
+		return b, fmt.Errorf("the date of the Terminal's %s: %w", commit, err)
+	}
+	b.version = strings.TrimSpace(string(date))
+	return b, nil
 }

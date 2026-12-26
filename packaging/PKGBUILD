@@ -1,7 +1,8 @@
 # blinux's own software. Run scripts/build-packages.gos, which sets BLINUX_SOURCE and
-# BLINUX_VERSION.
+# BLINUX_VERSION, and puts the Terminal's pinned commit (packaging/terminal.commit) in
+# TERMINAL_SOURCE and a copy of the Terminal Workspace in WORKSPACE_SOURCE.
 pkgbase=blinux
-pkgname=(blinux system-sandbox gos)
+pkgname=(blinux system-sandbox gos terminald terminal-workspace-environment)
 pkgver=${BLINUX_VERSION:?}
 pkgrel=1
 arch=(x86_64)
@@ -15,13 +16,18 @@ build() {
   (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=1 go build -o "$srcdir/system-sandbox" ./cmd/system-sandbox)
   (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=0 go build -o "$srcdir/system-sandbox-init" ./cmd/system-sandbox-init)
   (cd "$GOS_SOURCE" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/gos" .)
+  # Built on the local goframework (their go.work) until it is published.
+  local terminal="-s -w -X main.Version=$TERMINAL_VERSION" workspace="-s -w -X main.Version=$pkgver"
+  (cd "$TERMINAL_SOURCE" && GOWORK= CGO_ENABLED=0 go build -ldflags="$terminal" -o "$srcdir/terminald" ./cmd/terminald)
+  (cd "$TERMINAL_SOURCE" && GOWORK= CGO_ENABLED=0 go build -ldflags="$terminal" -o "$srcdir/terminal-tui" ./cmd/terminal-tui)
+  (cd "$WORKSPACE_SOURCE" && GOWORK= CGO_ENABLED=0 go build -ldflags="$workspace" -o "$srcdir/" ./cmd/terminal-workspace-environment ./cmd/terminal-workspace-environmentd)
 }
 
 package_blinux() {
   pkgdesc="The complete blinux system: alinux, made hard to break"
   arch=(any)
   mapfile -t depends < <(sed 's/#.*//' "$BLINUX_SOURCE/packages/layer.txt" | awk 'NF { print $1 }')
-  depends+=(alinux system-sandbox gos)
+  depends+=(alinux system-sandbox gos terminald terminal-workspace-environment)
   # system-update reads which layer this system is.
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/system-update/layer" <<<blinux
 }
@@ -52,4 +58,46 @@ package_system-sandbox() {
   install -d "$pkgdir/usr/bin"
   # The program finds its start gate next to its real location.
   ln -s ../lib/system-sandbox/system-sandbox "$pkgdir/usr/bin/system-sandbox"
+}
+
+package_terminald() {
+  pkgdesc="The Terminal's sessions, kept when its window closes; terminal-tui shows them in any terminal, over SSH too"
+  url=https://github.com/codemodify/terminal
+  depends=(glibc)
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/terminald" "$srcdir/terminal-tui"
+  # Started by whatever shows the sessions, when terminald does not answer (no [Install]:
+  # not at login). Logging out ends it, unless the person asked to linger.
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/terminald.service" <<'UNIT'
+[Unit]
+Description=terminal's daemon: the sessions every renderer shows
+Documentation=https://github.com/codemodify/terminal
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/terminald
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=3
+UNIT
+  install -Dm644 "$TERMINAL_SOURCE/license" "$pkgdir/usr/share/licenses/terminald/license"
+}
+
+package_terminal-workspace-environment() {
+  pkgdesc="Terminal Workspace: workspaces of tiled and floating terminal windows on the text console"
+  depends=(terminald)
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/terminal-workspace-environment" "$srcdir/terminal-workspace-environmentd"
+  # Started by the screen when the daemon does not answer (no [Install]: not at login).
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/terminal-workspace-environmentd.service" <<'UNIT'
+[Unit]
+Description=Terminal Workspace's daemon: the workspaces and windows the screen shows
+Documentation=https://github.com/codemodify/blinux
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/terminal-workspace-environmentd
+Restart=on-failure
+RestartSec=5
+UNIT
+  # At login on a text console, for a person who turned it on (--at-login on).
+  install -Dm644 "$BLINUX_SOURCE/workspace/packaging/terminal-workspace-environment.sh" "$pkgdir/etc/profile.d/terminal-workspace-environment.sh"
 }
