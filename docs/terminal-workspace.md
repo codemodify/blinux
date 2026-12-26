@@ -121,8 +121,9 @@ The keys:
 | F10 | scratch window, shown and hidden | | |
 | F11 / F12 | previous / next workspace | | |
 
-The kernel console sends Shift+F1..F8 as F13..F20 (both bound) and nothing
-for Shift+F9..F12, so those stay unused until our own console (step 4). The
+The kernel console sends Shift+F1..F8 as F13..F20, which terminal-ui gives as
+Shift+F1..F8 there (R1019), and nothing for Shift+F9..F12, so those stay
+unused until our own console (step 4). The
 mouse: a click focuses, a floating window's top border drags it, its bottom
 right corner sizes it, the top bar's workspaces and windows are clickable
 (where the terminal reports the mouse; the bare kernel console does not).
@@ -132,18 +133,29 @@ the hook workspace/packaging/terminal-workspace-environment.sh goes in
 /etc/profile.d, and only acts on a text console); checked in the VM test too,
 logging out and in again, and Shift+F8 leaving to the shell under it.
 
-Still to do in step 1: the
-project picker, layouts as text files, the package (terminald and the
-workspace in the blinux image without the Terminal's window: the clinux
-`terminal` package then takes terminald from it), and shared borders between
-tiles (each window has its own border now, two lines between neighbours).
+The packages (2026-12-26, blinux 98ae537, clinux b1368cc): blinux builds
+`terminald` (terminald, terminal-tui, its user unit) from the Terminal's
+commit in packaging/terminal.commit, and `terminal-workspace-environment`
+(the screen, the daemon and its user unit, the login hook); the `blinux`
+package depends on both, so every image has them. clinux's `terminal`
+package is the window only, depends on `terminald`, and is built from the
+same commit. Checked by clinux's plain desktop test on 0.1.416 (the
+Terminal's sessions kept when the window closes and after terminald is
+killed).
+
+Still to do in step 1: the project picker, layouts as text files, and
+shared borders between tiles (each window has its own border now, two lines
+between neighbours).
 
 Found on the way: the alinux installer image prints its four-line welcome
 in every login shell, so each window there starts four rows down; an
 installed system does not. The framework's menus hide the underlined letter
 of the selected row on the console, and the console's Shift+F-keys could be
-folded by its input decoding: filed by the framework session as R1018 and
-R1019 (goframework 5c658b9); the two-form bindings stay until R1019 is built.
+folded by its input decoding: filed as R1018 and R1019, built by the
+framework (terminal 25718fe, terminal-ui f0ad5c0, terminal-ui-widgets
+34812c6) and adopted in blinux a6b2aae: Shift+F-keys bound once, the menus'
+& back; checked on the console in the VM test (the selected row reads "New
+window").
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);
