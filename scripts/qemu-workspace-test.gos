@@ -34,6 +34,7 @@ var (
 	bin         = flag.String("bin", "", "a folder with terminald, terminal-workspace-environment and terminal-workspace-environmentd")
 	out         = flag.String("out", "", "a new folder")
 	bootTimeout = flag.Duration("boot-timeout", 420*time.Second, "")
+	hook        = flag.String("hook", "", "the login hook, workspace/packaging/terminal-workspace-environment.sh")
 	keep        = flag.Bool("keep", false, "leave the VM running, also after a failure")
 )
 
@@ -41,6 +42,9 @@ const user = "ws"
 
 func main() {
 	flag.Parse()
+	if *hook == "" {
+		*hook = filepath.Join(filepath.Dir(filepath.Dir(must(filepath.Abs(os.Args[0])))), "workspace/packaging/terminal-workspace-environment.sh")
+	}
 	if *iso == "" || *out == "" || *bin == "" {
 		flag.Usage()
 		os.Exit(2)
@@ -61,6 +65,13 @@ func main() {
 		fail(err)
 	}
 	note("passed; the pictures are in " + machine.Out)
+}
+
+func must(path string, err error) string {
+	if err != nil {
+		fail(err)
+	}
+	return path
 }
 
 func fail(err error) {
@@ -376,6 +387,42 @@ func (t *test) run() error {
 		return fmt.Errorf("the desk changed across the daemon's restart:\n%s\n%s", before, after)
 	}
 	os.WriteFile(filepath.Join(t.out, "desk.json"), []byte(after), 0o644)
+
+	note("at login: turned on, log out, log in again: the workspace, with the same desk")
+	if err := t.vm.Upload(*hook, "/etc/profile.d/terminal-workspace-environment.sh"); err != nil {
+		return err
+	}
+	if err := t.keys("shift+f8"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("terminal-workspace-environment --at-login on; exit\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the login prompt again", "login:", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type(user + "\n"); err != nil {
+		return err
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if err := t.vm.Type(password + "\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the workspace at login", "F2New", 30*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("at-login"); err != nil {
+		return err
+	}
+	if err := t.keys("shift+f8"); err != nil {
+		return err
+	}
+	if err := t.until("the plain shell under it", "pgrep -u "+user+" -t tty3 -x bash", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("at-login-left"); err != nil {
+		return err
+	}
 	return nil
 }
 

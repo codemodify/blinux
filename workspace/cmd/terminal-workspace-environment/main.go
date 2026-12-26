@@ -6,13 +6,16 @@
 // window and program running, and the next start shows the same desk.
 //
 //	terminal-workspace-environment
+//	terminal-workspace-environment --at-login on|off   # start it at each login on a text console
 //	terminal-workspace-environment --version
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/codemodify/blinux/workspace/internal/screen"
 	"github.com/codemodify/blinux/workspace/internal/wslink"
@@ -20,6 +23,7 @@ import (
 	"github.com/codemodify/terminal/link"
 	"github.com/codemodify/terminal/termapi"
 	ui "goframework.io/terminal-ui"
+	disk "goframework.io/vfs-source-disk"
 )
 
 // Version is the release's date (yyyy.mm.dd), set at build.
@@ -28,11 +32,19 @@ var Version = "dev"
 func main() {
 	flags := flag.NewFlagSet(wsapi.Name, flag.ContinueOnError)
 	version := flags.Bool("version", false, "print the version and exit")
+	atLogin := flags.String("at-login", "", "on: start the workspace at each login on a text console; off: the plain shell again")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
 	}
 	if *version {
 		fmt.Println(wsapi.Name, Version)
+		return
+	}
+	if *atLogin != "" {
+		if err := setAtLogin(*atLogin); err != nil {
+			fmt.Fprintln(os.Stderr, wsapi.Name+":", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if err := run(); err != nil {
@@ -64,4 +76,33 @@ func run() error {
 	s.SetWorkspaces(daemon.API)
 	terminald.Start()
 	return app.Run(s.Root())
+}
+
+// setAtLogin turns starting at login on or off for this user: a file in
+// the workspace's config folder, which the login hook
+// (/etc/profile.d/terminal-workspace-environment.sh) looks for.
+func setAtLogin(value string) error {
+	places, err := disk.UserPlaces(wsapi.Name)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(places.Config, "at-login")
+	switch value {
+	case "on":
+		if err := os.MkdirAll(places.Config, 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte("on\n"), 0o600); err != nil {
+			return err
+		}
+		fmt.Println("The workspace starts at each login on a text console. Shift+F8 leaves it for the shell.")
+	case "off":
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		fmt.Println("A login on a text console gives the plain shell again.")
+	default:
+		return fmt.Errorf("--at-login takes on or off, not %q", value)
+	}
+	return nil
 }

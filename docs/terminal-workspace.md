@@ -100,10 +100,11 @@ Checked: unit tests (with -race) on the model, the layouts and the screen
 (the screen on a terminal in memory over a fake terminald); vet on linux,
 windows, darwin and freebsd; and `scripts/qemu-workspace-test.gos`, which
 logs in on a real kernel console (tty3 of the alinux installer image),
-starts the workspace and drives it by its keys, 24 pictures: first window,
+starts the workspace and drives it by its keys: first window,
 typing, layouts, zoom, floating and moved by keys, scratch, menus, palette, a
 second workspace, leaving with programs running and coming back to the same
-desk, the daemon killed and back with the same desk. It passes.
+desk, the daemon killed and back with the same desk, and the workspace at
+login (26 pictures). It passes.
 
 The keys:
 
@@ -126,7 +127,12 @@ mouse: a click focuses, a floating window's top border drags it, its bottom
 right corner sizes it, the top bar's workspaces and windows are clickable
 (where the terminal reports the mouse; the bare kernel console does not).
 
-Still to do in step 1: starting at login for a user who turns it on, the
+Starting at login: `terminal-workspace-environment --at-login on` (per user;
+the hook workspace/packaging/terminal-workspace-environment.sh goes in
+/etc/profile.d, and only acts on a text console); checked in the VM test too,
+logging out and in again, and Shift+F8 leaving to the shell under it.
+
+Still to do in step 1: the
 project picker, layouts as text files, the package (terminald and the
 workspace in the blinux image without the Terminal's window: the clinux
 `terminal` package then takes terminald from it), and shared borders between
@@ -135,7 +141,9 @@ tiles (each window has its own border now, two lines between neighbours).
 Found on the way: the alinux installer image prints its four-line welcome
 in every login shell, so each window there starts four rows down; an
 installed system does not. The framework's menus hide the underlined letter
-of the selected row on the console (sent to the framework session).
+of the selected row on the console, and the console's Shift+F-keys could be
+folded by its input decoding: filed by the framework session as R1018 and
+R1019 (goframework 5c658b9); the two-form bindings stay until R1019 is built.
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);
