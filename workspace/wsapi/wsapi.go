@@ -1,0 +1,248 @@
+// Package wsapi is the contract between terminal-workspace-environmentd,
+// which owns the Terminal Workspace's workspaces, their windows and their
+// layouts, and terminal-workspace-environment, the screen that draws them.
+//
+// Every window is a terminald session: terminald runs the program and keeps
+// its screen, this daemon only says where the window goes. The screen
+// attaches to the session at terminald itself, as the Terminal's renderers
+// do, and asks this daemon to open, close, move and arrange windows. Every
+// screen sees the same State (the WorkspacesState state), so a second
+// screen (another console, an SSH login) shows the same desk.
+//
+// The stub is generated:
+//
+//	go generate ./wsapi
+package wsapi
+
+import (
+	"context"
+	"errors"
+
+	"goframework.io/app-spec/protocol"
+)
+
+//go:generate go run goframework.io/app-plugin/stub Workspaces
+
+// Version is the API's version.
+const Version = "1.0.0"
+
+// Name is the application's name, which its folders are named after
+// (vfs-source-disk's UserPlaces).
+const Name = "terminal-workspace-environment"
+
+// Daemon is the daemon's program.
+const Daemon = "terminal-workspace-environmentd"
+
+// SocketName is the daemon's Unix socket in the user's runtime folder.
+const SocketName = "workspace.sock"
+
+// WorkspacesState is the state holding the desk, a State.
+const WorkspacesState = "workspace.state"
+
+// WorkspacesStates declares the states for the stubs.
+var WorkspacesStates = protocol.States{WorkspacesState: State{}}
+
+// ErrNoWindow and ErrNoWorkspace are calls naming what the daemon does not
+// have.
+var (
+	ErrNoWindow    = errors.New("no such window")
+	ErrNoWorkspace = errors.New("no such workspace")
+)
+
+// Layout is how a workspace tiles its windows that do not float.
+type Layout string
+
+// The layouts.
+const (
+	// Main gives the first window the left half, the others share the
+	// right half, one under another.
+	Main Layout = "main"
+	// Columns puts the windows side by side.
+	Columns Layout = "columns"
+	// Rows puts them one under another.
+	Rows Layout = "rows"
+	// Grid puts them in as square a grid as fits.
+	Grid Layout = "grid"
+)
+
+// Layouts are the layouts in the order F5 goes through them.
+var Layouts = []Layout{Main, Columns, Rows, Grid}
+
+// Next is the layout after this one.
+func (thisRef Layout) Next() Layout {
+	for i, layout := range Layouts {
+		if layout == thisRef {
+			return Layouts[(i+1)%len(Layouts)]
+		}
+	}
+	return Main
+}
+
+// Rect is a place on the desk, in cells; X and Y from its top left corner.
+type Rect struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// Window is a window: a terminald session, where it goes.
+type Window struct {
+	ID string `json:"id"`
+	// Session is the terminald session it shows.
+	Session string `json:"session"`
+	// Floating is a window over the tiles, at Rect; a window that does
+	// not float is tiled by its workspace's layout, in Windows' order.
+	Floating bool `json:"floating,omitempty"`
+	// Rect is where a floating window is.
+	Rect Rect `json:"rect"`
+	// Minimised is a window put away: on the taskbar, not on the desk.
+	Minimised bool `json:"minimised,omitempty"`
+	// Scratch is the scratch window, which F10 shows and hides; one at most.
+	Scratch bool `json:"scratch,omitempty"`
+}
+
+// Workspace is a desk of its own.
+type Workspace struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Layout tiles the windows that do not float.
+	Layout Layout `json:"layout"`
+	// Windows are in tiling order; floating ones are drawn in this order
+	// too, the last on top.
+	Windows []Window `json:"windows"`
+	// Focus is the window with the keyboard; "" for none.
+	Focus string `json:"focus,omitempty"`
+	// Zoomed shows the focused window alone, over the whole desk.
+	Zoomed bool `json:"zoomed,omitempty"`
+}
+
+// State is the desk: every workspace, and the one shown.
+type State struct {
+	Workspaces []Workspace `json:"workspaces"`
+	// Current is the workspace shown.
+	Current string `json:"current"`
+}
+
+// Workspace returns the workspace with this ID.
+func (thisRef State) Workspace(id string) (Workspace, bool) {
+	for _, workspace := range thisRef.Workspaces {
+		if workspace.ID == id {
+			return workspace, true
+		}
+	}
+	return Workspace{}, false
+}
+
+// Window returns the window with this ID and the workspace it is on.
+func (thisRef State) Window(id string) (Window, Workspace, bool) {
+	for _, workspace := range thisRef.Workspaces {
+		for _, window := range workspace.Windows {
+			if window.ID == id {
+				return window, workspace, true
+			}
+		}
+	}
+	return Window{}, Workspace{}, false
+}
+
+// NewWorkspace adds a workspace.
+type NewWorkspace struct {
+	// Name is its name; "": its number.
+	Name string `json:"name,omitempty"`
+}
+
+// Rename names a workspace.
+type Rename struct {
+	Workspace string `json:"workspace"`
+	Name      string `json:"name"`
+}
+
+// Open opens a window: a new terminald session.
+type Open struct {
+	// Workspace is where; "": the current one.
+	Workspace string `json:"workspace,omitempty"`
+	// Command is the program and its arguments; none: the user's shell.
+	Command []string `json:"command,omitempty"`
+	// Folder is where it starts; "": the home folder.
+	Folder string `json:"folder,omitempty"`
+	// Name names the window.
+	Name string `json:"name,omitempty"`
+	// Floating opens it over the tiles, at Rect.
+	Floating bool `json:"floating,omitempty"`
+	Rect     Rect `json:"rect"`
+	// Scratch makes it the scratch window (floating).
+	Scratch bool `json:"scratch,omitempty"`
+	// Columns and Rows are the session's first size; 0: 80 by 24.
+	Columns int `json:"columns,omitempty"`
+	Rows    int `json:"rows,omitempty"`
+}
+
+// Float makes a window float at Rect, or go back to the tiles.
+type Float struct {
+	Window   string `json:"window"`
+	Floating bool   `json:"floating"`
+	Rect     Rect   `json:"rect"`
+}
+
+// Place moves or sizes a floating window.
+type Place struct {
+	Window string `json:"window"`
+	Rect   Rect   `json:"rect"`
+}
+
+// Minimise puts a window away on the taskbar, or brings it back.
+type Minimise struct {
+	Window    string `json:"window"`
+	Minimised bool   `json:"minimised"`
+}
+
+// Move puts a window at Index in a workspace's order: its own workspace,
+// or another one when Workspace names it. An Index out of range puts it
+// last.
+type Move struct {
+	Window    string `json:"window"`
+	Workspace string `json:"workspace,omitempty"`
+	Index     int    `json:"index"`
+}
+
+// Arrange sets a workspace's layout and zoom.
+type Arrange struct {
+	// Workspace is which; "": the current one.
+	Workspace string `json:"workspace,omitempty"`
+	// Layout is its layout; "": unchanged.
+	Layout Layout `json:"layout,omitempty"`
+	Zoomed bool   `json:"zoomed"`
+}
+
+// Workspaces is offered by the daemon to the screens.
+type Workspaces interface {
+	// Get returns the desk (as WorkspacesState holds it).
+	Get(ctx context.Context) (State, error)
+	// AddWorkspace adds a workspace, last, and shows it.
+	AddWorkspace(ctx context.Context, request NewWorkspace) (Workspace, error)
+	// RenameWorkspace names a workspace.
+	RenameWorkspace(ctx context.Context, rename Rename) error
+	// CloseWorkspace closes a workspace and every window on it (their
+	// sessions end); the last workspace stays, emptied.
+	CloseWorkspace(ctx context.Context, workspace string) error
+	// Show shows a workspace.
+	Show(ctx context.Context, workspace string) error
+	// Open opens a window, focused.
+	Open(ctx context.Context, request Open) (Window, error)
+	// Close closes a window: its session ends, as typing exit does.
+	Close(ctx context.Context, window string) error
+	// Focus gives a window the keyboard: its workspace is shown, a
+	// minimised window comes back, a floating one goes on top.
+	Focus(ctx context.Context, window string) error
+	// Float makes a window float, or tiles it again.
+	Float(ctx context.Context, request Float) error
+	// Place moves or sizes a floating window.
+	Place(ctx context.Context, request Place) error
+	// Minimise puts a window away, or brings it back.
+	Minimise(ctx context.Context, request Minimise) error
+	// Move reorders a window, or sends it to another workspace.
+	Move(ctx context.Context, request Move) error
+	// Arrange sets a workspace's layout and zoom.
+	Arrange(ctx context.Context, request Arrange) error
+}

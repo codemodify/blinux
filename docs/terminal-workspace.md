@@ -28,9 +28,9 @@ in text, though not in clinux's graphics).
 
 | part | what | where |
 |---|---|---|
-| `terminald` | already there: the user's sessions, each a program in a pseudo-terminal, kept when nothing is attached. Gains **splits and layouts** (its design left room for them), so the clinux Terminal gets them too | the terminal repo |
-| the workspace daemon | per user: workspaces (one per project or task), each a layout of panes; a pane shows a terminald session. Saves layouts to disk, so a reboot brings the workspaces back with their programs started again. Hosts the bar, notices, the palette's list of actions | blinux |
-| the workspace screen | the renderer: draws the bar, the panes, the palette, the home screen. A terminal-ui program, so it runs anywhere terminal-ui runs | blinux |
+| `terminald` | already there and unchanged: the user's sessions, each a program in a pseudo-terminal, kept when nothing is attached | the terminal repo |
+| `terminal-workspace-environmentd` | per user: workspaces (one per project or task), each a layout of panes; a pane shows a terminald session. Saves layouts to disk, so a reboot brings the workspaces back with their programs started again. Hosts the bar, notices, the palette's list of actions | blinux |
+| `terminal-workspace-environment` | the screen: draws the bar, the panes, the palette, the home screen. A terminal-ui program, so it runs anywhere terminal-ui runs | blinux |
 | ways in | the console (first the kernel's, later our own), `ssh host` (terminal-ui-serve-ssh, or `ssh host` then one command, later with our own fast protocol) and a clinux Terminal window | blinux |
 
 ### How an app lives in a pane
@@ -65,8 +65,8 @@ Each step ends tested in a VM, as everything else is.
    turns the workspace on gets it after logging in (not a bare shell). Workspaces, splits and tabs on
    terminald, the bar, key hints on the bottom line, the palette, a
    project picker, a floating scratch pane, layouts as small text files.
-   Keys follow the Terminal's rules: one prefix, Ctrl+Space, and nothing
-   that a shell needs.
+   Keys: F-keys only, no prefix (the owner, 2026-12-26), so every other key
+   stays the program's.
 2. **Apps.** A launcher over the installed TUIs (desktop entries that say
    they run in a terminal), system-config's text UI as the control panel,
    App Katalog's TUI, the home screen with tiles, notices. The blinux image
@@ -86,8 +86,7 @@ Each step ends tested in a VM, as everything else is.
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);
-- likely: splits in terminal-ui-widgets' TerminalView with a session each;
-  a terminal-ui Backend that draws a screen into raw pixels for the own
+- likely: a terminal-ui Backend that draws a screen into raw pixels for the own
   console (or that stays in blinux: to be judged by the boundary test);
 - each found need goes to app-requests.md with a row, as usual.
 
@@ -95,10 +94,11 @@ Each step ends tested in a VM, as everything else is.
 - The features: picked (2026-12-26), merged in terminal-workspace-features.md.
 - Decided 2026-12-26: menus allowed in text; no plugins at first, never other
   systems' plugins; no input method; no browser; no speech or braille.
-- Names: the daemon and the screen (blinux programs; clinux's are clinux-*).
-- Whether terminald grows workspaces itself or the workspace daemon is a
-  separate program on top of it (the plan above: splits in terminald,
-  workspaces in blinux).
+- Decided 2026-12-26 (the owner): the programs are
+  `terminal-workspace-environment` (the screen) and
+  `terminal-workspace-environmentd` (the daemon); a new blinux daemon owns
+  workspaces, windows and layouts, and terminald stays as it is (its attach
+  helper made public); the workspace's keys are F-keys only, with no prefix.
 - Whether `ssh host` lands in the workspace by default for a user who
   turned it on.
 - Decided 2026-12-26 too: plain login, workspace on demand; its own settings

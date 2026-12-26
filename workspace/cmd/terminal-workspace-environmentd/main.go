@@ -1,0 +1,150 @@
+// Command terminal-workspace-environmentd is the Terminal Workspace's
+// daemon: it owns the workspaces, their windows and their layouts, and
+// serves them to the screens (terminal-workspace-environment) over
+// goframework's application protocol on a Unix socket in the user's
+// runtime folder, which only the user reaches. Every window is a terminald
+// session: terminald runs the programs, this daemon says where their
+// windows go. The desk is saved in the state folder and comes back after a
+// restart, a logout or a reboot, its windows' programs started again.
+//
+//	terminal-workspace-environmentd            # serve (a screen starts it when it does not answer)
+//	terminal-workspace-environmentd --version
+//
+// A second one for the same user says so and ends with 3
+// (ensure.ExitAnother).
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/codemodify/blinux/workspace/internal/model"
+	"github.com/codemodify/blinux/workspace/internal/wslink"
+	"github.com/codemodify/blinux/workspace/wsapi"
+	"github.com/codemodify/terminal/link"
+	"github.com/codemodify/terminal/termapi"
+	app "goframework.io/app-as-service-w-plugins"
+	"goframework.io/app-plugin/client/ensure"
+	logconfig "goframework.io/logging-config"
+	"goframework.io/vfs"
+	disk "goframework.io/vfs-source-disk"
+	statefile "goframework.io/vfs-statefile"
+)
+
+// Version is the release's date (yyyy.mm.dd), set at build.
+var Version = "dev"
+
+// Config is the daemon's configuration.
+type Config struct {
+	// Listen are the addresses it serves: its Unix socket by default.
+	Listen []string `json:"listen"`
+	// Terminald is terminald's address; "": its socket for this user.
+	Terminald string `json:"terminald,omitempty"`
+}
+
+// deskName is the desk's file in the state folder.
+const deskName = "desk.json"
+
+func main() {
+	app.AnswerVersion(wsapi.Daemon, Version)
+	places, err := disk.UserPlaces(wsapi.Name)
+	if err != nil {
+		fail(err)
+	}
+	lock, err := disk.Single(context.Background(), wsapi.Name)
+	if errors.Is(err, vfs.ErrLocked) {
+		fmt.Fprintln(os.Stderr, wsapi.Daemon+": another one runs for this user")
+		os.Exit(ensure.ExitAnother)
+	} else if err != nil {
+		fail(err)
+	}
+	defer lock.Unlock()
+
+	var desk *model.Model
+	var clients *app.Clients
+	var saver *statefile.Saver
+	var terminald *link.Link
+	var latest wsapi.State // the desk as last changed, for the saver
+	var latestLock sync.Mutex
+	app.Run(app.App[Config]{
+		Name:    wsapi.Daemon,
+		Version: Version,
+		Config:  Config{Listen: []string{wslink.SocketAddress(places.Runtime)}},
+		Logging: logconfig.Config{Level: logconfig.Info},
+		Start: func(ctx context.Context, a *app.Context[Config]) error {
+			for _, folder := range []string{places.State, places.Runtime} {
+				if err := disk.MkdirAll(folder, 0o700); err != nil {
+					return err
+				}
+			}
+			state, err := disk.Create(places.State, 0o700)
+			if err != nil {
+				return err
+			}
+			saved, err := statefile.Load[wsapi.State](ctx, state, deskName)
+			if err != nil {
+				a.Log.Errorf("the saved desk: %v (an empty desk is used)", err)
+			}
+			saver = statefile.NewSaver(state, deskName, func() wsapi.State { latestLock.Lock(); defer latestLock.Unlock(); return latest },
+				statefile.Delay(500*time.Millisecond),
+				statefile.OnError(func(err error) { a.Log.Errorf("saving the desk: %v", err) }))
+			config := a.Config()
+			terminald, err = link.New(link.Options{Name: wsapi.Daemon, Version: Version, Address: config.Terminald,
+				Sessions: func(list []termapi.Session) { desk.SetSessions(list) },
+				Connected: func(up bool) {
+					if up {
+						a.Log.Infof("terminald answers")
+					} else {
+						a.Log.Infof("terminald went: reconnecting")
+					}
+				},
+			})
+			if err != nil {
+				return err
+			}
+			// published and saved under the model's lock: in order
+			desk = model.New(model.Options{Sessions: terminald.API, Initial: saved,
+				Changed: func(state wsapi.State) {
+					latestLock.Lock()
+					latest = state
+					latestLock.Unlock()
+					saver.Changed()
+					if clients != nil {
+						if _, err := clients.SetState(wsapi.WorkspacesState, state); err != nil {
+							a.Log.Errorf("telling the screens: %v", err)
+						}
+					}
+				},
+				Errorf: func(format string, args ...any) { a.Log.Errorf(format, args...) },
+			})
+			first, _ := desk.Get(ctx)
+			clients = app.NewClients(app.ClientsConfig{
+				Listen:       config.Listen,
+				LocalSockets: true, // the socket's folder is the user's alone
+			}, app.Implement[wsapi.Workspaces](desk, wsapi.Version))
+			if _, err := clients.SetState(wsapi.WorkspacesState, first); err != nil {
+				return err
+			}
+			if err := clients.Start(ctx, app.Info{Name: a.Name, Version: a.Version}, a.LogPipe()); err != nil {
+				return err
+			}
+			terminald.Start()
+			a.Log.Infof("serving the desk at %v", clients.Listening())
+			return nil
+		},
+		Stop: func(ctx context.Context, a *app.Context[Config]) error {
+			clients.Stop(ctx)
+			terminald.Close() // the sessions run on
+			return saver.Close(ctx)
+		},
+	}, nil)
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, wsapi.Daemon+":", err)
+	os.Exit(1)
+}
