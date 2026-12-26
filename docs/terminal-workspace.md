@@ -65,7 +65,7 @@ Each step ends tested in a VM, as everything else is.
    turns the workspace on gets it after logging in (not a bare shell). Workspaces, splits and tabs on
    terminald, the bar, key hints on the bottom line, the palette, a
    project picker, a floating scratch pane, layouts as small text files.
-   Keys: F-keys only, no prefix (the owner, 2026-12-26), so every other key
+   Windows tile and float (overlap). Keys: F-keys only, no prefix (the owner, 2026-12-26), so every other key
    stays the program's.
 2. **Apps.** A launcher over the installed TUIs (desktop entries that say
    they run in a terminal), system-config's text UI as the control panel,
@@ -83,6 +83,59 @@ Each step ends tested in a VM, as everything else is.
    system-config. The workspace's lock screen on it; the login stays the
    plain text one.
 5. **Polish.** One theme with clinux, and the rest of the picked features.
+
+## Where step 1 stands (2026-12-26, overnight)
+
+Built in `workspace/` (its own Go module), committed locally:
+
+| part | what |
+|---|---|
+| `wsapi` | the contract: State (workspaces, windows, layouts), 13 calls, generated stub |
+| `layout` | the geometry: main and stack, columns, rows, grid; floating windows kept on the desk; zoom |
+| `internal/model` | the daemon's desk: each window a terminald session; a session that ends takes its window; after a reboot or logout each window gets its program again in its folder |
+| `cmd/terminal-workspace-environmentd` | the daemon: the desk served on the user's socket, saved in ~/.data/terminal-workspace-environment/desk.json |
+| `cmd/terminal-workspace-environment` | the screen: menus, workspaces and a taskbar on the top line, the desk, the F-keys on the bottom line |
+
+Checked: unit tests (with -race) on the model, the layouts and the screen
+(the screen on a terminal in memory over a fake terminald); vet on linux,
+windows, darwin and freebsd; and `scripts/qemu-workspace-test.gos`, which
+logs in on a real kernel console (tty3 of the alinux installer image),
+starts the workspace and drives it by its keys, 24 pictures: first window,
+typing, layouts, zoom, floating and moved by keys, scratch, menus, palette, a
+second workspace, leaving with programs running and coming back to the same
+desk, the daemon killed and back with the same desk. It passes.
+
+The keys:
+
+| key | does | Shift+key | does |
+|---|---|---|---|
+| F1 | command palette | Shift+F1 | list the keys |
+| F2 | new window | Shift+F2 | new workspace |
+| F3 / F4 | previous / next window | Shift+F3 / F4 | move the window back / forward |
+| F5 | next layout | Shift+F5 | move and size the window with the arrows |
+| F6 | float or tile | Shift+F6 | minimise |
+| F7 | zoom | Shift+F7 | rename the window |
+| F8 | close the window (asks if a program runs) | Shift+F8 | leave (the windows run on) |
+| F9 | menus | | |
+| F10 | scratch window, shown and hidden | | |
+| F11 / F12 | previous / next workspace | | |
+
+The kernel console sends Shift+F1..F8 as F13..F20 (both bound) and nothing
+for Shift+F9..F12, so those stay unused until our own console (step 4). The
+mouse: a click focuses, a floating window's top border drags it, its bottom
+right corner sizes it, the top bar's workspaces and windows are clickable
+(where the terminal reports the mouse; the bare kernel console does not).
+
+Still to do in step 1: starting at login for a user who turns it on, the
+project picker, layouts as text files, the package (terminald and the
+workspace in the blinux image without the Terminal's window: the clinux
+`terminal` package then takes terminald from it), and shared borders between
+tiles (each window has its own border now, two lines between neighbours).
+
+Found on the way: the alinux installer image prints its four-line welcome
+in every login shell, so each window there starts four rows down; an
+installed system does not. The framework's menus hide the underlined letter
+of the selected row on the console (sent to the framework session).
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);
