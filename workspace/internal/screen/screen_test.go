@@ -210,16 +210,16 @@ func TestDragFloating(t *testing.T) {
 	})
 }
 
-// TestConsoleShiftKeys: the Linux console sends Shift+F1 to Shift+F8 as F13
-// to F20; they run the same commands, and never reach the program.
-func TestConsoleShiftKeys(t *testing.T) {
+// TestShiftKeys: Shift+F-keys run the workspace's commands and never reach
+// the program (on the Linux console, terminal-ui gives F13 to F20 as them).
+func TestShiftKeys(t *testing.T) {
 	f := start(t)
 	f.wait("a first window", f.has("session t1"))
-	f.driver.Press("f17") // Shift+F5: move and size
+	f.driver.Press("shift+f5") // move and size
 	f.wait("placing", func() bool { return f.screen.placing != "" })
 	f.driver.Press("left", "left", "enter")
 	f.wait("placed", func() bool { return f.screen.placing == "" })
-	f.driver.Press("f14") // Shift+F2: a new workspace
+	f.driver.Press("shift+f2") // a new workspace
 	f.wait("a second workspace", f.has("[2]"))
 	if written := f.terminald.Written("t1"); written != "" {
 		t.Fatalf("keys reached the program: %q", written)

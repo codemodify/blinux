@@ -135,15 +135,12 @@ var keyLog = func() *os.File {
 	return file
 }()
 
-// keys are the bindings of a command's key: Shift+F1 to Shift+F8 also as
-// F13 to F20, what the Linux console sends for them.
+// keys are the bindings of a command's key. On the Linux console, Shift+F1 to
+// Shift+F8 arrive as F13 to F20; terminal-ui gives them as Shift+F1 to
+// Shift+F8 there (R1019). Shift+F9 to F12 send nothing there: none is bound.
 func keys(key string) []string {
 	if key == "" {
 		return nil
-	}
-	var n int
-	if _, err := fmt.Sscanf(key, "shift+f%d", &n); err == nil && n >= 1 && n <= 8 {
-		return []string{key, fmt.Sprintf("f%d", n+12)}
 	}
 	return []string{key}
 }
@@ -206,13 +203,13 @@ func (thisRef *Screen) buildMenus() {
 		return widgets.MenuItem{Title: title, Keys: key, Run: func() { thisRef.app.RunCommand(name) }}
 	}
 	separator := widgets.MenuItem{Separator: true}
-	thisRef.menus.AddMenu("Workspace", []widgets.MenuItem{
+	thisRef.menus.AddMenu("&Workspace", []widgets.MenuItem{
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
 		item("&Close the workspace", "ws.desk.close"), separator,
 		item("&Previous workspace", "ws.desk.prev"), item("Ne&xt workspace", "ws.desk.next"), separator,
 		item("&Leave (the windows run on)", "ws.leave"),
 	})
-	thisRef.menus.AddMenu("Window", []widgets.MenuItem{
+	thisRef.menus.AddMenu("&Window", []widgets.MenuItem{
 		item("&New window", "ws.new"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
 		item("&Float or tile", "ws.float"), item("&Move and size", "ws.place"), item("&Zoom", "ws.zoom"),
 		item("M&inimise", "ws.minimise"), separator,
@@ -230,8 +227,8 @@ func (thisRef *Screen) buildMenus() {
 		layouts = append(layouts, widgets.MenuItem{Title: each.title, Run: func() { thisRef.setLayout(chosen) }})
 	}
 	layouts = append(layouts, separator, item("&Next layout", "ws.layout"))
-	thisRef.menus.AddMenu("Layout", layouts)
-	thisRef.menus.AddMenu("Help", []widgets.MenuItem{item("&Commands", "ws.commands"),
+	thisRef.menus.AddMenu("&Layout", layouts)
+	thisRef.menus.AddMenu("&Help", []widgets.MenuItem{item("&Commands", "ws.commands"),
 		item("&Keys", "ws.keys")})
 }
 
