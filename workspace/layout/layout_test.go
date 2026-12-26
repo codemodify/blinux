@@ -94,4 +94,6 @@ func TestKeep(t *testing.T) {
 	}
 }
 
-func r(x, y, width, height int) wsapi.Rect { return wsapi.Rect{X: x, Y: y, Width: width, Height: height} }
+func r(x, y, width, height int) wsapi.Rect {
+	return wsapi.Rect{X: x, Y: y, Width: width, Height: height}
+}

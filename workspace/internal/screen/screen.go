@@ -16,6 +16,8 @@ package screen
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -57,13 +59,13 @@ type Screen struct {
 	root   *ui.Flex
 	menus  *widgets.MenuBar
 	bar    *bar
-	banner *widgets.Label
+	notice string // a word the top bar shows in place of the windows: a connection gone, keys placing a window
 	desk   *desk
 	hints  *widgets.KeyHints
 
-	swallow map[input.Key]bool // keys pressed for the screen, whose release is not the program's either
-	placing string             // the window moved and sized by keys (Shift+F5); "" for none
-	dialog  *widgets.Dialog
+	swallow              map[input.Key]bool // keys pressed for the screen, whose release is not the program's either
+	placing              string             // the window moved and sized by keys (Shift+F5); "" for none
+	dialog               *widgets.Dialog
 	connected, terminald bool
 }
 
@@ -82,7 +84,11 @@ type command struct {
 }
 
 // commands are the screen's commands, the F-keys alone (the owner,
-// 2026-12-26). Shift+F-keys are the second set.
+// 2026-12-26). Shift+F1 to Shift+F8 are the second set: the Linux console
+// sends them as F13 to F20 (its keymaps, the kernel's own and kbd's, give
+// Shift+Fn as F(n+12)), which are bound too (keys); it sends nothing for
+// Shift+F9 to Shift+F12 (F21 to F24 have no strings), so those are bound
+// to nothing. A command with no key is in the menus and the palette.
 var commands = []command{
 	{"ws.commands", "Commands", "f1", (*Screen).palette},
 	{"ws.new", "New", "f2", func(s *Screen) { s.open(wsapi.Open{}) }},
@@ -96,16 +102,50 @@ var commands = []command{
 	{"ws.scratch", "Scratch", "f10", (*Screen).scratch},
 	{"ws.desk.prev", "◂Desk", "f11", func(s *Screen) { s.stepWorkspace(-1) }},
 	{"ws.desk.next", "Desk▸", "f12", func(s *Screen) { s.stepWorkspace(1) }},
-	{"ws.desk.new", "New workspace", "shift+f2", func(s *Screen) { s.call(func(ctx context.Context) error { _, err := s.options.Workspaces.AddWorkspace(ctx, wsapi.NewWorkspace{}); return err }) }},
+	{"ws.keys", "Keys", "shift+f1", func(s *Screen) { s.showKeys() }},
+	{"ws.desk.new", "New workspace", "shift+f2", func(s *Screen) {
+		s.call(func(ctx context.Context) error {
+			_, err := s.options.Workspaces.AddWorkspace(ctx, wsapi.NewWorkspace{})
+			return err
+		})
+	}},
 	{"ws.back", "Move window back", "shift+f3", func(s *Screen) { s.shift(-1) }},
 	{"ws.forward", "Move window forward", "shift+f4", func(s *Screen) { s.shift(1) }},
 	{"ws.place", "Move and size the window", "shift+f5", (*Screen).startPlacing},
 	{"ws.minimise", "Minimise the window", "shift+f6", (*Screen).minimise},
 	{"ws.rename", "Rename the window", "shift+f7", (*Screen).renameWindow},
-	{"ws.desk.close", "Close the workspace", "shift+f8", (*Screen).closeWorkspace},
-	{"ws.leave", "Leave (the windows run on)", "shift+f10", (*Screen).leave},
-	{"ws.desk.rename", "Rename the workspace", "shift+f11", (*Screen).renameWorkspace},
-	{"ws.send", "Send the window to the next workspace", "shift+f12", (*Screen).sendNext},
+	{"ws.leave", "Leave (the windows run on)", "shift+f8", (*Screen).leave},
+	{"ws.desk.rename", "Rename the workspace", "", (*Screen).renameWorkspace},
+	{"ws.desk.close", "Close the workspace", "", (*Screen).closeWorkspace},
+	{"ws.send", "Send the window to the next workspace", "", (*Screen).sendNext},
+}
+
+// keyLog is where every key a window's view is given is written, with
+// the command it runs, when TERMINAL_WORKSPACE_KEYLOG names a file: for
+// finding what a console sends.
+var keyLog = func() *os.File {
+	path := os.Getenv("TERMINAL_WORKSPACE_KEYLOG")
+	if path == "" {
+		return nil
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil
+	}
+	return file
+}()
+
+// keys are the bindings of a command's key: Shift+F1 to Shift+F8 also as
+// F13 to F20, what the Linux console sends for them.
+func keys(key string) []string {
+	if key == "" {
+		return nil
+	}
+	var n int
+	if _, err := fmt.Sscanf(key, "shift+f%d", &n); err == nil && n >= 1 && n <= 8 {
+		return []string{key, fmt.Sprintf("f%d", n+12)}
+	}
+	return []string{key}
 }
 
 // barKeys are the commands on the bottom line, in its order.
@@ -131,13 +171,13 @@ func New(app *ui.App, options Options) *Screen {
 	app.Bind("terminal.paste")
 	for _, each := range commands {
 		run := each.run
-		app.AddCommand(ui.Command{Name: each.name, Title: each.title, Keys: []string{each.key},
+		app.AddCommand(ui.Command{Name: each.name, Title: each.title, Keys: keys(each.key),
 			Run: func() { run(thisRef) }})
 	}
 	thisRef.menus = widgets.NewMenuBar()
 	thisRef.bar = &bar{screen: thisRef}
 	thisRef.bar.SetWidth(ui.Fill(1))
-	thisRef.banner = widgets.NewLabel("Connecting…")
+	thisRef.notice = "Connecting…"
 	thisRef.desk = &desk{screen: thisRef}
 	thisRef.desk.SetWidth(ui.Fill(1))
 	thisRef.desk.SetHeight(ui.Fill(1))
@@ -145,7 +185,7 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef.hints = widgets.NewKeyHints()
 	thisRef.hints.SetCommands(barKeys...)
 	thisRef.hints.SetFixed(true)
-	thisRef.root = ui.Column(ui.Row(thisRef.menus, thisRef.bar), thisRef.banner, thisRef.desk, thisRef.hints)
+	thisRef.root = ui.Column(ui.Row(thisRef.menus, thisRef.bar), thisRef.desk, thisRef.hints)
 	thisRef.buildMenus()
 	app.OnInput(func() { app.Do(thisRef.followFocus) })
 	app.Every(15*time.Second, thisRef.bar.Invalidate) // the clock
@@ -159,20 +199,20 @@ func (thisRef *Screen) buildMenus() {
 	item := func(title, name string) widgets.MenuItem {
 		key := ""
 		for _, each := range commands {
-			if each.name == name {
+			if each.name == name && each.key != "" {
 				key = widgets.KeyLabel(each.key)
 			}
 		}
 		return widgets.MenuItem{Title: title, Keys: key, Run: func() { thisRef.app.RunCommand(name) }}
 	}
 	separator := widgets.MenuItem{Separator: true}
-	thisRef.menus.AddMenu("&Workspace", []widgets.MenuItem{
+	thisRef.menus.AddMenu("Workspace", []widgets.MenuItem{
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
 		item("&Close the workspace", "ws.desk.close"), separator,
 		item("&Previous workspace", "ws.desk.prev"), item("Ne&xt workspace", "ws.desk.next"), separator,
 		item("&Leave (the windows run on)", "ws.leave"),
 	})
-	thisRef.menus.AddMenu("W&indow", []widgets.MenuItem{
+	thisRef.menus.AddMenu("Window", []widgets.MenuItem{
 		item("&New window", "ws.new"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
 		item("&Float or tile", "ws.float"), item("&Move and size", "ws.place"), item("&Zoom", "ws.zoom"),
 		item("M&inimise", "ws.minimise"), separator,
@@ -190,9 +230,9 @@ func (thisRef *Screen) buildMenus() {
 		layouts = append(layouts, widgets.MenuItem{Title: each.title, Run: func() { thisRef.setLayout(chosen) }})
 	}
 	layouts = append(layouts, separator, item("&Next layout", "ws.layout"))
-	thisRef.menus.AddMenu("&Layout", layouts)
-	thisRef.menus.AddMenu("&Help", []widgets.MenuItem{item("&Commands", "ws.commands"),
-		{Title: "&Keys", Run: thisRef.showKeys}})
+	thisRef.menus.AddMenu("Layout", layouts)
+	thisRef.menus.AddMenu("Help", []widgets.MenuItem{item("&Commands", "ws.commands"),
+		item("&Keys", "ws.keys")})
 }
 
 // SetConnected is the daemon's connection coming (true) or going. Run on
@@ -200,6 +240,7 @@ func (thisRef *Screen) buildMenus() {
 func (thisRef *Screen) SetConnected(up bool) {
 	thisRef.connected = up
 	thisRef.showBanner()
+	thisRef.openFirst()
 }
 
 // SetTerminald is terminald's connection coming (true) or going. Run on
@@ -208,16 +249,23 @@ func (thisRef *Screen) SetTerminald(up bool) {
 	thisRef.terminald = up
 	thisRef.online.Set(up)
 	thisRef.showBanner()
+	thisRef.openFirst()
 }
 
+// showBanner puts the word on a connection gone in the top bar, in place
+// of the windows' names: the desk keeps its size, and the windows theirs.
 func (thisRef *Screen) showBanner() {
 	switch {
+	case thisRef.placing != "":
+		thisRef.notice = "Moving the window: arrows move it, Shift+arrows size it, Enter or Esc ends"
 	case !thisRef.connected:
-		thisRef.banner.SetText("The workspace's daemon is not answering: reconnecting… (the windows run on)")
+		thisRef.notice = "The workspace's daemon is not answering: reconnecting… (the windows run on)"
 	case !thisRef.terminald:
-		thisRef.banner.SetText("terminald is not answering: reconnecting… (the programs run on in it)")
+		thisRef.notice = "terminald is not answering: reconnecting… (the programs run on in it)"
+	default:
+		thisRef.notice = ""
 	}
-	thisRef.banner.SetHidden(thisRef.connected && thisRef.terminald)
+	thisRef.bar.Invalidate()
 }
 
 // SetSessions is terminald's list. Run on the app's goroutine.
@@ -233,17 +281,23 @@ func (thisRef *Screen) SetSessions(list []termapi.Session) {
 func (thisRef *Screen) SetState(state wsapi.State) {
 	thisRef.state = state
 	thisRef.haveState = true
-	if !thisRef.opened && thisRef.terminald {
-		thisRef.opened = true
-		empty := true
-		for _, workspace := range state.Workspaces {
-			empty = empty && len(workspace.Windows) == 0
-		}
-		if empty { // a first start: a shell to begin with
-			thisRef.open(wsapi.Open{})
+	thisRef.openFirst()
+	thisRef.sync()
+}
+
+// openFirst opens a shell on a first start, once the desk and terminald
+// are both there and the desk has no window at all.
+func (thisRef *Screen) openFirst() {
+	if thisRef.opened || !thisRef.haveState || !thisRef.terminald || !thisRef.connected {
+		return
+	}
+	thisRef.opened = true
+	for _, workspace := range thisRef.state.Workspaces {
+		if len(workspace.Windows) > 0 {
+			return
 		}
 	}
-	thisRef.sync()
+	thisRef.open(wsapi.Open{})
 }
 
 // current returns the workspace shown.
@@ -365,6 +419,10 @@ func (thisRef *Screen) followFocus() {
 // F-keys of its commands, and while a window is placed by keys, the keys
 // that place it.
 func (thisRef *Screen) filter(key ui.Key) bool {
+	if keyLog != nil {
+		name, _ := thisRef.app.CommandFor(key)
+		fmt.Fprintf(keyLog, "%s %q action %d: %q\n", key.Key, key.Text, key.Action, name)
+	}
 	code := key.Key
 	code.Action, code.Text = 0, ""
 	if key.Action == input.Release {
@@ -403,10 +461,30 @@ func (thisRef *Screen) focus(id string) {
 	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.Focus(ctx, id) })
 }
 
-// open opens a window, sized as the desk is.
+// open opens a window, its session as large as the window will be: the
+// place the layout gives it, or its floating place, inside its border.
 func (thisRef *Screen) open(request wsapi.Open) {
 	content := thisRef.desk.Content()
-	request.Columns, request.Rows = max(content.Width-2, 20), max(content.Height-2, 5)
+	width, height := content.Width, content.Height
+	if width <= 0 || height <= 0 { // not laid out yet: the screen, but for the bars
+		size := thisRef.app.Size()
+		width, height = size.Width, size.Height-2
+	}
+	rect := request.Rect
+	if !request.Floating && !request.Scratch {
+		workspace := thisRef.current()
+		workspace.Zoomed = false
+		workspace.Windows = append(workspace.Windows, wsapi.Window{ID: "new"})
+		for _, placed := range layout.Desk(workspace, width, height) {
+			if placed.Window.ID == "new" {
+				rect = placed.Rect
+			}
+		}
+	}
+	if rect.Width <= 0 {
+		rect = wsapi.Rect{Width: width, Height: height}
+	}
+	request.Columns, request.Rows = max(rect.Width-2, 10), max(rect.Height-2, 3)
 	thisRef.call(func(ctx context.Context) error { _, err := thisRef.options.Workspaces.Open(ctx, request); return err })
 }
 
@@ -484,7 +562,6 @@ func (thisRef *Screen) setLayout(chosen wsapi.Layout) {
 	thisRef.call(func(ctx context.Context) error {
 		return thisRef.options.Workspaces.Arrange(ctx, wsapi.Arrange{Workspace: workspace.ID, Layout: chosen, Zoomed: workspace.Zoomed})
 	})
-	widgets.Notify(thisRef.app, "Layout: "+string(chosen), widgets.Info)
 }
 
 func (thisRef *Screen) toggleZoom() {
@@ -679,10 +756,14 @@ func (thisRef *Screen) renameWorkspace() {
 
 func (thisRef *Screen) palette() { widgets.OpenCommandPalette(thisRef.app) }
 
+// showKeys lists the screen's keys, as the app has them (its commands'
+// first keys).
 func (thisRef *Screen) showKeys() {
 	var lines []string
-	for _, each := range commands {
-		lines = append(lines, widgets.KeyLabel(each.key)+"  "+each.title)
+	for _, command := range thisRef.app.Commands() {
+		if strings.HasPrefix(command.Name, "ws.") && len(command.Keys) > 0 {
+			lines = append(lines, widgets.KeyLabel(command.Keys[0])+"  "+command.Title)
+		}
 	}
 	thisRef.dialog = widgets.Confirm(thisRef.app, "Keys", strings.Join(lines, "\n"), []string{"Close"},
 		func(int) { thisRef.dialog = nil; thisRef.sync() })
@@ -707,8 +788,7 @@ func (thisRef *Screen) startPlacing() {
 		thisRef.toggleFloat()
 	}
 	thisRef.placing = window.ID
-	thisRef.banner.SetText("Moving the window: arrows move it, Shift+arrows size it, Enter or Esc ends")
-	thisRef.banner.SetHidden(false)
+	thisRef.showBanner()
 }
 
 func (thisRef *Screen) placeKey(key ui.Key) {

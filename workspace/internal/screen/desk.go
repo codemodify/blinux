@@ -200,6 +200,11 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 	}
 	workspace := s.current()
 	put(" │ "+string(workspace.Layout)+" │", theme.Control, barSpan{})
+	if s.notice != "" {
+		put(" "+s.notice, theme.ControlFocused, barSpan{})
+		painter.Text(width-painter.Width(clock), 0, clock, theme.Control)
+		return
+	}
 	for _, window := range workspace.Windows {
 		text := " " + s.label(window) + " "
 		style := theme.Control

@@ -1,0 +1,390 @@
+#!/usr/bin/env gos
+
+// The Terminal Workspace on a real kernel console, in a virtual machine: the
+// alinux installer image's live system, with terminald and the workspace's two
+// programs copied in. A user logs in on a text console, starts the workspace, and
+// the test drives it by its F-keys, taking a picture of the screen at each step:
+// the first window, typing, a second window, the layouts, a floating window, the
+// scratch window, the menus, the command palette, a second workspace, leaving and
+// coming back to the same desk, and the daemon killed and started again.
+//
+//	../alinux/scripts/gos.sh scripts/qemu-workspace-test.gos --iso ../alinux/build/out/alinux-*.iso \
+//	    --bin <folder with terminald, terminal-workspace-environment(d)> --out build/workspace
+//
+// Needs KVM; one VM, 2 GiB of memory.
+
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../../alinux/tests/vm"
+)
+
+var (
+	iso         = flag.String("iso", "", "the alinux installer image")
+	bin         = flag.String("bin", "", "a folder with terminald, terminal-workspace-environment and terminal-workspace-environmentd")
+	out         = flag.String("out", "", "a new folder")
+	bootTimeout = flag.Duration("boot-timeout", 420*time.Second, "")
+	keep        = flag.Bool("keep", false, "leave the VM running, also after a failure")
+)
+
+const user = "ws"
+
+func main() {
+	flag.Parse()
+	if *iso == "" || *out == "" || *bin == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	script, _ := filepath.Abs(os.Args[0])
+	alinux := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(script))), "alinux")
+	machine, err := vm.New(*out, alinux)
+	if err != nil {
+		fail(err)
+	}
+	t := &test{vm: machine, out: machine.Out}
+	err = t.run()
+	t.keepLogs()
+	if !*keep {
+		machine.Stop()
+	}
+	if err != nil {
+		fail(err)
+	}
+	note("passed; the pictures are in " + machine.Out)
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "workspace-test:", err)
+	os.Exit(1)
+}
+
+func note(text string) { fmt.Println("workspace-test:", text) }
+
+type test struct {
+	vm    *vm.VM
+	out   string
+	shots int
+}
+
+func (t *test) guest(script string) (string, error) { return t.vm.Guest(script, nil, 2*time.Minute) }
+
+// shot waits a moment for the screen to settle, then keeps a picture of it and
+// its text (the console's /dev/vcs3, a line per row).
+func (t *test) shot(name string) error {
+	time.Sleep(1500 * time.Millisecond)
+	t.shots++
+	path := filepath.Join(t.out, fmt.Sprintf("%02d-%s", t.shots, name))
+	note("picture " + filepath.Base(path))
+	if text, err := t.text(); err == nil {
+		os.WriteFile(path+".txt", []byte(text), 0o644)
+	}
+	return t.vm.Screenshot(path + ".png")
+}
+
+// text is what the third console shows, a line per row.
+func (t *test) text() (string, error) {
+	return t.guest("fold -w \"$(stty -F /dev/tty3 size | cut -d' ' -f2)\" /dev/vcs3")
+}
+
+// shows checks the console shows text, and reports what it shows when not.
+func (t *test) shows(what, text string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		screen, err := t.text()
+		if err == nil && strings.Contains(screen, text) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the console does not show %s (%q):\n%s", what, text, screen)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+
+
+// keys presses each key in turn ("f2", "shift+f2").
+func (t *test) keys(names ...string) error {
+	for _, name := range names {
+		if err := t.vm.Keys(strings.Split(name, "+")...); err != nil {
+			return err
+		}
+		time.Sleep(400 * time.Millisecond)
+	}
+	return nil
+}
+
+// until waits for a guest script to succeed.
+func (t *test) until(what, script string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		if _, err := t.guest(script); err == nil {
+			return nil
+		} else if time.Now().After(deadline) {
+			return fmt.Errorf("waited for %s: %v", what, err)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// desk is the daemon's saved desk.
+func (t *test) desk() (string, error) {
+	return t.guest("cat /home/" + user + "/.data/terminal-workspace-environment/desk.json")
+}
+
+func (t *test) run() error {
+	secret := make([]byte, 12)
+	rand.Read(secret)
+	password := base64.RawURLEncoding.EncodeToString(secret)
+
+	note("start the live system")
+	if err := t.vm.Create(*iso, "8G", "2G", 2); err != nil {
+		return err
+	}
+	if err := t.vm.Wait(*bootTimeout); err != nil {
+		return err
+	}
+	if err := t.shot("booted"); err != nil {
+		return err
+	}
+	for _, name := range []string{"terminald", "terminal-workspace-environment", "terminal-workspace-environmentd"} {
+		if err := t.vm.Upload(filepath.Join(*bin, name), "/usr/local/bin/"+name); err != nil {
+			return err
+		}
+	}
+	if _, err := t.guest("chmod 755 /usr/local/bin/terminal* && useradd -m -s /bin/bash " + user +
+		" && echo '" + user + ":" + password + "' | chpasswd"); err != nil {
+		return err
+	}
+
+	note("log in on the third console")
+	if _, err := t.guest("chvt 3"); err != nil {
+		return err
+	}
+	if err := t.until("a login prompt on tty3", "pgrep -t tty3 agetty || pgrep -t tty3 login", 30*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if err := t.vm.Type(user + "\n"); err != nil {
+		return err
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if err := t.vm.Type(password + "\n"); err != nil {
+		return err
+	}
+	if err := t.until("the shell", "pgrep -u "+user+" -t tty3 bash", 30*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("logged-in"); err != nil {
+		return err
+	}
+
+	note("start the workspace: a first window")
+	if err := t.vm.Type("TERMINAL_WORKSPACE_KEYLOG=/tmp/keys.log terminal-workspace-environment\n"); err != nil {
+		return err
+	}
+	if err := t.until("the daemon and terminald", "pgrep -u "+user+" -f '[t]erminal-workspace-environmentd$' && pgrep -u "+user+" -x terminald", 30*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("a first window with a shell", "$ ", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("first-window"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo hello from the $((6*7)) workspace\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the shell's answer", "hello from the 42 workspace", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("typed"); err != nil {
+		return err
+	}
+
+	note("a second window; the layouts")
+	if err := t.keys("f2"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("ls /\n"); err != nil {
+		return err
+	}
+	if err := t.shot("two-windows-main"); err != nil {
+		return err
+	}
+	if err := t.keys("f2"); err != nil {
+		return err
+	}
+	if err := t.shot("three-windows-main"); err != nil {
+		return err
+	}
+	for _, layout := range []string{"columns", "rows", "grid"} {
+		if err := t.keys("f5"); err != nil {
+			return err
+		}
+		if err := t.shot("layout-" + layout); err != nil {
+			return err
+		}
+	}
+	if err := t.keys("f5", "f7"); err != nil { // back to main; zoom
+		return err
+	}
+	if err := t.shot("zoomed"); err != nil {
+		return err
+	}
+	if err := t.keys("f7", "f6"); err != nil { // unzoom; float
+		return err
+	}
+	if err := t.shot("floating"); err != nil {
+		return err
+	}
+	if err := t.keys("shift+f5", "left", "left", "left", "left", "up", "up", "shift+right", "shift+right", "ret"); err != nil {
+		return err
+	}
+	if err := t.shot("floating-moved"); err != nil {
+		return err
+	}
+	if screen, err := t.text(); err != nil {
+		return err
+	} else if code := regexp.MustCompile(`\[[0-9]+~|[A-D]~`).FindString(screen); code != "" {
+		return fmt.Errorf("a key's code was typed into a shell (%q):\n%s", code, screen)
+	}
+
+	note("the scratch window, the menus, the palette")
+	if err := t.keys("f10"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("date\n"); err != nil {
+		return err
+	}
+	if err := t.shot("scratch"); err != nil {
+		return err
+	}
+	if err := t.keys("f10"); err != nil {
+		return err
+	}
+	if err := t.keys("f9"); err != nil {
+		return err
+	}
+	if err := t.shot("menu-workspace"); err != nil {
+		return err
+	}
+	if err := t.keys("right"); err != nil {
+		return err
+	}
+	if err := t.shot("menu-window"); err != nil {
+		return err
+	}
+	if err := t.keys("esc", "esc", "f1"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("lay"); err != nil {
+		return err
+	}
+	if err := t.shot("palette"); err != nil {
+		return err
+	}
+	if err := t.keys("esc"); err != nil {
+		return err
+	}
+	if err := t.shot("palette-closed"); err != nil {
+		return err
+	}
+
+	note("a second workspace")
+	if err := t.keys("shift+f2"); err != nil {
+		return err
+	}
+	if err := t.shows("the second workspace", "[2]", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("workspace-2-empty"); err != nil {
+		return err
+	}
+	if err := t.keys("f2"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("top\n"); err != nil {
+		return err
+	}
+	if err := t.shot("workspace-2-top"); err != nil {
+		return err
+	}
+	if err := t.keys("f11"); err != nil {
+		return err
+	}
+	if err := t.shows("the first workspace again", "[1]", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("workspace-1-again"); err != nil {
+		return err
+	}
+	before, err := t.desk()
+	if err != nil {
+		return fmt.Errorf("the desk was not saved: %v", err)
+	}
+
+	note("leave, and come back to the same desk")
+	if err := t.keys("shift+f8"); err != nil {
+		return err
+	}
+	if err := t.shot("left"); err != nil {
+		return err
+	}
+	if _, err := t.guest("pgrep -u " + user + " -x top"); err != nil {
+		return fmt.Errorf("top did not run on after leaving: %v", err)
+	}
+	if err := t.vm.Type("terminal-workspace-environment\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the desk come back", "hello from the 42 workspace", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("back"); err != nil {
+		return err
+	}
+
+	note("the daemon killed: the screen waits, the daemon comes back with the desk")
+	if _, err := t.guest("pkill -u " + user + " -f '[t]erminal-workspace-environmentd$'"); err != nil {
+		return err
+	}
+	if err := t.shot("daemon-gone"); err != nil {
+		return err
+	}
+	if err := t.until("the daemon started again", "pgrep -u "+user+" -f '[t]erminal-workspace-environmentd$'", 60*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(2 * time.Second)
+	if err := t.shot("daemon-back"); err != nil {
+		return err
+	}
+	after, err := t.desk()
+	if err != nil {
+		return err
+	}
+	if strings.Count(after, `"session"`) != strings.Count(before, `"session"`) {
+		return fmt.Errorf("the desk changed across the daemon's restart:\n%s\n%s", before, after)
+	}
+	os.WriteFile(filepath.Join(t.out, "desk.json"), []byte(after), 0o644)
+	return nil
+}
+
+// keepLogs keeps the daemons' logs in the output folder.
+func (t *test) keepLogs() {
+	keys, _ := t.guest("cat /tmp/keys.log")
+	os.WriteFile(filepath.Join(t.out, "keys.log"), []byte(keys), 0o644)
+	profile, _ := t.guest("grep -rl Welcome /etc/profile /etc/profile.d /etc/bash.bashrc 2>/dev/null")
+	os.WriteFile(filepath.Join(t.out, "welcome.txt"), []byte(profile), 0o644)
+	logs, _ := t.guest("ls -la /home/" + user + "/.data/*/ /home/" + user + "/.data/*/logs/; tail -n 60 /home/" + user + "/.data/*/logs/*")
+	os.WriteFile(filepath.Join(t.out, "daemons.log"), []byte(logs), 0o644)
+}

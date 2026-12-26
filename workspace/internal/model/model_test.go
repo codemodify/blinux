@@ -235,3 +235,26 @@ func TestOneScratch(t *testing.T) {
 		t.Fatalf("%d scratch windows", count)
 	}
 }
+
+// flaky is terminald not connected yet: its first opens fail.
+type flaky struct {
+	*fake
+	failures int
+}
+
+func (thisRef *flaky) Open(ctx context.Context, request termapi.OpenRequest) (termapi.Session, error) {
+	if thisRef.failures > 0 {
+		thisRef.failures--
+		return termapi.Session{}, fmt.Errorf("not connected")
+	}
+	return thisRef.fake.Open(ctx, request)
+}
+
+func TestOpenWaitsForTerminald(t *testing.T) {
+	terminald := &flaky{fake: &fake{}, failures: 3}
+	model := New(Options{Sessions: terminald})
+	window, err := model.Open(ctx, wsapi.Open{})
+	if err != nil || window.Session == "" {
+		t.Fatalf("open while terminald was coming: %v %+v", err, window)
+	}
+}

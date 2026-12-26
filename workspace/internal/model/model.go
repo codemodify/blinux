@@ -247,7 +247,7 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 	thisRef.lock.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	session, err := thisRef.options.Sessions.Open(ctx, termapi.OpenRequest{Command: request.Command,
+	session, err := thisRef.openSession(ctx, termapi.OpenRequest{Command: request.Command,
 		Folder: request.Folder, Name: request.Name, Columns: request.Columns, Rows: request.Rows})
 	if err != nil {
 		return wsapi.Window{}, fmt.Errorf("terminald: %w", err)
@@ -273,6 +273,24 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 	thisRef.state.Current = workspace.ID
 	thisRef.changed()
 	return window, nil
+}
+
+// openSession opens a session at terminald, trying again until ctx ends
+// while terminald does not answer: as the daemon starts, a screen asks for
+// a first window before terminald is connected.
+func (thisRef *Model) openSession(ctx context.Context, request termapi.OpenRequest) (termapi.Session, error) {
+	for {
+		session, err := thisRef.options.Sessions.Open(ctx, request)
+		if err == nil {
+			return session, nil
+		}
+		thisRef.options.Errorf("opening a session: %v (trying again)", err)
+		select {
+		case <-ctx.Done():
+			return termapi.Session{}, err
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 // Close closes a window and its session.
@@ -497,7 +515,7 @@ func (thisRef *Model) renew(id string, old termapi.Session, known bool) {
 	if len(old.Command) > 0 {
 		request.Command = old.Command
 	}
-	session, err := thisRef.options.Sessions.Open(ctx, request)
+	session, err := thisRef.openSession(ctx, request)
 	if err != nil {
 		thisRef.options.Errorf("opening window %s again: %v", id, err)
 		return
