@@ -124,7 +124,20 @@ func (t *test) shows(what, text string, timeout time.Duration) error {
 	}
 }
 
-
+// hides checks the console stops showing text.
+func (t *test) hides(what, text string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		screen, err := t.text()
+		if err == nil && !strings.Contains(screen, text) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the console still shows %s (%q):\n%s", what, text, screen)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
 
 // keys presses each key in turn ("f2", "shift+f2").
 func (t *test) keys(names ...string) error {
@@ -485,6 +498,57 @@ func (t *test) run() error {
 		return err
 	}
 	if err := t.shows("the windows again", "launched-from-the-list", 10*time.Second); err != nil {
+		return err
+	}
+
+	note("the workspace's own settings: the page, dark colours, then a hand edit of its file applied at once")
+	config := "/home/" + user + "/.config/terminal-workspace-environment"
+	if err := t.command("settings"); err != nil {
+		return err
+	}
+	if err := t.shows("the settings page", "Start it at login", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("settings"); err != nil {
+		return err
+	}
+	if err := t.keys("tab"); err != nil { // the start at login, then the colours
+		return err
+	}
+	if err := t.vm.Type("d"); err != nil {
+		return err
+	}
+	if err := t.until("the colours' file", "grep -q '^base = dark' "+config+"/theme", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("settings-dark"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("t"); err != nil { // the terminal's own colours again
+		return err
+	}
+	if err := t.until("the colours' file again", "grep -q '^base = ansi' "+config+"/theme", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("esc"); err != nil {
+		return err
+	}
+	if err := t.hides("the settings page", "Start it at login", 10*time.Second); err != nil {
+		return err
+	}
+	if _, err := t.guest("printf '{\"hideKeys\": true}\\n' > " + config + "/settings.json && chown " + user + ": " + config + "/settings.json"); err != nil {
+		return err
+	}
+	if err := t.hides("the keys' line, hidden by hand", "F2New", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("keys-hidden-by-hand"); err != nil {
+		return err
+	}
+	if _, err := t.guest("rm " + config + "/settings.json"); err != nil {
+		return err
+	}
+	if err := t.shows("the keys' line again", "F2New", 10*time.Second); err != nil {
 		return err
 	}
 

@@ -17,6 +17,7 @@ import (
 	"github.com/codemodify/blinux/workspace/internal/projects"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/termapi"
+	ui "goframework.io/terminal-ui"
 	"goframework.io/terminal-ui/uitest"
 )
 
@@ -39,6 +40,17 @@ func start(t *testing.T) *fixture {
 // startWith starts the fixture on a desk with these projects.
 func startWith(t *testing.T, store *projects.Store) *fixture {
 	t.Helper()
+	return startFull(t, store, "")
+}
+
+// startWithConfig starts the fixture with this configuration folder.
+func startWithConfig(t *testing.T, config string) *fixture {
+	t.Helper()
+	return startFull(t, nil, config)
+}
+
+func startFull(t *testing.T, store *projects.Store, config string) *fixture {
+	t.Helper()
 	f := &fixture{t: t, terminald: faketerm.New()}
 	f.driver = uitest.NewDriver(t, uitest.Size(120, 32), uitest.Unchecked())
 	f.desk = model.New(model.Options{Sessions: f.terminald, Projects: store,
@@ -57,7 +69,7 @@ func startWith(t *testing.T, store *projects.Store) *fixture {
 			}
 		})
 	}
-	f.screen = New(f.driver.App, Options{Workspaces: f.desk, Sessions: f.terminald, Leave: func() { f.left = true },
+	f.screen = New(f.driver.App, Options{Workspaces: f.desk, Sessions: f.terminald, Leave: func() { f.left = true }, Config: config,
 		Apps: func() []apps.App {
 			return []apps.App{{ID: "htop", Name: "Htop", Comment: "Processes", Command: []string{"htop"}},
 				{ID: "system-config-tui", Name: "Settings", Command: []string{"system-config-tui"}}}
@@ -339,7 +351,7 @@ func TestProgramsActionsAndNotices(t *testing.T) {
 	var lock sync.Mutex
 	f.desk.SetChosen(func(c wsapi.Chosen) { lock.Lock(); chosen = append(chosen, c); lock.Unlock() })
 	programs := f.desk.Programs()
-	if err := programs.SetActions(context.Background(), wsapi.Actions{Window: window.ID,
+	if _, err := programs.SetActions(context.Background(), wsapi.Actions{Window: window.ID,
 		Actions: []wsapi.Action{{ID: "fetch", Title: "Fetch the mail"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -398,4 +410,34 @@ func TestHome(t *testing.T) {
 	if len(state.Tiles) != 0 {
 		t.Fatalf("the closed window's tile is kept: %+v", state.Tiles)
 	}
+}
+
+// TestSettings: the page sets the colours' file, the start at login and the
+// daemon's settings, each at once; the bar and the keys' line follow.
+func TestSettings(t *testing.T) {
+	config := t.TempDir()
+	f := startWithConfig(t, config)
+	f.wait("a first window", f.has("session t1"))
+	f.wait("the clock", func() bool { return strings.Contains(f.driver.Lines()[0], time.Now().Format("15:")) })
+	f.driver.App.RunCommand("ws.settings")
+	f.wait("the page", func() bool { return f.has("Settings")() && f.has("Start it at login")() && f.has("Projects under")() })
+	f.driver.Press("space") // the start at login: on
+	f.wait("the start at login on", func() bool { _, err := os.Stat(filepath.Join(config, "at-login")); return err == nil })
+	f.driver.Press("tab")
+	f.driver.Type("d") // Colours: Dark
+	f.wait("the colours' file", func() bool {
+		text, _ := os.ReadFile(filepath.Join(config, wsapi.ThemeFile))
+		return strings.Contains(string(text), "base = dark")
+	})
+	f.wait("dark colours", func() bool { return f.driver.App.Theme().Text.Background != ui.ANSITheme().Text.Background })
+	f.screen.setSettings(func(s *wsapi.Settings) { s.HideKeys, s.HideClock = true, true })
+	f.wait("the daemon's settings", func() bool {
+		state, _ := f.desk.Get(context.Background())
+		return state.Settings.HideKeys && state.Settings.HideClock
+	})
+	f.driver.Press("escape")
+	f.wait("the keys' line and the clock gone", func() bool {
+		lines := f.driver.Lines()
+		return !strings.Contains(lines[len(lines)-1], "Commands") && !strings.Contains(lines[0], time.Now().Format("15:"))
+	})
 }

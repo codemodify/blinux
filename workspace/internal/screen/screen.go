@@ -49,6 +49,9 @@ type Options struct {
 	// Status is system-config's program, followed for the top bar's
 	// battery, network, sound and update; "": none shown (tests).
 	Status string
+	// Config is the workspace's configuration folder: its colours' file
+	// (followed), the start at login; "": none (tests).
+	Config string
 }
 
 // Screen is the workspace's screen.
@@ -64,6 +67,7 @@ type Screen struct {
 	opened    bool                       // the first window of an empty desk was asked for
 
 	root   *ui.Flex
+	top    *ui.Flex // the menus and the bar
 	menus  *widgets.MenuBar
 	bar    *bar
 	notice string // a word the top bar shows in place of the windows: a connection gone, keys placing a window
@@ -138,6 +142,7 @@ var commands = []command{
 	{"ws.layout.save", "Save the layout…", "", (*Screen).saveLayout},
 	{"ws.layout.open", "Open a saved layout…", "", (*Screen).pickLayout},
 	{"ws.home", "Home", "", (*Screen).toggleHome},
+	{"ws.settings", "Settings…", "", (*Screen).showSettings},
 }
 
 // keyLog is where every key a window's view is given is written, with
@@ -221,10 +226,12 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef.hints = widgets.NewKeyHints()
 	thisRef.hints.SetCommands(barKeys...)
 	thisRef.hints.SetFixed(true)
-	thisRef.root = ui.Column(ui.Row(thisRef.menus, thisRef.bar), thisRef.desk, thisRef.hints)
+	thisRef.top = ui.Row(thisRef.menus, thisRef.bar)
+	thisRef.root = ui.Column(thisRef.top, thisRef.desk, thisRef.hints)
 	thisRef.buildMenus()
 	app.OnInput(func() { app.Do(thisRef.followFocus) })
 	app.Every(15*time.Second, thisRef.bar.Invalidate) // the clock
+	thisRef.followColours()
 	thisRef.stopStatus = func() {}
 	if options.Status != "" {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -268,7 +275,7 @@ func (thisRef *Screen) buildMenus() {
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
 		item("&Close the workspace", "ws.desk.close"), separator,
 		item("&Previous workspace", "ws.desk.prev"), item("Ne&xt workspace", "ws.desk.next"), separator,
-		item("&Leave (the windows run on)", "ws.leave"),
+		item("Se&ttings…", "ws.settings"), item("&Leave (the windows run on)", "ws.leave"),
 	})
 	thisRef.menus.AddMenu("&Window", []widgets.MenuItem{
 		item("&New window", "ws.new"), item("Open an &app…", "ws.launch"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
@@ -341,6 +348,7 @@ func (thisRef *Screen) SetState(state wsapi.State) {
 	thisRef.state = state
 	thisRef.haveState = true
 	thisRef.showNotices(first)
+	thisRef.showKeysLine()
 	thisRef.openFirst()
 	thisRef.sync()
 	thisRef.syncActions()

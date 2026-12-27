@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.3.0"
+const Version = "1.4.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -146,6 +146,32 @@ type State struct {
 	// Tiles are the programs' tiles on the home screen, in the order they
 	// came.
 	Tiles []Tile `json:"tiles,omitempty"`
+	// Settings are the workspace's own (Workspace ▸ Settings), kept in
+	// SettingsFile in its configuration folder.
+	Settings Settings `json:"settings"`
+}
+
+// SettingsFile is the workspace's settings' file in its configuration
+// folder (~/.config/terminal-workspace-environment): JSON, Settings; the
+// daemon follows its changes, made by hand too. ThemeFile is its colours,
+// a terminal-ui theme as text, which each screen follows.
+const (
+	SettingsFile = "settings.json"
+	ThemeFile    = "theme"
+)
+
+// Settings are the workspace's own, each one's zero the default.
+type Settings struct {
+	// Layout is a new workspace's; "": main.
+	Layout Layout `json:"layout,omitempty"`
+	// ProjectFolders are where projects are looked for; none: the home
+	// folder (or the daemon's configuration's projectFolders).
+	ProjectFolders []string `json:"projectFolders,omitempty"`
+	// HideMachine leaves the battery, network, sound and update off the
+	// top bar; HideClock the clock; HideKeys the keys' line at the bottom.
+	HideMachine bool `json:"hideMachine,omitempty"`
+	HideClock   bool `json:"hideClock,omitempty"`
+	HideKeys    bool `json:"hideKeys,omitempty"`
 }
 
 // Workspace returns the workspace with this ID.
@@ -325,6 +351,9 @@ type Workspaces interface {
 	// Choose runs a window's action: its program is told through
 	// ChosenState.
 	Choose(ctx context.Context, choice Choice) error
+	// SetSettings changes the workspace's settings; they apply at once,
+	// on every screen, and are kept.
+	SetSettings(ctx context.Context, settings Settings) error
 }
 
 // Choice is an action of a window, chosen.

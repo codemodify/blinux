@@ -30,8 +30,10 @@ func init() {
 	)
 }
 
-func (thisRef programsStub) SetActions(ctx context.Context, in Actions) error {
-	return thisRef.caller.Invoke(ctx, programsAPI+".SetActions", in, nil)
+func (thisRef programsStub) SetActions(ctx context.Context, in Actions) (int64, error) {
+	var out int64
+	err := thisRef.caller.Invoke(ctx, programsAPI+".SetActions", in, &out)
+	return out, err
 }
 
 func (thisRef programsStub) Notify(ctx context.Context, in Notice) error {

@@ -47,6 +47,7 @@ type Options struct {
 // Store is the projects and layouts.
 type Store struct {
 	options Options
+	roots   []string // Options.Roots, or the settings' (SetRoots)
 	lock    sync.Mutex
 	kept    kept
 	loaded  bool
@@ -85,7 +86,33 @@ func New(options Options) *Store {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
-	return &Store{options: options}
+	return &Store{options: options, roots: options.Roots}
+}
+
+// SetRoots sets the folders projects are looked for under, as the
+// settings name them ("~/src" under Home, a relative one too); none:
+// Options.Roots again.
+func (thisRef *Store) SetRoots(folders []string) {
+	roots := thisRef.options.Roots
+	if len(folders) > 0 {
+		roots = nil
+		for _, folder := range folders {
+			switch {
+			case folder == "~":
+				folder = thisRef.options.Home
+			case strings.HasPrefix(folder, "~/"):
+				folder = filepath.Join(thisRef.options.Home, folder[2:])
+			case !filepath.IsAbs(folder):
+				folder = filepath.Join(thisRef.options.Home, folder)
+			}
+			roots = append(roots, filepath.Clean(folder))
+		}
+	}
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	if !slices.Equal(roots, thisRef.roots) {
+		thisRef.roots, thisRef.found, thisRef.when = roots, nil, time.Time{}
+	}
 }
 
 // load reads the state file once; with the lock held.
@@ -272,7 +299,10 @@ func (thisRef *Store) search(ctx context.Context) []string {
 			walk(filepath.Join(folder, entry.Name), depth+1)
 		}
 	}
-	for _, root := range thisRef.options.Roots {
+	thisRef.lock.Lock()
+	roots := thisRef.roots
+	thisRef.lock.Unlock()
+	for _, root := range roots {
 		walk(root, 0)
 	}
 	return found

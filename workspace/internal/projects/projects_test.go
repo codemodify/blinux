@@ -144,3 +144,26 @@ func TestWriteProjectTrustsIt(t *testing.T) {
 		t.Fatal("a file the user saved asks again")
 	}
 }
+
+// TestSetRoots: the settings' folders, under the home folder, are searched
+// at once in place of the home folder; none: the home folder again.
+func TestSetRoots(t *testing.T) {
+	store, home, _ := newStore(t)
+	write(t, filepath.Join(home, "src", "beta", ".git", "HEAD"), "ref")
+	write(t, filepath.Join(home, "work", "gamma", ".git", "HEAD"), "ref")
+	if got := names(store.List(context.Background(), nil)); !slices.Equal(got, []string{"beta", "gamma"}) {
+		t.Fatalf("under home: %q", got)
+	}
+	store.SetRoots([]string{"~/work"})
+	if got := names(store.List(context.Background(), nil)); !slices.Equal(got, []string{"gamma"}) {
+		t.Fatalf("under ~/work: %q", got)
+	}
+	store.SetRoots([]string{"src"})
+	if got := names(store.List(context.Background(), nil)); !slices.Equal(got, []string{"beta"}) {
+		t.Fatalf("under src: %q", got)
+	}
+	store.SetRoots(nil)
+	if got := names(store.List(context.Background(), nil)); len(got) != 2 {
+		t.Fatalf("home again: %q", got)
+	}
+}

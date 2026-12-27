@@ -15,4 +15,5 @@ require (
 	goframework.io/vfs v0.0.7
 	goframework.io/vfs-source-disk v0.0.7
 	goframework.io/vfs-statefile v0.0.7
+	goframework.io/vfs-watch v0.0.7
 )

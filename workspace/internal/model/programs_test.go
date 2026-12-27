@@ -24,7 +24,7 @@ func TestPrograms(t *testing.T) {
 	programs := model.Programs()
 
 	// actions: set, checked, chosen
-	if err := programs.SetActions(ctx, wsapi.Actions{Window: window.ID, Actions: []wsapi.Action{
+	if _, err := programs.SetActions(ctx, wsapi.Actions{Window: window.ID, Actions: []wsapi.Action{
 		{ID: "new", Title: "New   mail\n"}, {ID: "next", Title: "Next"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +34,11 @@ func TestPrograms(t *testing.T) {
 		t.Fatalf("%+v", got.Actions)
 	}
 	for _, bad := range [][]wsapi.Action{{{ID: "", Title: "x"}}, {{ID: "a", Title: " "}}, {{ID: "a", Title: "x"}, {ID: "a", Title: "y"}}} {
-		if err := programs.SetActions(ctx, wsapi.Actions{Window: window.ID, Actions: bad}); err == nil {
+		if _, err := programs.SetActions(ctx, wsapi.Actions{Window: window.ID, Actions: bad}); err == nil {
 			t.Errorf("%+v taken", bad)
 		}
 	}
-	if err := programs.SetActions(ctx, wsapi.Actions{Window: "none", Actions: nil}); err == nil {
+	if _, err := programs.SetActions(ctx, wsapi.Actions{Window: "none", Actions: nil}); err == nil {
 		t.Error("a window that is not there")
 	}
 	if err := model.Choose(ctx, wsapi.Choice{Window: window.ID, Action: "next"}); err != nil {
@@ -126,5 +126,33 @@ func TestTiles(t *testing.T) {
 	model.Close(ctx, window.ID)
 	if got := tiles(); len(got) != 0 {
 		t.Fatalf("the closed window's tile is kept: %+v", got)
+	}
+}
+
+// TestSettings: settings checked, kept once, applied to a new workspace.
+func TestSettings(t *testing.T) {
+	model, _, _ := newModel(t, wsapi.State{})
+	var saved []wsapi.Settings
+	model.options.SaveSettings = func(settings wsapi.Settings) error { saved = append(saved, settings); return nil }
+	if err := model.SetSettings(ctx, wsapi.Settings{Layout: "spiral"}); err == nil {
+		t.Fatal("an unknown layout was taken")
+	}
+	settings := wsapi.Settings{Layout: wsapi.Grid, HideClock: true, ProjectFolders: []string{" ~/src ", "", "~/src", "work"}}
+	if err := model.SetSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	model.SetSettings(ctx, settings) // the same: not saved again
+	if len(saved) != 1 || !slices.Equal(saved[0].ProjectFolders, []string{"~/src", "work"}) {
+		t.Fatalf("saved %+v", saved)
+	}
+	workspace, _ := model.AddWorkspace(ctx, wsapi.NewWorkspace{})
+	if workspace.Layout != wsapi.Grid {
+		t.Fatalf("a new workspace's layout: %q", workspace.Layout)
+	}
+	// from the file, by hand: what does not hold is left out, nothing saved
+	model.UseSettings(wsapi.Settings{Layout: "spiral", HideKeys: true})
+	state, _ := model.Get(ctx)
+	if state.Settings.Layout != "" || !state.Settings.HideKeys || len(saved) != 1 {
+		t.Fatalf("used %+v; saved %d", state.Settings, len(saved))
 	}
 }

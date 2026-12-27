@@ -43,8 +43,7 @@ type Workspace struct {
 	run     func(id string) // the program's, for its actions
 	actions []wsapi.Action  // set again at each connection
 	tile    *wsapi.Tile     // set again at each connection
-	seen    int64           // the last choice seen
-	started bool            // the first state came
+	seen    int64           // the last choice seen, or counted when the actions were offered
 }
 
 // FromEnv connects to the workspace this program's window is in, named by
@@ -72,9 +71,7 @@ func Connect(address, window, name, version string) (*Workspace, error) {
 				go thisRef.call(func(ctx context.Context) error { return thisRef.api.SetTile(ctx, *tile) })
 			}
 			if actions != nil { // a daemon started again has forgotten them
-				go thisRef.call(func(ctx context.Context) error {
-					return thisRef.api.SetActions(ctx, wsapi.Actions{Window: thisRef.window, Actions: actions})
-				})
+				go thisRef.sendActions(actions)
 			}
 			<-ctx.Done()
 		},
@@ -101,14 +98,12 @@ func (thisRef *Workspace) Window() string { return thisRef.window }
 // chosen runs the program's action when the choice is new and its own.
 func (thisRef *Workspace) chosen(chosen wsapi.Chosen) {
 	thisRef.lock.Lock()
-	first := !thisRef.started
-	thisRef.started = true
 	fresh := chosen.Count > thisRef.seen
 	thisRef.seen = max(thisRef.seen, chosen.Count)
 	run := thisRef.run
 	thisRef.lock.Unlock()
-	if first || !fresh || chosen.Window != thisRef.window || run == nil {
-		return // the first state is one chosen before this program connected
+	if !fresh || chosen.Window != thisRef.window || run == nil {
+		return
 	}
 	run(chosen.Action)
 }
@@ -127,13 +122,25 @@ func (thisRef *Workspace) SetActions(actions []wsapi.Action, run func(id string)
 	thisRef.actions = append([]wsapi.Action{}, actions...)
 	thisRef.run = run
 	thisRef.lock.Unlock()
-	err := thisRef.call(func(ctx context.Context) error {
-		return thisRef.api.SetActions(ctx, wsapi.Actions{Window: thisRef.window, Actions: actions})
-	})
+	err := thisRef.sendActions(actions)
 	if errors.Is(err, client.ErrNotSent) {
 		return nil // sent at the next connection
 	}
 	return err
+}
+
+// sendActions offers the actions; the choices counted so far are not this
+// program's (chosen before it offered them).
+func (thisRef *Workspace) sendActions(actions []wsapi.Action) error {
+	return thisRef.call(func(ctx context.Context) error {
+		count, err := thisRef.api.SetActions(ctx, wsapi.Actions{Window: thisRef.window, Actions: actions})
+		if err == nil {
+			thisRef.lock.Lock()
+			thisRef.seen = max(thisRef.seen, count)
+			thisRef.lock.Unlock()
+		}
+		return err
+	})
 }
 
 // Notify shows a notice on the workspace's screen.

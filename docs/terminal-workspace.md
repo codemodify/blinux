@@ -230,8 +230,41 @@ opened again, and the tiles sharing their borders on the kernel console.
   script's tile on the home screen, the empty workspace's home screen, Escape
   back to the windows).
 
-With the home screen, every point of step 2 is built. The workspace's own
-settings page is the next.
+With the home screen, every point of step 2 is built.
+
+- **The workspace's own settings page** (Workspace ▸ Settings; the owner's
+  pick C9: one page, applied at once, hand edits applied live, the colours'
+  editor). On it:
+  - the start at login (the at-login file packaging's profile script reads);
+  - the colours: the terminal's own, dark or light, an accent with the
+    terminal's own, the borders' lines, and "Edit the file…", which opens
+    the colours' file in $VISUAL or $EDITOR in a window. The file is
+    ~/.config/terminal-workspace-environment/theme, a terminal-ui theme as
+    text; the page writes the lines above "# yours" and keeps the person's
+    own after it. Each screen follows it with the framework's
+    App.WatchTheme, so a save in the editor shows at once;
+  - a new workspace's layout;
+  - what the bars show (the machine, the clock, the F-keys' line);
+  - the folders projects are looked for under.
+
+  The last three are the daemon's: kept in settings.json beside the theme,
+  served in the desk's state (wsapi.Settings, SetSettings, wsapi 1.4.0) so
+  every screen shows them at once, and followed with vfs-watch, so a hand
+  edit applies too (a removed file is the defaults).
+  Checked: unit tests (the colours' file, the person's lines kept; the
+  model's settings checked, kept once, used by a new workspace; the
+  projects' folders changed live; the page setting the start at login, the
+  colours, and the bars following) and the console VM test (39 pictures:
+  the page, dark colours and back, the F-keys' line hidden by a hand edit
+  of settings.json and back when it is removed).
+
+Found on the way:
+- wsprog could drop the first action chosen after a program connected:
+  it took the first state it heard as old. SetActions now returns the
+  count of the choices made so far, and only those above it are the
+  program's (wsapi 1.4.0).
+- terminal-ui's ParseTheme keeps the name "ansi" for a file whose base is
+  dark or light and which names no theme: small, and not filed.
 
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same

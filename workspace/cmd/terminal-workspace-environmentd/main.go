@@ -16,6 +16,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -36,6 +37,7 @@ import (
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
 	statefile "goframework.io/vfs-statefile"
+	watch "goframework.io/vfs-watch"
 )
 
 // Version is the release's date (yyyy.mm.dd), set at build.
@@ -151,7 +153,13 @@ func main() {
 					}
 				},
 				Errorf: func(format string, args ...any) { a.Log.Errorf(format, args...) },
+				SaveSettings: func(settings wsapi.Settings) error {
+					return saveSettings(filepath.Join(places.Config, wsapi.SettingsFile), settings)
+				},
 			})
+			if err := followSettings(ctx, places.Config, desk, a.Log.Errorf); err != nil {
+				return err
+			}
 			first, _ := desk.Get(ctx)
 			clients = app.NewClients(app.ClientsConfig{
 				Listen:       config.Listen,
@@ -176,6 +184,58 @@ func main() {
 			return saver.Close(ctx)
 		},
 	}, nil)
+}
+
+// followSettings applies the settings' file now and at each change, made
+// by hand too; a file that is missing or no settings is the defaults.
+func followSettings(ctx context.Context, folder string, desk *model.Model, errorf func(string, ...any)) error {
+	path := filepath.Join(folder, wsapi.SettingsFile)
+	load := func() {
+		var settings wsapi.Settings
+		text, err := disk.ReadFile(path)
+		switch {
+		case errors.Is(err, vfs.ErrNotExist):
+		case err != nil:
+			errorf("the settings: %v", err)
+			return
+		default:
+			if err := json.Unmarshal(text, &settings); err != nil {
+				errorf("the settings in %s: %v (the defaults are used)", path, err)
+				settings = wsapi.Settings{}
+			}
+		}
+		desk.UseSettings(settings)
+	}
+	load()
+	if err := disk.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	fsys, err := disk.Open(folder)
+	if err != nil {
+		return err
+	}
+	watcher, err := watch.Start(ctx, fsys, ".", watch.Only(wsapi.SettingsFile))
+	if err != nil {
+		fsys.Close()
+		return err
+	}
+	go func() {
+		defer fsys.Close()
+		defer watcher.Close()
+		for range watcher.Changes() {
+			load()
+		}
+	}()
+	return nil
+}
+
+// saveSettings writes the settings' file, as a person would read and edit it.
+func saveSettings(path string, settings wsapi.Settings) error {
+	text, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	return disk.WriteFile(path, append(text, '\n'), vfs.Mode(0o600))
 }
 
 func fail(err error) {

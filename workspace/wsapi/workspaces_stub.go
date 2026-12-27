@@ -41,6 +41,7 @@ func init() {
 		protocol.Method{Name: "Projects", Func: Workspaces.Projects},
 		protocol.Method{Name: "RenameWorkspace", Func: Workspaces.RenameWorkspace},
 		protocol.Method{Name: "SaveLayout", Func: Workspaces.SaveLayout},
+		protocol.Method{Name: "SetSettings", Func: Workspaces.SetSettings},
 		protocol.Method{Name: "Show", Func: Workspaces.Show},
 	)
 }
@@ -135,4 +136,8 @@ func (thisRef workspacesStub) LoadLayout(ctx context.Context, in string) (Worksp
 
 func (thisRef workspacesStub) Choose(ctx context.Context, in Choice) error {
 	return thisRef.caller.Invoke(ctx, workspacesAPI+".Choose", in, nil)
+}
+
+func (thisRef workspacesStub) SetSettings(ctx context.Context, in Settings) error {
+	return thisRef.caller.Invoke(ctx, workspacesAPI+".SetSettings", in, nil)
 }

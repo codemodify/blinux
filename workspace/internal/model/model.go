@@ -43,6 +43,9 @@ type Options struct {
 	Address string
 	// Chosen is told each action chosen, to publish as wsapi.ChosenState.
 	Chosen func(wsapi.Chosen)
+	// SaveSettings keeps the settings changed through SetSettings (not
+	// those UseSettings is given: they come from where they are kept).
+	SaveSettings func(wsapi.Settings) error
 }
 
 // Model is the desk.
@@ -144,6 +147,7 @@ func clone(state wsapi.State) wsapi.State {
 	}
 	state.Notices = slices.Clone(state.Notices)
 	state.Tiles = slices.Clone(state.Tiles)
+	state.Settings.ProjectFolders = slices.Clone(state.Settings.ProjectFolders)
 	return state
 }
 
@@ -199,7 +203,7 @@ func (thisRef *Model) AddWorkspace(_ context.Context, request wsapi.NewWorkspace
 	if name == "" {
 		name = strconv.Itoa(len(thisRef.state.Workspaces) + 1)
 	}
-	workspace := wsapi.Workspace{ID: newID("s"), Name: name, Layout: wsapi.Main}
+	workspace := wsapi.Workspace{ID: newID("s"), Name: name, Layout: thisRef.newLayout()}
 	thisRef.state.Workspaces = append(thisRef.state.Workspaces, workspace)
 	thisRef.state.Current = workspace.ID
 	thisRef.changed()

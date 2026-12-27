@@ -30,7 +30,7 @@ func (thisRef *Model) Apply(ctx context.Context, file layoutfile.File, base, fol
 	}
 	chosen := file.Layout
 	if chosen == "" {
-		chosen = wsapi.Main
+		chosen = thisRef.newLayout()
 	}
 	id := newID("s")
 	thisRef.state.Workspaces = append(thisRef.state.Workspaces,

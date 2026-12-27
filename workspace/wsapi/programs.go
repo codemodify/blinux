@@ -87,8 +87,10 @@ type OpenBeside struct {
 // does anywhere.
 type Programs interface {
 	// SetActions sets the actions a window's program offers, in place of
-	// those it had; none takes them away. They go with the window.
-	SetActions(ctx context.Context, actions Actions) error
+	// those it had; none takes them away. They go with the window. It
+	// returns the count of the actions chosen so far (Chosen.Count): a
+	// choice counted above it is one of these.
+	SetActions(ctx context.Context, actions Actions) (int64, error)
 	// Notify shows a notice.
 	Notify(ctx context.Context, notice Notice) error
 	// OpenBeside opens a window beside the program's own, focused.

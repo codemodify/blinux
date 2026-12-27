@@ -168,9 +168,17 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 	thisRef.spans = thisRef.spans[:0]
 	s := thisRef.screen
 	width := painter.Size().Width
-	clock := " " + time.Now().Format("15:04") + " "
-	if words := s.status.Words(); len(words) > 0 {
-		clock = " " + strings.Join(words, " · ") + " │" + clock
+	settings := s.state.Settings
+	clock := ""
+	if !settings.HideClock {
+		clock = " " + time.Now().Format("15:04") + " "
+	}
+	if words := s.status.Words(); len(words) > 0 && !settings.HideMachine {
+		if clock == "" {
+			clock = " " + strings.Join(words, " · ") + " "
+		} else {
+			clock = " " + strings.Join(words, " · ") + " │" + clock
+		}
 	}
 	room := width - painter.Width(clock)
 	x := 1

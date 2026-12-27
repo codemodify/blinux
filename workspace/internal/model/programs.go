@@ -41,16 +41,16 @@ func tidy(text string, most int) string {
 }
 
 // SetActions sets a window's actions.
-func (thisRef Programs) SetActions(_ context.Context, request wsapi.Actions) error {
+func (thisRef Programs) SetActions(_ context.Context, request wsapi.Actions) (int64, error) {
 	if len(request.Actions) > mostActions {
-		return fmt.Errorf("at most %d actions", mostActions)
+		return 0, fmt.Errorf("at most %d actions", mostActions)
 	}
 	actions := make([]wsapi.Action, 0, len(request.Actions))
 	seen := map[string]bool{}
 	for _, action := range request.Actions {
 		title := tidy(action.Title, longestTitle)
 		if action.ID == "" || len(action.ID) > longestID || seen[action.ID] || title == "" {
-			return errors.New("each action has an ID of its own (at most 64 bytes) and a title")
+			return 0, errors.New("each action has an ID of its own (at most 64 bytes) and a title")
 		}
 		seen[action.ID] = true
 		actions = append(actions, wsapi.Action{ID: action.ID, Title: title})
@@ -60,11 +60,11 @@ func (thisRef Programs) SetActions(_ context.Context, request wsapi.Actions) err
 	defer m.lock.Unlock()
 	window, _, _, err := m.window(request.Window)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	window.Actions = actions
 	m.changed()
-	return nil
+	return m.chosen, nil
 }
 
 // Notify keeps a notice, shown by the screens.

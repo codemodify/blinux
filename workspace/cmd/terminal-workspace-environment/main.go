@@ -14,13 +14,12 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 
+	"github.com/codemodify/blinux/workspace/internal/atlogin"
 	"github.com/codemodify/blinux/workspace/internal/screen"
 	"github.com/codemodify/blinux/workspace/internal/wslink"
 	"github.com/codemodify/blinux/workspace/layoutfile"
@@ -105,7 +104,11 @@ func run() error {
 	}
 	defer terminald.Close()                           // the sessions run on
 	systemConfig, _ := exec.LookPath("system-config") // the top bar's status; none without it
-	s = screen.New(app, screen.Options{Sessions: terminald.API, Status: systemConfig})
+	places, err := disk.UserPlaces(wsapi.Name)
+	if err != nil {
+		return err
+	}
+	s = screen.New(app, screen.Options{Sessions: terminald.API, Status: systemConfig, Config: places.Config})
 	daemon, err := wslink.Start(wslink.Options{Name: wsapi.Name, Version: Version,
 		State:     func(state wsapi.State) { app.Do(func() { s.SetState(state) }) },
 		Connected: func(up bool) { app.Do(func() { s.SetConnected(up) }) },
@@ -127,18 +130,14 @@ func setAtLogin(value string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(places.Config, "at-login")
 	switch value {
 	case "on":
-		if err := os.MkdirAll(places.Config, 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, []byte("on\n"), 0o600); err != nil {
+		if err := atlogin.Set(places.Config, true); err != nil {
 			return err
 		}
 		fmt.Println("The workspace starts at each login on a text console. Shift+F8 leaves it for the shell.")
 	case "off":
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := atlogin.Set(places.Config, false); err != nil {
 			return err
 		}
 		fmt.Println("A login on a text console gives the plain shell again.")
