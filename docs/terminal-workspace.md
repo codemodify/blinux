@@ -286,6 +286,14 @@ of the workspace's own.
   30, started as the user's; the console says it is sized by it; Enter on
   the console takes the sizes back).
 
+- **One clipboard (OSC 52).** A program's copy in a window reaches the
+  workspace's clipboard (terminald passes the program's output on as it is;
+  the view takes OSC 52), and the framework's clipboard sends it on to the
+  terminal the workspace is in, over SSH too, where that terminal takes OSC
+  52. On the kernel console, which has no clipboard, it stays the
+  workspace's: Paste (F1) puts it in another window. Nothing to build:
+  checked by a screen test.
+
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
 evening in place of the workspace's own.

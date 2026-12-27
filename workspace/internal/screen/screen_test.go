@@ -2,6 +2,7 @@ package screen
 
 import (
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -486,5 +487,17 @@ func TestTwoScreens(t *testing.T) {
 	f.driver.Type("x") // the first screen used again
 	settle("the first screen sizing again", func() bool {
 		return f.terminald.Size("t1").Columns == 118 && strings.Contains(other.Lines()[0], "sized by another screen")
+	})
+}
+
+// TestClipboard: a program's copy (OSC 52) reaches the workspace's
+// clipboard, which goes on to the terminal the workspace is in.
+func TestClipboard(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	osc := "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte("copied in a window")) + "\x07"
+	f.terminald.Write(context.Background(), termapi.Input{Session: "t1", Data: []byte(osc)})
+	f.wait("the copy on the workspace's clipboard", func() bool {
+		return f.driver.App.Clipboard().Paste() == "copied in a window"
 	})
 }
