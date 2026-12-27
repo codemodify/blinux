@@ -5,8 +5,10 @@
 // programs copied in. A user logs in on a text console, starts the workspace, and
 // the test drives it by its F-keys, taking a picture of the screen at each step:
 // the first window, typing, a second window, the layouts, a floating window, the
-// scratch window, the menus, the command palette, a second workspace, leaving and
-// coming back to the same desk, and the daemon killed and started again.
+// scratch window, the menus, the command palette, a second workspace, a project
+// opened from the picker with its own layout (asked about first), that desk saved
+// as a layout and opened again, leaving and coming back to the same desk, and the
+// daemon killed and started again.
 //
 //	../alinux/scripts/gos.sh scripts/qemu-workspace-test.gos --iso ../alinux/build/out/alinux-*.iso \
 //	    --bin <folder with terminald, terminal-workspace-environment(d)> --out build/workspace
@@ -133,6 +135,22 @@ func (t *test) keys(names ...string) error {
 		time.Sleep(400 * time.Millisecond)
 	}
 	return nil
+}
+
+// command runs one of the workspace's commands from its palette (F1), by
+// typing its title.
+func (t *test) command(title string) error {
+	if err := t.keys("f1"); err != nil {
+		return err
+	}
+	if err := t.shows("the palette", "Type a command", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type(title); err != nil {
+		return err
+	}
+	time.Sleep(300 * time.Millisecond)
+	return t.keys("ret")
 }
 
 // until waits for a guest script to succeed.
@@ -338,6 +356,97 @@ func (t *test) run() error {
 		return err
 	}
 	if err := t.shot("workspace-1-again"); err != nil {
+		return err
+	}
+
+	note("a project: picked from the list, its layout asked about, then run")
+	if _, err := t.guest("install -d -o " + user + " -g " + user + " /home/" + user + "/src /home/" + user + "/src/demo /home/" + user + "/src/demo/.git" +
+		" && printf 'name demo\\nlayout columns\\nwindow notes\\n  run echo project-file-ran\\nwindow home\\n  folder ~\\n' > /home/" + user + "/src/demo/.terminal-workspace" +
+		" && chown " + user + ": /home/" + user + "/src/demo/.terminal-workspace"); err != nil {
+		return err
+	}
+	if err := t.command("open a project"); err != nil {
+		return err
+	}
+	if err := t.shows("the project list", "layout, asks", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("project-list"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("demo"); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.shows("the question", "Run the project's layout?", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("project-asks"); err != nil {
+		return err
+	}
+	if err := t.keys("shift+tab", "ret"); err != nil {
+		return err
+	}
+	if err := t.shows("the project's first window, its line run", "project-file-ran", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("the project's workspace", "[demo]", 5*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("project-open"); err != nil {
+		return err
+	}
+	if err := t.until("the yes kept", "grep -q /home/"+user+"/src/demo /home/"+user+"/.data/terminal-workspace-environment/projects.json", 10*time.Second); err != nil {
+		return err
+	}
+
+	note("the project's desk saved as a layout of the user's, and opened again")
+	if err := t.command("save the layout"); err != nil {
+		return err
+	}
+	if err := t.shows("where to save it", "As a layout of mine", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("tab", "ret", "backspace", "backspace", "backspace", "backspace"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("mine\n"); err != nil {
+		return err
+	}
+	saved := "/home/" + user + "/.config/terminal-workspace-environment/layouts/mine.layout"
+	if err := t.until("the layout file", "grep -q 'run *echo project-file-ran' "+saved, 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("layout-saved"); err != nil {
+		return err
+	}
+	if layout, err := t.guest("cat " + saved); err == nil {
+		os.WriteFile(filepath.Join(t.out, "mine.layout"), []byte(layout), 0o644)
+	}
+	if err := t.command("open a saved layout"); err != nil {
+		return err
+	}
+	if err := t.shows("the saved layouts", "mine", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.until("a second demo workspace", "test \"$(grep -o '\"demo\"' /home/"+user+"/.data/terminal-workspace-environment/desk.json | wc -l)\" -ge 2", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("its line run again", "project-file-ran", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("layout-opened"); err != nil {
+		return err
+	}
+	if err := t.keys("f12"); err != nil { // from the last workspace round to the first
+		return err
+	}
+	if err := t.shows("the first workspace again", "[1]", 10*time.Second); err != nil {
 		return err
 	}
 	before, err := t.desk()

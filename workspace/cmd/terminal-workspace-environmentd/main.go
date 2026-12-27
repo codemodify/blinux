@@ -19,10 +19,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/codemodify/blinux/workspace/internal/model"
+	"github.com/codemodify/blinux/workspace/internal/projects"
 	"github.com/codemodify/blinux/workspace/internal/wslink"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/link"
@@ -44,10 +46,18 @@ type Config struct {
 	Listen []string `json:"listen"`
 	// Terminald is terminald's address; "": its socket for this user.
 	Terminald string `json:"terminald,omitempty"`
+	// ProjectFolders are where projects are looked for (folders with a
+	// git repository or a .terminal-workspace file); none: the home
+	// folder.
+	ProjectFolders []string `json:"projectFolders,omitempty"`
 }
 
-// deskName is the desk's file in the state folder.
-const deskName = "desk.json"
+// deskName is the desk's file in the state folder; projectsName the
+// projects opened and the project files said yes to.
+const (
+	deskName     = "desk.json"
+	projectsName = "projects.json"
+)
 
 func main() {
 	app.AnswerVersion(wsapi.Daemon, Version)
@@ -107,7 +117,13 @@ func main() {
 				return err
 			}
 			// published and saved under the model's lock: in order
-			desk = model.New(model.Options{Sessions: terminald.API, Initial: saved,
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			store := projects.New(projects.Options{Home: home, Roots: config.ProjectFolders,
+				State: filepath.Join(places.State, projectsName), Layouts: filepath.Join(places.Config, "layouts")})
+			desk = model.New(model.Options{Sessions: terminald.API, Initial: saved, Projects: store,
 				Changed: func(state wsapi.State) {
 					latestLock.Lock()
 					latest = state

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/codemodify/blinux/workspace/internal/projects"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/termapi"
 )
@@ -35,6 +36,8 @@ type Options struct {
 	Changed func(wsapi.State)
 	// Errorf logs a problem.
 	Errorf func(format string, args ...any)
+	// Projects are the projects and the saved layouts; nil: none.
+	Projects *projects.Store
 }
 
 // Model is the desk.
@@ -42,9 +45,10 @@ type Model struct {
 	lock     sync.Mutex
 	options  Options
 	state    wsapi.State
-	listed   bool            // a list of terminald's sessions has come
-	pending  map[string]bool // sessions opened here, not in a list yet
-	renewing map[string]bool // windows whose session is being opened again
+	listed   bool                       // a list of terminald's sessions has come
+	pending  map[string]bool            // sessions opened here, not in a list yet
+	renewing map[string]bool            // windows whose session is being opened again
+	sessions map[string]termapi.Session // terminald's last list, by ID
 }
 
 // timeout bounds each call to terminald.
@@ -260,7 +264,7 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 		workspace, _ = thisRef.workspace("")
 	}
 	window := wsapi.Window{ID: newID("w"), Session: session.ID, Floating: request.Floating || request.Scratch,
-		Rect: request.Rect, Scratch: request.Scratch}
+		Rect: request.Rect, Scratch: request.Scratch, Command: request.Command}
 	if window.Scratch {
 		for i := range thisRef.state.Workspaces {
 			for j := range thisRef.state.Workspaces[i].Windows {
@@ -477,6 +481,7 @@ func (thisRef *Model) SetSessions(list []termapi.Session) {
 	}
 	first := !thisRef.listed
 	thisRef.listed = true
+	thisRef.sessions = sessions
 	changed := false
 	for _, workspace := range clone(thisRef.state).Workspaces {
 		for _, window := range workspace.Windows {

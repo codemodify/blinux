@@ -97,3 +97,24 @@ func TestKeep(t *testing.T) {
 func r(x, y, width, height int) wsapi.Rect {
 	return wsapi.Rect{X: x, Y: y, Width: width, Height: height}
 }
+
+func TestSharedBorders(t *testing.T) {
+	workspace := wsapi.Workspace{Layout: wsapi.Main, Focus: "a", Windows: []wsapi.Window{{ID: "a"}, {ID: "b"}, {ID: "c"}}}
+	placed := Desk(workspace, 80, 24)
+	if len(placed) != 3 || placed[2].Window.ID != "a" {
+		t.Fatalf("the focused tile is not drawn last: %+v", placed)
+	}
+	rects := map[string]wsapi.Rect{}
+	for _, each := range placed {
+		rects[each.Window.ID] = each.Rect
+	}
+	a, b, c := rects["a"], rects["b"], rects["c"]
+	// a's right border is b's and c's left one; b's bottom border is c's top
+	if a.X+a.Width-1 != b.X || b.X != c.X || b.Y+b.Height-1 != c.Y {
+		t.Fatalf("borders not shared: a %+v b %+v c %+v", a, b, c)
+	}
+	// the desk's own edges are not passed
+	if a.Height != 24 || c.Y+c.Height != 24 || b.X+b.Width != 80 {
+		t.Fatalf("past the desk: a %+v b %+v c %+v", a, b, c)
+	}
+}

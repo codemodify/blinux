@@ -4,10 +4,16 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/codemodify/blinux/workspace/internal/projects"
+	"github.com/codemodify/blinux/workspace/layoutfile"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/termapi"
 )
@@ -18,6 +24,17 @@ type fake struct {
 	next     int
 	sessions []termapi.Session
 	closed   []string
+	typed    map[string]string // by session
+}
+
+func (thisRef *fake) Write(_ context.Context, input termapi.Input) error {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	if thisRef.typed == nil {
+		thisRef.typed = map[string]string{}
+	}
+	thisRef.typed[input.Session] += string(input.Data)
+	return nil
 }
 
 func (thisRef *fake) List(context.Context) ([]termapi.Session, error) {
@@ -50,7 +67,6 @@ func (thisRef *fake) Close(_ context.Context, id string) error {
 }
 
 func (*fake) Attach(context.Context, string) (io.ReadCloser, error) { return nil, nil }
-func (*fake) Write(context.Context, termapi.Input) error            { return nil }
 func (*fake) Resize(context.Context, termapi.Size) error            { return nil }
 func (*fake) Rename(context.Context, termapi.Rename) error          { return nil }
 func (*fake) Move(context.Context, termapi.Move) error              { return nil }
@@ -256,5 +272,118 @@ func TestOpenWaitsForTerminald(t *testing.T) {
 	window, err := model.Open(ctx, wsapi.Open{})
 	if err != nil || window.Session == "" {
 		t.Fatalf("open while terminald was coming: %v %+v", err, window)
+	}
+}
+
+func newProjectModel(t *testing.T) (*Model, *fake, string) {
+	t.Helper()
+	model, terminald, _ := newModel(t, wsapi.State{})
+	home := t.TempDir()
+	model.options.Projects = projects.New(projects.Options{Home: home, State: filepath.Join(home, "state.json"),
+		Layouts: filepath.Join(home, "layouts")})
+	return model, terminald, home
+}
+
+func TestApply(t *testing.T) {
+	model, terminald, home := newProjectModel(t)
+	file, err := layoutfile.Parse([]byte("name p\nlayout grid\nzoom\nwindow edit\n folder src\n run vim\n" +
+		"window logs\n command tail -f x\n float 1 2 30 10\nwindow\n minimised\nfocus logs\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := model.Apply(ctx, file, filepath.Join(home, "p"), filepath.Join(home, "p"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if workspace.Name != "p" || workspace.Layout != wsapi.Grid || !workspace.Zoomed || len(workspace.Windows) != 3 ||
+		workspace.Folder != filepath.Join(home, "p") {
+		t.Fatalf("%+v", workspace)
+	}
+	edit, logs, third := workspace.Windows[0], workspace.Windows[1], workspace.Windows[2]
+	if workspace.Focus != logs.ID || !logs.Floating || logs.Rect != (wsapi.Rect{X: 1, Y: 2, Width: 30, Height: 10}) ||
+		!third.Minimised || edit.Run != "vim" {
+		t.Fatalf("%+v", workspace)
+	}
+	sessions, _ := terminald.List(ctx)
+	if sessions[0].Folder != filepath.Join(home, "p", "src") || sessions[0].Name != "edit" ||
+		!slices.Equal(sessions[1].Command, []string{"tail", "-f", "x"}) {
+		t.Fatalf("%+v", sessions)
+	}
+	if terminald.typed[edit.Session] != "vim\r" || terminald.typed[logs.Session] != "" {
+		t.Fatalf("typed %q", terminald.typed)
+	}
+	state, _ := model.Get(ctx)
+	if state.Current != workspace.ID {
+		t.Fatal("not shown")
+	}
+
+	// saved back: the same layout, folders against the project's
+	model.SetSessions(sessions)
+	path, err := model.SaveLayout(ctx, wsapi.SaveLayout{ToProject: true})
+	if err != nil || path != filepath.Join(home, "p", wsapi.ProjectFile) {
+		t.Fatalf("%s %v", path, err)
+	}
+	saved := projects.Read(filepath.Join(home, "p"))
+	file.Windows[2].Name = "" // the fake names a session as asked
+	if saved.Problem != nil || !reflect.DeepEqual(saved.Layout, file) {
+		t.Fatalf("saved\n%+v\nwas\n%+v", saved.Layout, file)
+	}
+	if !model.options.Projects.Trusted(filepath.Join(home, "p"), saved) {
+		t.Fatal("a file saved here asks again")
+	}
+	// as a layout of the user's: folders against the home folder, loaded again
+	if _, err := model.SaveLayout(ctx, wsapi.SaveLayout{Name: "mine"}); err != nil {
+		t.Fatal(err)
+	}
+	mine, _ := model.options.Projects.ReadLayout("mine")
+	if mine.Windows[0].Folder != "p/src" || mine.Windows[1].Folder != "p" {
+		t.Fatalf("%+v", mine.Windows)
+	}
+	loaded, err := model.LoadLayout(ctx, "mine")
+	if err != nil || len(loaded.Windows) != 3 || loaded.Folder != "" || loaded.ID == workspace.ID {
+		t.Fatalf("%+v %v", loaded, err)
+	}
+	if names, _ := model.Layouts(ctx); !slices.Equal(names, []string{"mine"}) {
+		t.Fatalf("%q", names)
+	}
+}
+
+func TestOpenProject(t *testing.T) {
+	model, terminald, home := newProjectModel(t)
+	folder := filepath.Join(home, "proj")
+	os.MkdirAll(folder, 0o700)
+	os.WriteFile(filepath.Join(folder, wsapi.ProjectFile), []byte("window a\n run make\nwindow b\n"), 0o600)
+
+	// no yes: a shell in the folder, nothing run
+	workspace, err := model.OpenProject(ctx, wsapi.OpenProject{Folder: folder})
+	if err != nil || len(workspace.Windows) != 1 || workspace.Name != "proj" || workspace.Folder != folder {
+		t.Fatalf("%+v %v", workspace, err)
+	}
+	if len(terminald.typed) != 0 {
+		t.Fatalf("typed %q", terminald.typed)
+	}
+	// the project open already: shown again
+	model.AddWorkspace(ctx, wsapi.NewWorkspace{})
+	again, err := model.OpenProject(ctx, wsapi.OpenProject{Folder: folder, UseFile: true})
+	state, _ := model.Get(ctx)
+	if err != nil || again.ID != workspace.ID || state.Current != workspace.ID || len(state.Workspaces) != 3 {
+		t.Fatalf("%+v %v", state, err)
+	}
+	model.CloseWorkspace(ctx, workspace.ID)
+
+	// yes: its windows, and the yes kept
+	workspace, err = model.OpenProject(ctx, wsapi.OpenProject{Folder: folder, UseFile: true})
+	if err != nil || len(workspace.Windows) != 2 || terminald.typed[workspace.Windows[0].Session] != "make\r" {
+		t.Fatalf("%+v %v %q", workspace, err, terminald.typed)
+	}
+	list, _ := model.Projects(ctx)
+	if len(list) != 1 || !list[0].Trusted || list[0].Workspace != workspace.ID {
+		t.Fatalf("%+v", list)
+	}
+	if _, err := model.OpenProject(ctx, wsapi.OpenProject{Folder: "rel"}); err == nil {
+		t.Fatal("a relative folder opened")
+	}
+	if _, err := model.OpenProject(ctx, wsapi.OpenProject{Folder: filepath.Join(home, "none")}); err == nil {
+		t.Fatal("a missing folder opened")
 	}
 }

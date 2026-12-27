@@ -90,8 +90,10 @@ Built in `workspace/` (its own Go module), committed locally:
 
 | part | what |
 |---|---|
-| `wsapi` | the contract: State (workspaces, windows, layouts), 13 calls, generated stub |
-| `layout` | the geometry: main and stack, columns, rows, grid; floating windows kept on the desk; zoom |
+| `wsapi` | the contract: State (workspaces, windows, layouts), 18 calls, generated stub |
+| `layout` | the geometry: main and stack, columns, rows, grid, tiles sharing their borders; floating windows kept on the desk; zoom |
+| `layoutfile` | layout files: one workspace, its windows, their folders and what runs in them, as small text (`terminal-workspace-environment --help-layout`) |
+| `internal/projects` | the projects (opened before, and found under the home folder: a git repository or a `.terminal-workspace` file), the project files said yes to, the saved layouts |
 | `internal/model` | the daemon's desk: each window a terminald session; a session that ends takes its window; after a reboot or logout each window gets its program again in its folder |
 | `cmd/terminal-workspace-environmentd` | the daemon: the desk served on the user's socket, saved in ~/.data/terminal-workspace-environment/desk.json |
 | `cmd/terminal-workspace-environment` | the screen: menus, workspaces and a taskbar on the top line, the desk, the F-keys on the bottom line |
@@ -143,9 +145,38 @@ same commit. Checked by clinux's plain desktop test on 0.1.416 (the
 Terminal's sessions kept when the window closes and after terminald is
 killed).
 
-Still to do in step 1: the project picker, layouts as text files, and
-shared borders between tiles (each window has its own border now, two lines
-between neighbours).
+Added the same evening, finishing step 1:
+
+- **The project picker** (Workspace ▸ Open a project, or F1): the projects
+  opened before, the last first, then those found under the home folder (five
+  folders deep; hidden folders, node_modules and the like left out), filtered
+  as you type, and "Another folder…" for any folder. A project opens in a
+  workspace of its own, named after it, or shows the one open for it.
+- **Layouts as text files.** A project's own `.terminal-workspace` file opens
+  its windows (name, layout, zoom, focus; for each window its folder, a line
+  typed in its shell, or a program in place of the shell, floating, minimised).
+  It runs nothing until the user says yes, after seeing what it starts; the
+  yes is kept with the file's hash, so a changed file asks again (B14). "Save
+  the layout" writes a workspace into its project's file or as a layout of the
+  user's (~/.config/terminal-workspace-environment/layouts/NAME.layout), and
+  "Open a saved layout" opens one in a new workspace. Saved windows start in
+  the folder their program started in (terminald knows no later one).
+- **Shared borders:** tiles side by side share one line, joined with ├ ┬ ┼ ┴ ┤
+  by terminal-ui; the focused tile draws last, so its border shows whole.
+- Fixed on the way: Tab and Shift+Tab moved nowhere in the workspace's dialogs
+  (the workspace gives Tab to the programs), so a busy window's "Close the
+  window" could not be reached; they move between a dialog's buttons again, and
+  still reach the program in a window.
+
+Checked: unit tests with -race (the layout format, the projects and their
+yeses, opening and saving layouts, the picker driven by its keys on the
+screen), vet on linux, windows, darwin and freebsd, and the console VM test,
+now 31 pictures: a project found under ~/src, its layout asked about (Shift+Tab
+to "Run them") and run in its folder, saved as a layout of the user's and
+opened again, and the tiles sharing their borders on the kernel console.
+
+The filtered list the picker uses is the workspace's own (internal/screen/
+chooser.go) until the framework has one: R1030.
 
 Found on the way: the alinux installer image prints its four-line welcome
 in every login shell, so each window there starts four rows down; an

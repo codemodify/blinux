@@ -30,11 +30,16 @@ func init() {
 		protocol.Method{Name: "Float", Func: Workspaces.Float},
 		protocol.Method{Name: "Focus", Func: Workspaces.Focus},
 		protocol.Method{Name: "Get", Func: Workspaces.Get},
+		protocol.Method{Name: "Layouts", Func: Workspaces.Layouts},
+		protocol.Method{Name: "LoadLayout", Func: Workspaces.LoadLayout},
 		protocol.Method{Name: "Minimise", Func: Workspaces.Minimise},
 		protocol.Method{Name: "Move", Func: Workspaces.Move},
 		protocol.Method{Name: "Open", Func: Workspaces.Open},
+		protocol.Method{Name: "OpenProject", Func: Workspaces.OpenProject},
 		protocol.Method{Name: "Place", Func: Workspaces.Place},
+		protocol.Method{Name: "Projects", Func: Workspaces.Projects},
 		protocol.Method{Name: "RenameWorkspace", Func: Workspaces.RenameWorkspace},
+		protocol.Method{Name: "SaveLayout", Func: Workspaces.SaveLayout},
 		protocol.Method{Name: "Show", Func: Workspaces.Show},
 	)
 }
@@ -95,4 +100,34 @@ func (thisRef workspacesStub) Move(ctx context.Context, in Move) error {
 
 func (thisRef workspacesStub) Arrange(ctx context.Context, in Arrange) error {
 	return thisRef.caller.Invoke(ctx, workspacesAPI+".Arrange", in, nil)
+}
+
+func (thisRef workspacesStub) Projects(ctx context.Context) ([]Project, error) {
+	var out []Project
+	err := thisRef.caller.Invoke(ctx, workspacesAPI+".Projects", nil, &out)
+	return out, err
+}
+
+func (thisRef workspacesStub) OpenProject(ctx context.Context, in OpenProject) (Workspace, error) {
+	var out Workspace
+	err := thisRef.caller.Invoke(ctx, workspacesAPI+".OpenProject", in, &out)
+	return out, err
+}
+
+func (thisRef workspacesStub) Layouts(ctx context.Context) ([]string, error) {
+	var out []string
+	err := thisRef.caller.Invoke(ctx, workspacesAPI+".Layouts", nil, &out)
+	return out, err
+}
+
+func (thisRef workspacesStub) SaveLayout(ctx context.Context, in SaveLayout) (string, error) {
+	var out string
+	err := thisRef.caller.Invoke(ctx, workspacesAPI+".SaveLayout", in, &out)
+	return out, err
+}
+
+func (thisRef workspacesStub) LoadLayout(ctx context.Context, in string) (Workspace, error) {
+	var out Workspace
+	err := thisRef.caller.Invoke(ctx, workspacesAPI+".LoadLayout", in, &out)
+	return out, err
 }

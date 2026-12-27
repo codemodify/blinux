@@ -66,6 +66,7 @@ type Screen struct {
 	swallow              map[input.Key]bool // keys pressed for the screen, whose release is not the program's either
 	placing              string             // the window moved and sized by keys (Shift+F5); "" for none
 	dialog               *widgets.Dialog
+	overlay              *ui.Layer // a chooser or a file picker over the desk
 	connected, terminald bool
 }
 
@@ -118,6 +119,9 @@ var commands = []command{
 	{"ws.desk.rename", "Rename the workspace", "", (*Screen).renameWorkspace},
 	{"ws.desk.close", "Close the workspace", "", (*Screen).closeWorkspace},
 	{"ws.send", "Send the window to the next workspace", "", (*Screen).sendNext},
+	{"ws.project", "Open a project…", "", (*Screen).pickProject},
+	{"ws.layout.save", "Save the layout…", "", (*Screen).saveLayout},
+	{"ws.layout.open", "Open a saved layout…", "", (*Screen).pickLayout},
 }
 
 // keyLog is where every key a window's view is given is written, with
@@ -160,8 +164,24 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef := &Screen{app: app, options: options, online: attach.NewOnline(), sessions: map[string]termapi.Session{},
 		panes: map[string]*pane{}, swallow: map[input.Key]bool{}}
 	// The program's keys stay the program's: Ctrl+C, Tab, Ctrl+L, Ctrl+Z
-	// are no commands of the workspace.
-	for _, name := range []string{"app.quit", "focus.next", "focus.previous", "app.redraw", "app.suspend"} {
+	// are no commands of the workspace. Tab and Shift+Tab still move
+	// between a dialog's fields and buttons: only a window's program does
+	// not get them from the framework.
+	for _, name := range []string{"focus.next", "focus.previous"} {
+		if command, ok := app.Command(name); ok && command.Run != nil {
+			step := command.Run
+			command.Run = nil
+			command.Handle = func() bool {
+				if thisRef.programHasKeys() {
+					return false
+				}
+				step()
+				return true
+			}
+			app.AddCommand(command)
+		}
+	}
+	for _, name := range []string{"app.quit", "app.redraw", "app.suspend"} {
 		app.RemoveCommand(name)
 	}
 	app.Bind("terminal.copy")
@@ -189,6 +209,17 @@ func New(app *ui.App, options Options) *Screen {
 	return thisRef
 }
 
+// programHasKeys tells whether a window's view has the keyboard: its keys
+// are its program's.
+func (thisRef *Screen) programHasKeys() bool {
+	for _, p := range thisRef.panes {
+		if p.view.HasFocus() {
+			return true
+		}
+	}
+	return false
+}
+
 // Root is the screen's widget.
 func (thisRef *Screen) Root() ui.Widget { return thisRef.root }
 
@@ -204,6 +235,8 @@ func (thisRef *Screen) buildMenus() {
 	}
 	separator := widgets.MenuItem{Separator: true}
 	thisRef.menus.AddMenu("&Workspace", []widgets.MenuItem{
+		item("&Open a project…", "ws.project"), item("&Save the layout…", "ws.layout.save"),
+		item("Open a saved l&ayout…", "ws.layout.open"), separator,
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
 		item("&Close the workspace", "ws.desk.close"), separator,
 		item("&Previous workspace", "ws.desk.prev"), item("Ne&xt workspace", "ws.desk.next"), separator,
@@ -361,7 +394,7 @@ func (thisRef *Screen) sync() {
 	}
 	thisRef.desk.Relayout()
 	thisRef.bar.Invalidate()
-	if thisRef.dialog == nil {
+	if thisRef.dialog == nil && thisRef.overlay == nil {
 		if window, ok := thisRef.focused(); ok && !window.Minimised {
 			p := thisRef.panes[window.Session]
 			if !p.view.HasFocus() {
@@ -699,8 +732,9 @@ func (thisRef *Screen) closeWorkspace() {
 		}, widgets.DefaultButton(1))
 }
 
-// ask asks for a name in a dialog, then gives it to done.
-func (thisRef *Screen) ask(title, placeholder, value string, done func(name string)) {
+// ask asks for a name in a dialog, then gives it to done; button is the
+// word that says yes.
+func (thisRef *Screen) ask(title, placeholder, value, button string, done func(name string)) {
 	field := widgets.NewInput(placeholder)
 	field.SetText(value)
 	var dialog *widgets.Dialog
@@ -717,7 +751,7 @@ func (thisRef *Screen) ask(title, placeholder, value string, done func(name stri
 	}
 	field.OnSubmit(func(string) { finish(true) })
 	dialog = widgets.ShowDialog(thisRef.app, title, field,
-		widgets.NewButton("Rename", func() { finish(true) }), widgets.NewButton("Cancel", func() { finish(false) }))
+		widgets.NewButton(button, func() { finish(true) }), widgets.NewButton("Cancel", func() { finish(false) }))
 	dialog.OnClose(func() { // Escape too: the keyboard back in the window
 		if thisRef.dialog == dialog {
 			thisRef.dialog = nil
@@ -734,7 +768,7 @@ func (thisRef *Screen) renameWindow() {
 		return
 	}
 	session := thisRef.sessions[window.Session]
-	thisRef.ask("Rename the window", "the program's title", session.Name, func(name string) {
+	thisRef.ask("Rename the window", "the program's title", session.Name, "Rename", func(name string) {
 		api := thisRef.options.Sessions
 		thisRef.call(func(ctx context.Context) error {
 			return api.Rename(ctx, termapi.Rename{Session: window.Session, Name: name})
@@ -744,7 +778,7 @@ func (thisRef *Screen) renameWindow() {
 
 func (thisRef *Screen) renameWorkspace() {
 	workspace := thisRef.current()
-	thisRef.ask("Rename the workspace", "its number", workspace.Name, func(name string) {
+	thisRef.ask("Rename the workspace", "its number", workspace.Name, "Rename", func(name string) {
 		thisRef.call(func(ctx context.Context) error {
 			return thisRef.options.Workspaces.RenameWorkspace(ctx, wsapi.Rename{Workspace: workspace.ID, Name: name})
 		})

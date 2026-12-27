@@ -18,8 +18,9 @@ type Placed struct {
 }
 
 // Desk places a workspace's windows on a desk of width by height cells:
-// the tiled ones by its layout, then the floating ones over them, kept on
-// the desk. Minimised windows are left out. A zoomed workspace shows only
+// the tiled ones by its layout, sharing their borders (the focused one
+// last of them, so the borders it shares are drawn as its own), then the
+// floating ones over them, kept on the desk. Minimised windows are left out. A zoomed workspace shows only
 // its focused window, over the whole desk.
 func Desk(workspace wsapi.Workspace, width, height int) []Placed {
 	if width <= 0 || height <= 0 {
@@ -43,15 +44,41 @@ func Desk(workspace wsapi.Workspace, width, height int) []Placed {
 			tiled = append(tiled, window)
 		}
 	}
-	rects := Tile(workspace.Layout, len(tiled), whole)
+	rects := Share(Tile(workspace.Layout, len(tiled), whole), width, height)
 	placed := make([]Placed, 0, len(tiled)+len(floating))
+	focused := -1
 	for i, window := range tiled {
+		if window.ID == workspace.Focus {
+			focused = i
+			continue
+		}
 		placed = append(placed, Placed{window, rects[i]})
+	}
+	if focused >= 0 { // drawn last of the tiles: the borders it shares show its focus
+		placed = append(placed, Placed{tiled[focused], rects[focused]})
 	}
 	for _, window := range floating {
 		placed = append(placed, Placed{window, Keep(window.Rect, width, height)})
 	}
 	return placed
+}
+
+// Share makes tiles side by side share their borders: each one not on the
+// desk's right or bottom edge grows a cell that way, so its border is drawn
+// in the same cells as its neighbour's, and the two join (terminal-ui joins
+// lines met in a cell: ├, ┬, ┼) into one line between them.
+func Share(rects []wsapi.Rect, width, height int) []wsapi.Rect {
+	shared := make([]wsapi.Rect, len(rects))
+	for i, r := range rects {
+		if r.X+r.Width < width {
+			r.Width++
+		}
+		if r.Y+r.Height < height {
+			r.Height++
+		}
+		shared[i] = r
+	}
+	return shared
 }
 
 // Tile splits area into n tiles by layout.

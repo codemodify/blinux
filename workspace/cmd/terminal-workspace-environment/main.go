@@ -2,11 +2,12 @@
 // text desktop, in any terminal (the kernel console first). Workspaces of
 // windows, tiled or floating, each window a terminald session; the F-keys
 // run it (internal/screen). It starts terminal-workspace-environmentd and
-// terminald when they do not answer; leaving it (Shift+F10) leaves every
+// terminald when they do not answer; leaving it (Shift+F8) leaves every
 // window and program running, and the next start shows the same desk.
 //
 //	terminal-workspace-environment
 //	terminal-workspace-environment --at-login on|off   # start it at each login on a text console
+//	terminal-workspace-environment --help-layout                # the words of a layout file
 //	terminal-workspace-environment --version
 package main
 
@@ -19,6 +20,7 @@ import (
 
 	"github.com/codemodify/blinux/workspace/internal/screen"
 	"github.com/codemodify/blinux/workspace/internal/wslink"
+	"github.com/codemodify/blinux/workspace/layoutfile"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/link"
 	"github.com/codemodify/terminal/termapi"
@@ -32,12 +34,17 @@ var Version = "dev"
 func main() {
 	flags := flag.NewFlagSet(wsapi.Name, flag.ContinueOnError)
 	version := flags.Bool("version", false, "print the version and exit")
+	helpLayout := flags.Bool("help-layout", false, "tell the words of a layout file and exit")
 	atLogin := flags.String("at-login", "", "on: start the workspace at each login on a text console; off: the plain shell again")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
 	}
 	if *version {
 		fmt.Println(wsapi.Name, Version)
+		return
+	}
+	if *helpLayout {
+		fmt.Print(layoutfile.Help)
 		return
 	}
 	if *atLogin != "" {

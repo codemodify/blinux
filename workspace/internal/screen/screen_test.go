@@ -2,12 +2,16 @@ package screen
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/codemodify/blinux/workspace/internal/faketerm"
 	"github.com/codemodify/blinux/workspace/internal/model"
+	"github.com/codemodify/blinux/workspace/internal/projects"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/termapi"
 	"goframework.io/terminal-ui/uitest"
@@ -26,9 +30,15 @@ type fixture struct {
 
 func start(t *testing.T) *fixture {
 	t.Helper()
+	return startWith(t, nil)
+}
+
+// startWith starts the fixture on a desk with these projects.
+func startWith(t *testing.T, store *projects.Store) *fixture {
+	t.Helper()
 	f := &fixture{t: t, terminald: faketerm.New()}
 	f.driver = uitest.NewDriver(t, uitest.Size(120, 32), uitest.Unchecked())
-	f.desk = model.New(model.Options{Sessions: f.terminald,
+	f.desk = model.New(model.Options{Sessions: f.terminald, Projects: store,
 		Changed: func(state wsapi.State) {
 			f.driver.App.Do(func() {
 				if f.screen != nil {
@@ -78,7 +88,7 @@ func (thisRef *fixture) workspace() wsapi.Workspace {
 		return wsapi.Workspace{Layout: "not yet shown"}
 	}
 	for i := range shown.Windows {
-		if shown.Windows[i] != workspace.Windows[i] {
+		if !reflect.DeepEqual(shown.Windows[i], workspace.Windows[i]) {
 			return wsapi.Workspace{Layout: "not yet shown"}
 		}
 	}
@@ -101,6 +111,8 @@ func TestTheDesk(t *testing.T) {
 	f.wait("the window with the keyboard", func() bool { p := f.screen.panes["t1"]; return p != nil && p.view.HasFocus() })
 	f.driver.Type("hello")
 	f.wait("typing reaching the program", f.has("hello"))
+	f.driver.Press("tab")
+	f.wait("Tab reaching the program", func() bool { return strings.HasSuffix(f.terminald.Written("t1"), "hello\t") })
 	f.driver.Press("f2")
 	f.wait("a second window", func() bool { return len(f.workspace().Windows) == 2 && f.has("session t2")() })
 	if written := f.terminald.Written("t1") + f.terminald.Written("t2"); strings.Contains(written, "\x1b") {
@@ -146,6 +158,11 @@ func TestBusyAsks(t *testing.T) {
 	if len(f.workspace().Windows) != 1 {
 		t.Fatal("a busy window closed without asking")
 	}
+	f.driver.Press("f8")
+	f.wait("the question again", f.has("Close the window?"))
+	f.driver.Press("shift+tab") // from Keep it to Close the window
+	f.driver.Press("enter")
+	f.wait("closed", func() bool { return len(f.workspace().Windows) == 0 })
 }
 
 // TestWorkspacesAndScratch: a second workspace, going back and forth, the
@@ -224,4 +241,59 @@ func TestShiftKeys(t *testing.T) {
 	if written := f.terminald.Written("t1"); written != "" {
 		t.Fatalf("keys reached the program: %q", written)
 	}
+}
+
+// TestProjects: the project picker from the palette, the project's layout
+// asked about and run, saved as a layout of the user's and opened again.
+func TestProjects(t *testing.T) {
+	home := t.TempDir()
+	folder := filepath.Join(home, "src", "proj")
+	if err := os.MkdirAll(filepath.Join(folder, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(folder, wsapi.ProjectFile), []byte("name proj\nlayout columns\nwindow edit\n  run make\nwindow b\n"), 0o600)
+	store := projects.New(projects.Options{Home: home, State: filepath.Join(home, "state.json"),
+		Layouts: filepath.Join(home, "layouts")})
+	f := startWith(t, store)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("f1")
+	f.wait("the palette", f.has("Type a command"))
+	f.driver.Type("open a project")
+	f.driver.Press("enter")
+	f.wait("the projects", func() bool { return f.has("Type to find a project")() && f.has("layout, asks")() })
+	f.driver.Type("prj")
+	f.driver.Press("enter")
+	f.wait("the question", func() bool { return f.has("Run the project's layout?")() && f.has("make")() })
+	f.driver.Press("shift+tab")
+	f.driver.Press("enter")
+	f.wait("the project's windows", func() bool {
+		w := f.workspace()
+		return w.Name == "proj" && w.Layout == wsapi.Columns && len(w.Windows) == 2 && w.Folder == folder
+	})
+	if typed := f.terminald.Written("t2"); typed != "make\r" {
+		t.Fatalf("typed in the first window: %q", typed)
+	}
+	// saved as a layout of mine, then opened again
+	f.driver.Press("f1")
+	f.wait("the palette", f.has("Type a command"))
+	f.driver.Type("save the layout")
+	f.driver.Press("enter")
+	f.wait("where to", f.has("As a layout of mine"))
+	f.driver.Press("tab")
+	f.driver.Press("enter")
+	f.wait("its name", func() bool { return f.screen.dialog != nil && !f.has("As a layout of mine")() })
+	f.driver.Press("backspace", "backspace", "backspace", "backspace") // "proj"
+	f.driver.Type("mine")
+	f.driver.Press("enter")
+	f.wait("saved", func() bool { _, err := os.Stat(filepath.Join(home, "layouts", "mine.layout")); return err == nil })
+	f.driver.Press("f1")
+	f.wait("the palette", f.has("Type a command"))
+	f.driver.Type("open a saved layout")
+	f.driver.Press("enter")
+	f.wait("the layouts", f.has("Type to find a layout"))
+	f.driver.Press("enter")
+	f.wait("opened again", func() bool {
+		w := f.workspace()
+		return w.Name == "proj" && w.Folder == "" && len(w.Windows) == 2
+	})
 }

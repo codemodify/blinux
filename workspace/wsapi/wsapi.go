@@ -17,6 +17,7 @@ package wsapi
 import (
 	"context"
 	"errors"
+	"time"
 
 	"goframework.io/app-spec/protocol"
 )
@@ -24,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -42,11 +43,20 @@ const WorkspacesState = "workspace.state"
 // WorkspacesStates declares the states for the stubs.
 var WorkspacesStates = protocol.States{WorkspacesState: State{}}
 
+// ProjectFile is a project's own layout, in its folder: the windows it
+// opens with. Its commands run only once the user has said yes to them, and
+// again after each change to the file.
+const ProjectFile = ".terminal-workspace"
+
+// LayoutExtension ends the name of each layout the user saved.
+const LayoutExtension = ".layout"
+
 // ErrNoWindow and ErrNoWorkspace are calls naming what the daemon does not
-// have.
+// have; ErrNoLayout a layout that is not saved.
 var (
 	ErrNoWindow    = errors.New("no such window")
 	ErrNoWorkspace = errors.New("no such workspace")
+	ErrNoLayout    = errors.New("no such layout")
 )
 
 // Layout is how a workspace tiles its windows that do not float.
@@ -100,6 +110,10 @@ type Window struct {
 	Minimised bool `json:"minimised,omitempty"`
 	// Scratch is the scratch window, which F10 shows and hides; one at most.
 	Scratch bool `json:"scratch,omitempty"`
+	// Command is the program it was opened with; none: the user's shell.
+	Command []string `json:"command,omitempty"`
+	// Run is the line a layout typed in its shell when it opened.
+	Run string `json:"run,omitempty"`
 }
 
 // Workspace is a desk of its own.
@@ -115,6 +129,8 @@ type Workspace struct {
 	Focus string `json:"focus,omitempty"`
 	// Zoomed shows the focused window alone, over the whole desk.
 	Zoomed bool `json:"zoomed,omitempty"`
+	// Folder is the project the workspace was opened for; "" for none.
+	Folder string `json:"folder,omitempty"`
 }
 
 // State is the desk: every workspace, and the one shown.
@@ -215,6 +231,46 @@ type Arrange struct {
 	Zoomed bool   `json:"zoomed"`
 }
 
+// Project is a folder to work in: one with a git repository or a
+// ProjectFile, or one opened before.
+type Project struct {
+	// Name is the folder's name.
+	Name   string `json:"name"`
+	Folder string `json:"folder"`
+	// HasFile tells that the folder has a ProjectFile; Trusted that the
+	// user said yes to it as it is now, so it opens without asking.
+	HasFile bool `json:"hasFile,omitempty"`
+	Trusted bool `json:"trusted,omitempty"`
+	// Runs are the commands the file starts, to show before saying yes.
+	Runs []string `json:"runs,omitempty"`
+	// Problem is what is wrong with the file; it is not used then.
+	Problem string `json:"problem,omitempty"`
+	// Workspace is the workspace open for it; "" for none.
+	Workspace string `json:"workspace,omitempty"`
+	// Opened is when it was last opened; zero for never.
+	Opened time.Time `json:"opened,omitzero"`
+}
+
+// OpenProject opens a project in a workspace of its own, or shows the
+// one open for it.
+type OpenProject struct {
+	Folder string `json:"folder"`
+	// UseFile opens the windows of the project's ProjectFile, and is the
+	// user's yes to it; false opens a shell in the folder.
+	UseFile bool `json:"useFile,omitempty"`
+}
+
+// SaveLayout saves a workspace's windows as a layout.
+type SaveLayout struct {
+	// Workspace is which; "": the current one.
+	Workspace string `json:"workspace,omitempty"`
+	// Name is the layout's name; "": the workspace's.
+	Name string `json:"name,omitempty"`
+	// ToProject writes the project's ProjectFile in place of a layout of
+	// the user's, for a workspace opened for a project.
+	ToProject bool `json:"toProject,omitempty"`
+}
+
 // Workspaces is offered by the daemon to the screens.
 type Workspaces interface {
 	// Get returns the desk (as WorkspacesState holds it).
@@ -245,4 +301,17 @@ type Workspaces interface {
 	Move(ctx context.Context, request Move) error
 	// Arrange sets a workspace's layout and zoom.
 	Arrange(ctx context.Context, request Arrange) error
+	// Projects lists the folders to work in: those opened before, the
+	// last first, then those found under the project folders.
+	Projects(ctx context.Context) ([]Project, error)
+	// OpenProject opens a project in a workspace of its own, shown; the
+	// one open for it already is shown again.
+	OpenProject(ctx context.Context, request OpenProject) (Workspace, error)
+	// Layouts lists the names of the user's saved layouts.
+	Layouts(ctx context.Context) ([]string, error)
+	// SaveLayout saves a workspace's windows as a layout file, and
+	// returns its path.
+	SaveLayout(ctx context.Context, request SaveLayout) (string, error)
+	// LoadLayout opens a saved layout in a new workspace, shown.
+	LoadLayout(ctx context.Context, name string) (Workspace, error)
 }
