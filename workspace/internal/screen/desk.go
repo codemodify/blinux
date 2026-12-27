@@ -173,6 +173,9 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 	s := thisRef.screen
 	width := painter.Size().Width
 	clock := " " + time.Now().Format("15:04") + " "
+	if words := s.status.Words(); len(words) > 0 {
+		clock = " " + strings.Join(words, " · ") + " │" + clock
+	}
 	room := width - painter.Width(clock)
 	x := 1
 	put := func(text string, style ui.Style, span barSpan) {

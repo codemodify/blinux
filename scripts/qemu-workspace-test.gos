@@ -191,6 +191,11 @@ func (t *test) run() error {
 			return err
 		}
 	}
+	// system-config's machine service, as an installed system runs it (the live
+	// installer does not): the top bar's status comes from it.
+	if _, err := t.guest("systemctl start system-configd.service"); err != nil {
+		return err
+	}
 	if _, err := t.guest("chmod 755 /usr/local/bin/terminal* && useradd -m -s /bin/bash " + user +
 		" && echo '" + user + ":" + password + "' | chpasswd"); err != nil {
 		return err
@@ -230,6 +235,10 @@ func (t *test) run() error {
 	}
 	if err := t.shot("first-window"); err != nil {
 		return err
+	}
+	if err := t.shows("the network on the top bar, from system-config", "wired", 60*time.Second); err != nil {
+		seen, _ := t.guest("which system-config; pgrep -a system-config; timeout 5 su - " + user + " -c 'system-config --json watch network' 2>&1 | head -c 3000")
+		return fmt.Errorf("%v\nwhat system-config says to the user:\n%s", err, seen)
 	}
 	if err := t.vm.Type("echo hello from the $((6*7)) workspace\n"); err != nil {
 		return err

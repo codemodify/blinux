@@ -17,6 +17,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/codemodify/blinux/workspace/internal/screen"
@@ -86,8 +87,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer terminald.Close() // the sessions run on
-	s = screen.New(app, screen.Options{Sessions: terminald.API})
+	defer terminald.Close()                           // the sessions run on
+	systemConfig, _ := exec.LookPath("system-config") // the top bar's status; none without it
+	s = screen.New(app, screen.Options{Sessions: terminald.API, Status: systemConfig})
 	daemon, err := wslink.Start(wslink.Options{Name: wsapi.Name, Version: Version,
 		State:     func(state wsapi.State) { app.Do(func() { s.SetState(state) }) },
 		Connected: func(up bool) { app.Do(func() { s.SetConnected(up) }) },

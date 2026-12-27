@@ -203,6 +203,18 @@ opened again, and the tiles sharing their borders on the kernel console.
   test (35 pictures: the window's ID in a shell's environment, a script's
   notice shown and listed).
 
+- **The machine on the top bar**, left of the clock: the battery ("battery 87%
+  charging"), the network ("wifi home", "wired", "offline"), the sound ("volume
+  40%", "muted") and a system update ("update ready", "updating"), each shown
+  only when there is something to say. The workspace owns none of it: it follows
+  system-config (`system-config --json watch` of power/batteries, network,
+  sound/outputs and updates/system), as clinux's panel shows the same facts; with
+  no system-config, or its machine service not running, the bar shows nothing of
+  it and the watch is tried again later. Checked: unit tests (each word from
+  system-config's JSON; a stand-in system-config followed through a change) and
+  the console VM test ("wired" on the bar; the test starts system-configd as an
+  installed system runs it, which the live installer does not).
+
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
 evening in place of the workspace's own.

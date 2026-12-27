@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/codemodify/blinux/workspace/internal/apps"
+	"github.com/codemodify/blinux/workspace/internal/status"
 	"github.com/codemodify/blinux/workspace/layout"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/attach"
@@ -45,6 +46,9 @@ type Options struct {
 	Logf func(format string, args ...any)
 	// Apps lists the apps to open; nil: those installed (apps.Installed).
 	Apps func() []apps.App
+	// Status is system-config's program, followed for the top bar's
+	// battery, network, sound and update; "": none shown (tests).
+	Status string
 }
 
 // Screen is the workspace's screen.
@@ -71,7 +75,9 @@ type Screen struct {
 	dialog               *widgets.Dialog
 	overlay              *ui.Layer // a chooser or a file picker over the desk
 	noticed              int64     // the last notice shown
-	actions              []string  // the commands of the focused window's actions
+	status               status.Status
+	stopStatus           func()
+	actions              []string // the commands of the focused window's actions
 	connected, terminald bool
 }
 
@@ -216,6 +222,14 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef.buildMenus()
 	app.OnInput(func() { app.Do(thisRef.followFocus) })
 	app.Every(15*time.Second, thisRef.bar.Invalidate) // the clock
+	thisRef.stopStatus = func() {}
+	if options.Status != "" {
+		ctx, cancel := context.WithCancel(context.Background())
+		thisRef.stopStatus = cancel
+		status.Watch(ctx, options.Status, func(now status.Status) {
+			app.Do(func() { thisRef.status = now; thisRef.bar.Invalidate() })
+		})
+	}
 	return thisRef
 }
 
@@ -814,6 +828,7 @@ func (thisRef *Screen) showKeys() {
 }
 
 func (thisRef *Screen) leave() {
+	thisRef.stopStatus()
 	for _, p := range thisRef.panes {
 		p.link.Close()
 	}
