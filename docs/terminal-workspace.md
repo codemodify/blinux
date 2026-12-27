@@ -73,9 +73,10 @@ Each step ends tested in a VM, as everything else is.
    ships only the console, the workspace and the Terminal; every app comes
    from App Katalog.
 3. **Anywhere.** The same workspace over SSH (attach from any machine,
-   leave, come back) and in a clinux Terminal window. One clipboard through OSC 52. Sharing a workspace read-only or
-   read-write with someone's public key, ended at will. All off until the
-   user turns it on.
+   leave, come back) and in a clinux Terminal window. One clipboard through OSC 52.
+   "Sharing" is the user's own: logging in over SSH and joining the
+   workspace already running (the owner, 2026-12-26); there is no sharing
+   with other people.
 4. **Our own console.** In place of the kernel's: a Go console on the
    graphics card (DRM/KMS, as clinux's window manager talks to it), with
    real fonts, true colour, pictures (kitty's protocol and sixel, which
@@ -268,10 +269,10 @@ Found on the way:
 
 ## Step 3 (started 2026-12-26 night)
 
-The owner's decision: sharing a workspace with someone goes over SSH (their
-public key added to the share, a guest login that can only join that one
-workspace, watching or typing as chosen, ended at will); no network service
-of the workspace's own.
+The owner made it plain (2026-12-26): "sharing" means the user logging in
+over SSH and joining their own workspace, already running; nobody else
+joins, and there are no keys or guest logins to build. SSH itself is
+system-config's (the remote shell); the workspace adds no network service.
 
 - **Several screens of one desk.** The workspace on the console and over SSH
   (or in a Terminal window) at once: each screen is told the desk, and the
