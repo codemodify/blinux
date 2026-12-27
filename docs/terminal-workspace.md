@@ -186,8 +186,9 @@ opened again, and the tiles sharing their borders on the kernel console.
   (system-apps), which clinux's shell needs too. Checked in the console VM test
   (33 pictures: a test entry and Settings listed, the entry opened).
 
-The filtered list the picker uses is the workspace's own (internal/screen/
-chooser.go) until the framework has one: R1030.
+The filtered lists (projects, layouts, apps) are the framework's picker,
+widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
+evening in place of the workspace's own.
 
 Found on the way: the alinux installer image prints its four-line welcome
 in every login shell, so each window there starts four rows down; an
