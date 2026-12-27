@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/codemodify/blinux/workspace/internal/model"
 	"github.com/codemodify/blinux/workspace/internal/projects"
+	"github.com/codemodify/blinux/workspace/internal/settingsfile"
 	"github.com/codemodify/blinux/workspace/internal/wslink"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/link"
@@ -37,7 +39,6 @@ import (
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
 	statefile "goframework.io/vfs-statefile"
-	watch "goframework.io/vfs-watch"
 )
 
 // Version is the release's date (yyyy.mm.dd), set at build.
@@ -133,7 +134,7 @@ func main() {
 					break
 				}
 			}
-			desk = model.New(model.Options{Sessions: terminald.API, Initial: saved, Projects: store, Address: address,
+			desk = model.New(model.Options{Sessions: terminald.API, Initial: saved, Projects: store, Address: address, Runner: runnerPath(),
 				Chosen: func(chosen wsapi.Chosen) {
 					if clients != nil {
 						if _, err := clients.SetState(wsapi.ChosenState, chosen); err != nil {
@@ -189,44 +190,7 @@ func main() {
 // followSettings applies the settings' file now and at each change, made
 // by hand too; a file that is missing or no settings is the defaults.
 func followSettings(ctx context.Context, folder string, desk *model.Model, errorf func(string, ...any)) error {
-	path := filepath.Join(folder, wsapi.SettingsFile)
-	load := func() {
-		var settings wsapi.Settings
-		text, err := disk.ReadFile(path)
-		switch {
-		case errors.Is(err, vfs.ErrNotExist):
-		case err != nil:
-			errorf("the settings: %v", err)
-			return
-		default:
-			if err := json.Unmarshal(text, &settings); err != nil {
-				errorf("the settings in %s: %v (the defaults are used)", path, err)
-				settings = wsapi.Settings{}
-			}
-		}
-		desk.UseSettings(settings)
-	}
-	load()
-	if err := disk.MkdirAll(folder, 0o700); err != nil {
-		return err
-	}
-	fsys, err := disk.Open(folder)
-	if err != nil {
-		return err
-	}
-	watcher, err := watch.Start(ctx, fsys, ".", watch.Only(wsapi.SettingsFile))
-	if err != nil {
-		fsys.Close()
-		return err
-	}
-	go func() {
-		defer fsys.Close()
-		defer watcher.Close()
-		for range watcher.Changes() {
-			load()
-		}
-	}()
-	return nil
+	return settingsfile.Follow(ctx, folder, desk.UseSettings, errorf)
 }
 
 // saveSettings writes the settings' file, as a person would read and edit it.
@@ -241,4 +205,17 @@ func saveSettings(path string, settings wsapi.Settings) error {
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, wsapi.Daemon+":", err)
 	os.Exit(1)
+}
+
+// runnerPath is the screen's program, beside the daemon's or on the PATH,
+// which runs the windows' commands (--run); "" when there is none.
+func runnerPath() string {
+	if self, err := os.Executable(); err == nil {
+		beside := filepath.Join(filepath.Dir(self), wsapi.Name)
+		if info, err := os.Stat(beside); err == nil && !info.IsDir() {
+			return beside
+		}
+	}
+	path, _ := exec.LookPath(wsapi.Name)
+	return path
 }

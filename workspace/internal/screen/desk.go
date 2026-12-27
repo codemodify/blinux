@@ -169,16 +169,36 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 	s := thisRef.screen
 	width := painter.Size().Width
 	settings := s.state.Settings
-	clock := ""
+	hour := ""
 	if !settings.HideClock {
-		clock = " " + time.Now().Format("15:04") + " "
+		hour = " " + now().Format("15:04") + " "
 	}
-	if words := s.status.Words(); len(words) > 0 && !settings.HideMachine {
-		if clock == "" {
-			clock = " " + strings.Join(words, " · ") + " "
-		} else {
-			clock = " " + strings.Join(words, " · ") + " │" + clock
+	machine := s.status.Words()
+	if settings.HideMachine {
+		machine = nil
+	}
+	right := func(load bool, machine []string) string {
+		words := machine
+		if load && s.load != "" {
+			words = append([]string{s.load}, words...)
 		}
+		switch {
+		case len(words) == 0:
+			return hour
+		case hour == "":
+			return " " + strings.Join(words, " · ") + " "
+		}
+		return " " + strings.Join(words, " · ") + " │" + hour
+	}
+	// The windows come first: where they do not fit, the load goes, then
+	// the machine's words; the clock stays.
+	need := thisRef.leftWidth(painter)
+	clock := right(true, machine)
+	if need > width-painter.Width(clock) {
+		clock = right(false, machine)
+	}
+	if need > width-painter.Width(clock) {
+		clock = right(false, nil)
 	}
 	room := width - painter.Width(clock)
 	x := 1
@@ -224,6 +244,11 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 		case window.ID == workspace.Focus:
 			style = theme.ControlFocused
 		}
+		if mark, markStyle, ok := stateMark(theme, window.State); ok {
+			markStyle = ui.Style{Foreground: markStyle.Foreground, Background: style.Background, Attributes: style.Attributes}
+			put(" "+mark, markStyle, barSpan{window: window.ID})
+			text = text[1:]
+		}
 		put(text, style, barSpan{window: window.ID})
 	}
 	painter.Text(width-painter.Width(clock), 0, clock, theme.Control)
@@ -261,4 +286,39 @@ func (thisRef *bar) Handle(event ui.Event) bool {
 		return true
 	}
 	return false
+}
+
+// stateMark is the taskbar's mark for what a window's program is doing:
+// plain characters every console font has, in the state's colour.
+func stateMark(theme *ui.Theme, state wsapi.WindowState) (string, ui.Style, bool) {
+	switch state {
+	case wsapi.Working:
+		return "*", theme.Accent, true
+	case wsapi.Waiting:
+		return "?", theme.Warning, true
+	case wsapi.Done:
+		return "+", theme.Success, true
+	case wsapi.Failed:
+		return "!", theme.Error, true
+	}
+	return "", ui.Style{}, false
+}
+
+// now is the clock's time.
+var now = time.Now
+
+// leftWidth is how wide the bar's left part would be: the workspaces, the
+// layout, the windows of the one shown.
+func (thisRef *bar) leftWidth(painter *ui.Painter) int {
+	s := thisRef.screen
+	width := 1
+	for _, workspace := range s.state.Workspaces {
+		width += painter.Width(workspace.Name) + 2
+	}
+	workspace := s.current()
+	width += painter.Width(" │ " + string(workspace.Layout) + " │")
+	for _, window := range workspace.Windows {
+		width += painter.Width(s.label(window)) + 3
+	}
+	return width
 }

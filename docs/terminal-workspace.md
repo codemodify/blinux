@@ -83,7 +83,8 @@ Each step ends tested in a VM, as everything else is.
    terminal/vt already carries out), the mouse, and keymaps from
    system-config. The workspace's lock screen on it; the login stays the
    plain text one.
-5. **Polish.** One theme with clinux, and the rest of the picked features.
+5. **Polish.** One theme with clinux, and the rest of the picked features
+   (see "Step 5" below).
 
 ## Where step 1 stands (2026-12-26, overnight)
 
@@ -374,8 +375,14 @@ stays the kernel's.
   sixel images (terminal/vt) but draws none. Filed as R1040 (goframework.io
   a49b53e); the console itself draws pictures, so they show once it is
   built.
-- **Still to do in the step:** pictures (R1040), and a test of the mouse
-  package's reading of the devices.
+- **Pictures in windows (2026-12-27):** R1040 built by the framework
+  (terminal f7dcf6c, terminal-ui-widgets caaa474): the windows draw their
+  programs' kitty and sixel pictures. VM test: a kitty PNG printed in a
+  window on the console is on the screen (its pixels counted).
+- **The mouse package** has tests of the devices' capabilities and of
+  their events becoming reports (mouse, touchpad, tablet).
+
+Step 4 is done.
 
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
@@ -390,6 +397,51 @@ framework (terminal 25718fe, terminal-ui f0ad5c0, terminal-ui-widgets
 34812c6) and adopted in blinux a6b2aae: Shift+F-keys bound once, the menus'
 & back; checked on the console in the VM test (the selected row reads "New
 window"). Both are closed in the ledger (goframework.io 4f4eec4).
+
+## Step 5 (started 2026-12-27): polish
+
+The picked features left after steps 1 to 4, in the order a daily user
+would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
+
+- **Windows that behave (C12, H2, A3).** A window's command runs under
+  `terminal-workspace-environment --run`: when it fails, the window stays
+  with its last screen and a line saying how it ended ("[failed: exit 3]",
+  the title too), and Enter runs it again, q closes it; a layout's command
+  stays when it ends well too. After a restart a command waits for Enter
+  before running again, and a layout's typed line comes back at the prompt
+  without its Enter: nothing runs twice unasked. A shell runs bare, so
+  `exit` still closes its window. terminald is unchanged.
+- **Window states (I1, I2 in part).** A program says what it is doing:
+  `--status working|waiting|done|failed [words]` or wsprog's SetStatus
+  (wsapi 1.8.0). The taskbar marks it (* working, ? waiting, + done,
+  ! failed, in the state's colour); starting to wait for the person is a
+  notice too. The runner sets them itself.
+- **Go to anything (B13, C3).** Window ▸ Go to…: one list of the windows of
+  every workspace (minimised ones too), the workspaces, the projects, the
+  saved layouts, the apps and the commands; the apps, there and in the
+  launcher, the most used first.
+- **Find in a window (D3).** Window ▸ Find…: the framework's find in the
+  scrollback (R928); Enter or Down the next match, Up the one before, C
+  copies it, Escape ends.
+- **Typing into every window (D6).** Window ▸ Type into every window: what
+  is typed in the focused window goes to every window of the workspace
+  until turned off; the top bar says so.
+- **The F-keys to a window (D1 in part).** Window ▸ Give the F-keys to
+  the window: for a program that uses them (Midnight Commander), every key
+  is its program's until Shift+F8 takes them back; the menus are still a
+  click away, and the top bar says so.
+- **Snap and maximise (B4 in part).** Layout ▸ Maximise the window, Snap
+  it left, right, top or bottom: the window floats over that part of the
+  desk.
+- **CPU and memory on the top bar (C1).** From goframework's
+  system-metrics, every 3 seconds; a switch on the settings page.
+- **The console's text size (E2).** The settings page's Console text (by
+  the screen, or 14 to 40 pixels); the console follows the settings' file
+  and changes at once. Kernel messages stay off the console's screen
+  (E9): logind puts the console in graphics mode when it lends the card.
+- **One theme with clinux** waits for the framework: terminal-ui cannot read
+  the desktop's look (look.json, the packs' dark and accent) without
+  desktop-ui; asked for on 2026-12-27.
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);

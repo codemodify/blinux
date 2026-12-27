@@ -18,8 +18,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"image"
+	"image/png"
 	"flag"
 	"fmt"
 	"os"
@@ -102,6 +105,51 @@ func (t *test) shot(name string) error {
 		os.WriteFile(path+".txt", []byte(text), 0o644)
 	}
 	return t.vm.Screenshot(path + ".png")
+}
+
+// lastShot is the newest picture's path.
+func (t *test) lastShot() string {
+	matches, _ := filepath.Glob(filepath.Join(t.out, fmt.Sprintf("%02d-*.png", t.shots)))
+	if len(matches) == 0 {
+		return ""
+	}
+	return matches[0]
+}
+
+// magenta counts the picture's pixels of the test picture's colour.
+func magenta(path string) (int, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	picture, err := png.Decode(file)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	bounds := picture.Bounds()
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, _ := picture.At(x, y).RGBA()
+			if r>>8 > 220 && g>>8 < 40 && b>>8 > 220 {
+				count++
+			}
+		}
+	}
+	return count, nil
+}
+
+// kittyPicture is a shell script printing a magenta square with kitty's
+// graphics protocol, 8 cells by 4.
+func kittyPicture() string {
+	square := image.NewRGBA(image.Rect(0, 0, 48, 48))
+	for i := 0; i < len(square.Pix); i += 4 {
+		copy(square.Pix[i:], []byte{255, 0, 255, 255})
+	}
+	var encoded bytes.Buffer
+	png.Encode(&encoded, square)
+	return "printf '\\033_Gf=100,a=T,c=8,r=4;" + base64.StdEncoding.EncodeToString(encoded.Bytes()) + "\\033\\\\'\n"
 }
 
 // text is what the third console shows, a line per row.
@@ -598,6 +646,50 @@ func (t *test) run() error {
 		return err
 	}
 
+	note("a failed command: its window says how it ended, Enter runs it again, q gives the shell back")
+	if err := t.vm.Type("terminal-workspace-environment --run -- sh -c 'exit 3'\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the failure told", "[failed: exit 3]", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("command-failed"); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.until("run again", "test $(fold -w \"$(stty -F /dev/tty3 size | cut -d' ' -f2)\" /dev/vcs3 | grep -o 'failed: exit 3' | wc -l) -ge 2", 15*time.Second); err != nil {
+		screen, _ := t.text()
+		return fmt.Errorf("%v\n%s", err, screen)
+	}
+	if err := t.vm.Type("q"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo runner-ended:$?\n"); err != nil {
+		return err
+	}
+	if err := t.shows("its code", "runner-ended:3", 15*time.Second); err != nil {
+		return err
+	}
+
+	note("a program says it waits for the person: marked on the taskbar, and a notice")
+	if err := t.vm.Type("terminal-workspace-environment --status waiting approve the plan\n"); err != nil {
+		return err
+	}
+	if err := t.until("the window waiting", "grep -q '\"state\":\"waiting\"' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.until("the notice kept", "grep -q 'waiting: approve the plan' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("window-waiting"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("terminal-workspace-environment --status none\n"); err != nil {
+		return err
+	}
+
 	note("the project's desk saved as a layout of the user's, and opened again")
 	if err := t.command("save the layout"); err != nil {
 		return err
@@ -871,6 +963,35 @@ func (t *test) console(password string) error {
 		return err
 	}
 	if err := t.shot("console-typed"); err != nil {
+		return err
+	}
+	// a picture in a window (kitty's protocol), drawn by the console
+	if _, err := t.guest("cat > /tmp/picture.sh <<'EOF'\n" + kittyPicture() + "EOF\nchmod 755 /tmp/picture.sh"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("clear; sh /tmp/picture.sh; echo; echo pictured > /tmp/console-picture\n"); err != nil {
+		return err
+	}
+	if err := t.until("the picture printed", "test -s /tmp/console-picture", 15*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if err := t.shot("console-picture"); err != nil {
+		return err
+	}
+	if count, err := magenta(t.lastShot()); err != nil || count < 500 {
+		return fmt.Errorf("the picture in the window is not on the screen: %d pixels of it (%v)", count, err)
+	}
+	// the text's size, changed on the settings' file: at once
+	settings := "/home/" + user + "/.config/terminal-workspace-environment/settings.json"
+	if _, err := t.guest("cp " + settings + " /tmp/settings.json 2>/dev/null; printf '{\"consoleTextSize\": 28}\n' > " + settings + " && chown " + user + ": " + settings); err != nil {
+		return err
+	}
+	time.Sleep(2 * time.Second)
+	if err := t.shot("console-text-28"); err != nil {
+		return err
+	}
+	if _, err := t.guest("rm " + settings); err != nil {
 		return err
 	}
 	// another console in front, and back: the card is logind's to lend

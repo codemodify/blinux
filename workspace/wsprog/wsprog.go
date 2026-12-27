@@ -43,6 +43,7 @@ type Workspace struct {
 	run     func(id string) // the program's, for its actions
 	actions []wsapi.Action  // set again at each connection
 	tile    *wsapi.Tile     // set again at each connection
+	status  *wsapi.Status   // set again at each connection
 	seen    int64           // the last choice seen, or counted when the actions were offered
 }
 
@@ -65,8 +66,11 @@ func Connect(address, window, name, version string) (*Workspace, error) {
 		Connected: func(ctx context.Context, _ *client.Connection) {
 			once.Do(func() { close(ready) })
 			thisRef.lock.Lock()
-			actions, tile := thisRef.actions, thisRef.tile
+			actions, tile, status := thisRef.actions, thisRef.tile, thisRef.status
 			thisRef.lock.Unlock()
+			if status != nil {
+				go thisRef.call(func(ctx context.Context) error { return thisRef.api.SetStatus(ctx, *status) })
+			}
 			if tile != nil {
 				go thisRef.call(func(ctx context.Context) error { return thisRef.api.SetTile(ctx, *tile) })
 			}
@@ -172,6 +176,21 @@ func (thisRef *Workspace) SetTile(title string, lines []string) error {
 	thisRef.tile = &tile
 	thisRef.lock.Unlock()
 	err := thisRef.call(func(ctx context.Context) error { return thisRef.api.SetTile(ctx, tile) })
+	if errors.Is(err, client.ErrNotSent) {
+		return nil // sent at the next connection
+	}
+	return err
+}
+
+// SetStatus says what this program is doing (wsapi.Working, Waiting for
+// the person, Done, Failed), marked on the workspace's taskbar, with a
+// few words; no state takes it away.
+func (thisRef *Workspace) SetStatus(state wsapi.WindowState, text string) error {
+	status := wsapi.Status{Window: thisRef.window, State: state, Text: text}
+	thisRef.lock.Lock()
+	thisRef.status = &status
+	thisRef.lock.Unlock()
+	err := thisRef.call(func(ctx context.Context) error { return thisRef.api.SetStatus(ctx, status) })
 	if errors.Is(err, client.ErrNotSent) {
 		return nil // sent at the next connection
 	}

@@ -78,6 +78,12 @@ func (thisRef *Screen) setSettings(change func(*wsapi.Settings)) {
 	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.SetSettings(ctx, settings) })
 }
 
+// The console's text sizes offered.
+var (
+	consoleSizes      = []int{0, 14, 16, 18, 20, 24, 28, 32, 40}
+	consoleSizeTitles = []string{"By the screen", "14 pixels", "16 pixels", "18 pixels", "20 pixels", "24 pixels", "28 pixels", "32 pixels", "40 pixels"}
+)
+
 // What a login starts, as the settings page names it.
 var (
 	atLoginModes  = []string{atlogin.Off, atlogin.On, atlogin.Console}
@@ -144,13 +150,16 @@ func (thisRef *Screen) showSettings() {
 	})
 
 	for _, each := range []struct{ name, label, title string }{
-		{"machine", "Top bar", "Battery, network, sound, update"},
+		{"load", "Top bar", "CPU and memory"},
+		{"machine", "", "Battery, network, sound, update"},
 		{"clock", "", "The clock"},
 		{"keys", "Bottom line", "The F-keys"},
 	} {
 		field := widgets.NewSwitchField(each.title)
 		var hidden bool
 		switch each.name {
+		case "load":
+			hidden = settings.HideLoad
 		case "machine":
 			hidden = settings.HideMachine
 		case "clock":
@@ -164,6 +173,8 @@ func (thisRef *Screen) showSettings() {
 			hide := value != true
 			thisRef.setSettings(func(s *wsapi.Settings) {
 				switch name {
+				case "load":
+					s.HideLoad = hide
 				case "machine":
 					s.HideMachine = hide
 				case "clock":
@@ -174,6 +185,12 @@ func (thisRef *Screen) showSettings() {
 			})
 		})
 	}
+
+	sizes := widgets.NewSelectField(consoleSizeTitles...)
+	sizes.SetValue(consoleSizeTitles[max(slices.Index(consoleSizes, settings.ConsoleTextSize), 0)])
+	form.AddField("consoleSize", "Console text", sizes).Help("On the graphics card's console: changes at once.").OnChange(func(any) {
+		thisRef.setSettings(func(s *wsapi.Settings) { s.ConsoleTextSize = consoleSizes[max(sizes.Index(), 0)] })
+	})
 
 	folders := widgets.NewTextField("the home folder")
 	folders.SetValue(strings.Join(settings.ProjectFolders, ", "))

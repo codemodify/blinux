@@ -13,6 +13,8 @@ require (
 	goframework.io/graphics-paint2d v0.0.7
 	goframework.io/logging-config v0.0.7
 	goframework.io/logging-spec v0.0.7
+	goframework.io/system-metrics-all v0.0.7
+	goframework.io/system-metrics-spec v0.0.7
 	goframework.io/terminal v0.0.7
 	goframework.io/terminal-pty v0.0.7
 	goframework.io/terminal-ui v0.0.7

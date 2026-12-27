@@ -392,3 +392,71 @@ func TestOpenProject(t *testing.T) {
 		t.Fatal("a missing folder opened")
 	}
 }
+
+// TestRunner: with a runner, a window's command runs under it (a shell
+// does not); after a reboot it waits for Enter, and a layout's line is
+// typed again without its Enter.
+func TestRunner(t *testing.T) {
+	saved := wsapi.State{Current: "s1", Workspaces: []wsapi.Workspace{{ID: "s1", Name: "1", Layout: wsapi.Main,
+		Focus: "w1", Windows: []wsapi.Window{{ID: "w1", Session: "old1", Command: []string{"make", "test"}, Keep: true},
+			{ID: "w2", Session: "old2", Run: "go test ./..."}}}}}
+	terminald := &fake{}
+	var lock sync.Mutex
+	var last wsapi.State
+	model := New(Options{Sessions: terminald, Initial: saved, Runner: "/usr/bin/twe", Changed: func(state wsapi.State) {
+		lock.Lock()
+		last = state
+		lock.Unlock()
+	}, Errorf: t.Logf})
+	model.SetSessions(nil) // a reboot: nothing came back
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		list, _ := terminald.List(ctx)
+		terminald.lock.Lock()
+		typed := terminald.typed["t2"] + terminald.typed["t1"]
+		terminald.lock.Unlock()
+		if len(list) == 2 && typed != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			lock.Lock()
+			t.Fatalf("not renewed: %+v %+v", list, last)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	list, _ := terminald.List(ctx)
+	var commands []string
+	for _, session := range list {
+		commands = append(commands, fmt.Sprint(session.Command))
+	}
+	if !slices.Contains(commands, "[/usr/bin/twe --run --keep --wait -- make test]") || !slices.Contains(commands, "[]") {
+		t.Fatalf("commands after the reboot: %q", commands)
+	}
+	terminald.lock.Lock()
+	typed := terminald.typed
+	terminald.lock.Unlock()
+	if typed["t1"]+typed["t2"] != "go test ./..." {
+		t.Fatalf("typed again: %q", typed)
+	}
+
+	window, err := model.Open(ctx, wsapi.Open{Command: []string{"htop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ = terminald.List(ctx)
+	for _, session := range list {
+		if session.ID == window.Session && fmt.Sprint(session.Command) != "[/usr/bin/twe --run -- htop]" {
+			t.Fatalf("an app opened: %q", session.Command)
+		}
+	}
+	if fmt.Sprint(window.Command) != "[htop]" {
+		t.Fatalf("the window's command: %q", window.Command)
+	}
+	shell, _ := model.Open(ctx, wsapi.Open{})
+	list, _ = terminald.List(ctx)
+	for _, session := range list {
+		if session.ID == shell.Session && len(session.Command) != 0 {
+			t.Fatalf("a shell under the runner: %q", session.Command)
+		}
+	}
+}

@@ -209,11 +209,10 @@ func (thisRef *Screen) pickLayout() {
 	})
 }
 
-// pickApp lists the apps that run in a terminal, to open one in a new
-// window.
+// pickApp lists the apps that run in a terminal, the most used first, to
+// open one in a new window.
 func (thisRef *Screen) pickApp() {
-	list := thisRef.options.Apps
-	fetch(thisRef, func(context.Context) ([]apps.App, error) { return list(), nil }, func(found []apps.App) {
+	fetch(thisRef, func(context.Context) ([]apps.App, error) { return thisRef.appsByUse(), nil }, func(found []apps.App) {
 		if len(found) == 0 {
 			widgets.Notify(thisRef.app, "No app that runs in a terminal is installed: App Katalog installs them.", widgets.Info)
 			return
@@ -223,8 +222,7 @@ func (thisRef *Screen) pickApp() {
 			rows[i] = choice{title: app.Name, detail: app.Comment}
 		}
 		thisRef.choose("Open an app", "Type to find an app", rows, func(index int) {
-			app := found[index]
-			thisRef.open(wsapi.Open{Command: app.Command, Name: app.Name, Folder: app.Folder})
+			thisRef.openApp(found[index])
 		})
 	})
 }

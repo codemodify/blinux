@@ -167,3 +167,39 @@ func (thisRef Programs) SetTile(_ context.Context, tile wsapi.Tile) error {
 	m.changed()
 	return nil
 }
+
+// SetStatus sets what a window's program is doing; starting to wait for
+// the person is told as a notice too.
+func (thisRef Programs) SetStatus(_ context.Context, status wsapi.Status) error {
+	switch status.State {
+	case "", wsapi.Working, wsapi.Waiting, wsapi.Done, wsapi.Failed:
+	default:
+		return fmt.Errorf("no state %q", status.State)
+	}
+	text := tidy(status.Text, longestLine)
+	m := thisRef.model
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	window, _, _, err := m.window(status.Window)
+	if err != nil {
+		return err
+	}
+	if window.State == status.State && window.StateText == text {
+		return nil
+	}
+	if status.State == wsapi.Waiting && window.State != wsapi.Waiting {
+		said := "waiting"
+		if text != "" {
+			said += ": " + text
+		}
+		m.notices++
+		m.state.Notices = append(m.state.Notices, wsapi.Notice{ID: m.notices, Window: window.ID, Text: said,
+			Level: wsapi.Warning, At: time.Now().UTC().Truncate(time.Second)})
+		if extra := len(m.state.Notices) - mostNotices; extra > 0 {
+			m.state.Notices = append([]wsapi.Notice(nil), m.state.Notices[extra:]...)
+		}
+	}
+	window.State, window.StateText = status.State, text
+	m.changed()
+	return nil
+}

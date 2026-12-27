@@ -156,3 +156,35 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("used %+v; saved %d", state.Settings, len(saved))
 	}
 }
+
+// TestStatus: a window's state is kept on it; starting to wait is a
+// notice too, once; an unknown state is refused; none takes it away.
+func TestStatus(t *testing.T) {
+	model, _, _ := newModel(t, wsapi.State{})
+	window, err := model.Open(ctx, wsapi.Open{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	programs := model.Programs()
+	if err := programs.SetStatus(ctx, wsapi.Status{Window: window.ID, State: "sleeping"}); err == nil {
+		t.Fatal("an unknown state was taken")
+	}
+	for range 2 {
+		if err := programs.SetStatus(ctx, wsapi.Status{Window: window.ID, State: wsapi.Waiting, Text: "approve the plan?"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state, _ := model.Get(ctx)
+	got := state.Workspaces[0].Windows[0]
+	if got.State != wsapi.Waiting || got.StateText != "approve the plan?" || len(state.Notices) != 1 ||
+		state.Notices[0].Text != "waiting: approve the plan?" || state.Notices[0].Level != wsapi.Warning {
+		t.Fatalf("waiting: %+v, notices %+v", got, state.Notices)
+	}
+	if err := programs.SetStatus(ctx, wsapi.Status{Window: window.ID}); err != nil {
+		t.Fatal(err)
+	}
+	state, _ = model.Get(ctx)
+	if state.Workspaces[0].Windows[0].State != "" {
+		t.Fatalf("not taken away: %+v", state.Workspaces[0].Windows[0])
+	}
+}

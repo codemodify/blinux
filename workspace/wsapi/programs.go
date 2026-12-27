@@ -98,6 +98,28 @@ type Programs interface {
 	// SetTile sets the window's tile on the home screen, in place of the
 	// one it had; no title takes it away. It goes with the window.
 	SetTile(ctx context.Context, tile Tile) error
+	// SetStatus says what the window's program is doing, marked on the
+	// taskbar; a program that starts waiting for the person (a question,
+	// an approval) is also told as a notice. No state takes it away.
+	SetStatus(ctx context.Context, status Status) error
+}
+
+// WindowState is what a window's program is doing.
+type WindowState string
+
+// The states.
+const (
+	Working WindowState = "working"
+	Waiting WindowState = "waiting" // for the person: a question, an approval
+	Done    WindowState = "done"
+	Failed  WindowState = "failed"
+)
+
+// Status is a window's state, and a few words on it.
+type Status struct {
+	Window string      `json:"window"`
+	State  WindowState `json:"state,omitempty"`
+	Text   string      `json:"text,omitempty"`
 }
 
 // Tile is a program's tile on the workspace's home screen: what it has to

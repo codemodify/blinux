@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"slices"
 
+	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/termapi"
 )
 
@@ -35,6 +37,21 @@ func (thisRef sizing) Resize(ctx context.Context, size termapi.Size) error {
 	return thisRef.Sessions.Resize(ctx, size)
 }
 
+// Write is what a window's view sends its program; while typing goes to
+// every window of the workspace (ws.together), what the focused one is
+// sent goes to the others too, as tmux's synchronized panes.
+func (thisRef sizing) Write(ctx context.Context, input termapi.Input) error {
+	err := thisRef.Sessions.Write(ctx, input)
+	if list := thisRef.screen.together.Load(); list != nil && slices.Contains(*list, input.Session) {
+		for _, other := range *list {
+			if other != input.Session {
+				thisRef.Sessions.Write(ctx, termapi.Input{Session: other, Data: input.Data})
+			}
+		}
+	}
+	return err
+}
+
 // isActive tells whether this screen sizes the windows: it is the one used
 // last, or none is yet.
 func (thisRef *Screen) isActive() bool {
@@ -62,4 +79,27 @@ func (thisRef *Screen) activate() {
 	thisRef.activating = true
 	id := thisRef.id
 	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.Activate(ctx, id) })
+}
+
+// toggleTogether turns typing into every window of the workspace on or off.
+func (thisRef *Screen) toggleTogether() {
+	thisRef.togetherOn = !thisRef.togetherOn
+	thisRef.followTogether(thisRef.current())
+	thisRef.showBanner()
+}
+
+// followTogether keeps the sessions typed into together those of the
+// workspace shown, its windows on the desk.
+func (thisRef *Screen) followTogether(workspace wsapi.Workspace) {
+	if !thisRef.togetherOn {
+		thisRef.together.Store(nil)
+		return
+	}
+	var list []string
+	for _, window := range workspace.Windows {
+		if !window.Minimised {
+			list = append(list, window.Session)
+		}
+	}
+	thisRef.together.Store(&list)
 }

@@ -61,6 +61,8 @@ type Options struct {
 	CanLock func() error
 	// Who is the person's name, on the lock page.
 	Who string
+	// State is the screen's state folder: the apps' uses; "": none kept.
+	State string
 }
 
 // Screen is the workspace's screen.
@@ -94,11 +96,16 @@ type Screen struct {
 	home                 bool     // the home screen is shown in place of the windows
 	homeSelected         int      // the home screen's tile chosen
 	connected, terminald bool
-	id                   string      // this screen's, to the daemon
-	active               atomic.Bool // this screen sizes the windows (isActive), for sizing
-	activating           bool        // Activate asked, its state not come yet
-	lockPage             *lockPage   // the lock shown; nil when not locked
-	relock               bool        // the daemon's connection went while locked
+	id                   string                   // this screen's, to the daemon
+	active               atomic.Bool              // this screen sizes the windows (isActive), for sizing
+	activating           bool                     // Activate asked, its state not come yet
+	lockPage             *lockPage                // the lock shown; nil when not locked
+	relock               bool                     // the daemon's connection went while locked
+	load                 string                   // the machine's load, on the top bar
+	find                 *finding                 // the find in a window; its window "" when ended
+	togetherOn           bool                     // typing goes to every window of the workspace shown
+	together             atomic.Pointer[[]string] // their sessions, for sizing.Write; nil when off
+	fkeys                map[string]bool          // windows given the F-keys (ws.fkeys), by window ID
 }
 
 // pane is a window's view of its session.
@@ -158,6 +165,15 @@ var commands = []command{
 	{"ws.home", "Home", "", (*Screen).toggleHome},
 	{"ws.settings", "Settings…", "", (*Screen).showSettings},
 	{"ws.lock", "Lock", "", (*Screen).lockDesk},
+	{"ws.goto", "Go to…", "", (*Screen).gotoAnything},
+	{"ws.find", "Find in the window…", "", (*Screen).startFind},
+	{"ws.together", "Type into every window", "", (*Screen).toggleTogether},
+	{"ws.fkeys", "Give the F-keys to the window", "", (*Screen).giveFKeys},
+	{"ws.maximise", "Maximise the window", "", func(s *Screen) { s.snap("all") }},
+	{"ws.snap.left", "Snap the window to the left half", "", func(s *Screen) { s.snap("left") }},
+	{"ws.snap.right", "Snap the window to the right half", "", func(s *Screen) { s.snap("right") }},
+	{"ws.snap.top", "Snap the window to the top half", "", func(s *Screen) { s.snap("top") }},
+	{"ws.snap.bottom", "Snap the window to the bottom half", "", func(s *Screen) { s.snap("bottom") }},
 }
 
 // keyLog is where every key a window's view is given is written, with
@@ -200,7 +216,7 @@ func New(app *ui.App, options Options) *Screen {
 	if options.Apps == nil {
 		options.Apps = apps.Installed
 	}
-	thisRef := &Screen{app: app, options: options, online: attach.NewOnline(), sessions: map[string]termapi.Session{},
+	thisRef := &Screen{app: app, options: options, online: attach.NewOnline(), sessions: map[string]termapi.Session{}, fkeys: map[string]bool{},
 		panes: map[string]*pane{}, swallow: map[input.Key]bool{}, id: newScreenID()}
 	thisRef.active.Store(true)
 	// The program's keys stay the program's: Ctrl+C, Tab, Ctrl+L, Ctrl+Z
@@ -251,6 +267,7 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef.buildMenus()
 	app.OnInput(func() { app.Do(func() { thisRef.activate(); thisRef.followFocus() }) })
 	app.Every(15*time.Second, thisRef.bar.Invalidate) // the clock
+	thisRef.followLoad()
 	thisRef.followColours()
 	thisRef.stopStatus = func() {}
 	if options.Status != "" {
@@ -298,7 +315,10 @@ func (thisRef *Screen) buildMenus() {
 		item("Se&ttings…", "ws.settings"), item("Loc&k", "ws.lock"), item("&Leave (the windows run on)", "ws.leave"),
 	})
 	thisRef.menus.AddMenu("&Window", []widgets.MenuItem{
+		item("&Go to…", "ws.goto"), separator,
 		item("&New window", "ws.new"), item("Open an &app…", "ws.launch"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
+		item("Fin&d…", "ws.find"), item("&Type into every window", "ws.together"),
+		item("Give the F-&keys to the window", "ws.fkeys"), separator,
 		item("&Float or tile", "ws.float"), item("&Move and size", "ws.place"), item("&Zoom", "ws.zoom"),
 		item("M&inimise", "ws.minimise"), separator,
 		item("&Previous window", "ws.prev"), item("Ne&xt window", "ws.next"),
@@ -314,7 +334,10 @@ func (thisRef *Screen) buildMenus() {
 		chosen := each.layout
 		layouts = append(layouts, widgets.MenuItem{Title: each.title, Run: func() { thisRef.setLayout(chosen) }})
 	}
-	layouts = append(layouts, separator, item("&Next layout", "ws.layout"))
+	layouts = append(layouts, separator, item("&Next layout", "ws.layout"), separator,
+		item("Ma&ximise the window", "ws.maximise"), item("Snap it &left", "ws.snap.left"),
+		item("Snap it righ&t", "ws.snap.right"), item("Snap it to&p", "ws.snap.top"),
+		item("Snap it &bottom", "ws.snap.bottom"))
 	thisRef.menus.AddMenu("&Layout", layouts)
 	thisRef.menus.AddMenu("&Help", []widgets.MenuItem{item("&Commands", "ws.commands"),
 		item("&Keys", "ws.keys"), item("&Notices…", "ws.notices")})
@@ -346,6 +369,12 @@ func (thisRef *Screen) showBanner() {
 	switch {
 	case thisRef.placing != "":
 		thisRef.notice = "Moving the window: arrows move it, Shift+arrows size it, Enter or Esc ends"
+	case thisRef.findingNow():
+		thisRef.notice = thisRef.find.said
+	case thisRef.fkeysNow():
+		thisRef.notice = "The F-keys go to the window: Shift+F8 takes them back"
+	case thisRef.togetherOn:
+		thisRef.notice = "Typing into every window of the workspace (Window ▸ Type into every window ends it)"
 	case !thisRef.connected:
 		thisRef.notice = "The workspace's daemon is not answering: reconnecting… (the windows run on)"
 	case !thisRef.terminald:
@@ -467,6 +496,7 @@ func (thisRef *Screen) sync() {
 	}
 	thisRef.desk.Relayout()
 	thisRef.bar.Invalidate()
+	thisRef.followTogether(workspace)
 	if thisRef.dialog == nil && thisRef.overlay == nil {
 		if window, ok := thisRef.focused(); ok && !window.Minimised && !thisRef.home {
 			p := thisRef.panes[window.Session]
@@ -539,6 +569,18 @@ func (thisRef *Screen) filter(key ui.Key) bool {
 		thisRef.swallow[code] = true
 		thisRef.app.Do(func() { thisRef.placeKey(key) })
 		return true
+	}
+	if thisRef.findingNow() {
+		thisRef.swallow[code] = true
+		thisRef.app.Do(func() { thisRef.findKey(key) })
+		return true
+	}
+	if thisRef.fkeysNow() { // every key the program's, but the one that takes them back
+		if key.Matches("shift+f8") { // on to ws.leave, which takes them back instead
+			thisRef.swallow[code] = true
+			return true
+		}
+		return false
 	}
 	if name, ok := thisRef.app.CommandFor(key); ok && strings.HasPrefix(name, "ws.") {
 		thisRef.swallow[code] = true
@@ -876,6 +918,10 @@ func (thisRef *Screen) showKeys() {
 }
 
 func (thisRef *Screen) leave() {
+	if thisRef.fkeysNow() { // Shift+F8 in a window given the F-keys takes them back
+		thisRef.takeFKeys()
+		return
+	}
 	thisRef.stopStatus()
 	for _, p := range thisRef.panes {
 		p.link.Close()

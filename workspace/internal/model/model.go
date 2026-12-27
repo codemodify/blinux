@@ -46,6 +46,11 @@ type Options struct {
 	// SaveSettings keeps the settings changed through SetSettings (not
 	// those UseSettings is given: they come from where they are kept).
 	SaveSettings func(wsapi.Settings) error
+	// Runner is the program that runs a window's command
+	// (terminal-workspace-environment, whose --run keeps a failed
+	// program's window, and asks before running one again after a
+	// restart); "": commands run bare.
+	Runner string
 }
 
 // Model is the desk.
@@ -279,7 +284,7 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	id := newID("w")
-	session, err := thisRef.openSession(ctx, termapi.OpenRequest{Command: request.Command,
+	session, err := thisRef.openSession(ctx, termapi.OpenRequest{Command: thisRef.wrap(request.Command, request.Keep, false),
 		Folder: request.Folder, Name: request.Name, Columns: request.Columns, Rows: request.Rows, Env: thisRef.env(id)})
 	if err != nil {
 		return wsapi.Window{}, fmt.Errorf("terminald: %w", err)
@@ -292,7 +297,7 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 		workspace, _ = thisRef.workspace("")
 	}
 	window := wsapi.Window{ID: id, Session: session.ID, Floating: request.Floating || request.Scratch,
-		Rect: request.Rect, Scratch: request.Scratch, Command: request.Command}
+		Rect: request.Rect, Scratch: request.Scratch, Command: request.Command, Keep: request.Keep}
 	if window.Scratch {
 		for i := range thisRef.state.Workspaces {
 			for j := range thisRef.state.Workspaces[i].Windows {
@@ -305,6 +310,23 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 	thisRef.state.Current = workspace.ID
 	thisRef.changed()
 	return window, nil
+}
+
+// wrap is the command a window's session runs: its program under the
+// runner (Options.Runner), which waits for Enter first after a restart.
+// A shell (no command) runs bare: its exit closes the window.
+func (thisRef *Model) wrap(command []string, keep, wait bool) []string {
+	if len(command) == 0 || thisRef.options.Runner == "" {
+		return command
+	}
+	wrapped := []string{thisRef.options.Runner, "--run"}
+	if keep {
+		wrapped = append(wrapped, "--keep")
+	}
+	if wait {
+		wrapped = append(wrapped, "--wait")
+	}
+	return append(append(wrapped, "--"), command...)
 }
 
 // env is what a window's program is told of the workspace: the daemon's
@@ -554,7 +576,17 @@ func (thisRef *Model) renew(id string, old termapi.Session, known bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	request := termapi.OpenRequest{Name: old.Name, Folder: old.Folder, Columns: old.Columns, Rows: old.Rows, Env: thisRef.env(id)}
-	if len(old.Command) > 0 {
+	thisRef.lock.Lock()
+	window, _, _, err := thisRef.window(id)
+	run := ""
+	if err == nil && len(window.Command) == 0 {
+		run = window.Run
+	}
+	thisRef.lock.Unlock()
+	switch {
+	case err == nil && len(window.Command) > 0: // not run again unasked
+		request.Command = thisRef.wrap(window.Command, window.Keep, true)
+	case len(old.Command) > 0:
 		request.Command = old.Command
 	}
 	session, err := thisRef.openSession(ctx, request)
@@ -564,7 +596,7 @@ func (thisRef *Model) renew(id string, old termapi.Session, known bool) {
 	}
 	thisRef.lock.Lock()
 	thisRef.pending[session.ID] = true
-	window, _, _, err := thisRef.window(id)
+	window, _, _, err = thisRef.window(id)
 	if err != nil { // closed meanwhile
 		thisRef.lock.Unlock()
 		thisRef.closeSession(ctx, session.ID)
@@ -573,6 +605,11 @@ func (thisRef *Model) renew(id string, old termapi.Session, known bool) {
 	window.Session = session.ID
 	thisRef.changed()
 	thisRef.lock.Unlock()
+	if run != "" { // the layout's line typed again, not run: Enter runs it
+		if err := thisRef.options.Sessions.Write(ctx, termapi.Input{Session: session.ID, Data: []byte(run)}); err != nil {
+			thisRef.options.Errorf("typing in window %s: %v", id, err)
+		}
+	}
 	if known {
 		thisRef.closeSession(ctx, old.ID)
 	}

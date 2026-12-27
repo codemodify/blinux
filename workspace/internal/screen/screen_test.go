@@ -3,6 +3,7 @@ package screen
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -557,4 +558,156 @@ func TestLockFromOutside(t *testing.T) {
 	f.wait("the lock page", f.has("Locked"))
 	f.desk.Lock(context.Background(), false) // opened on another screen
 	f.wait("the desk again", func() bool { return f.has("session t1")() && !f.has("Locked")() })
+}
+
+// TestGoto: one list finds a window on another workspace, an app (counted,
+// and listed first after), a command.
+func TestGoto(t *testing.T) {
+	f := start(t)
+	f.screen.options.State = t.TempDir()
+	f.wait("a first window", f.has("session t1"))
+	second, err := f.desk.AddWorkspace(context.Background(), wsapi.NewWorkspace{Name: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.desk.Open(context.Background(), wsapi.Open{Workspace: second.ID, Name: "far away"}); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := f.desk.Get(context.Background())
+	if _, err := f.desk.Show(context.Background(), first.Workspaces[0].ID), error(nil); err != nil {
+		t.Fatal(err)
+	}
+	f.wait("the first workspace", func() bool { return f.screen.state.Current == first.Workspaces[0].ID })
+	f.driver.App.RunCommand("ws.goto")
+	f.wait("the list", f.has("Type to find a window"))
+	if !f.has("Htop")() || !f.has("command · F1")() {
+		t.Fatalf("the list lacks the apps or the commands:\n%s", f.driver.Screen())
+	}
+	f.driver.Type("far away")
+	f.driver.Press("enter")
+	f.wait("the window on the other workspace shown", func() bool { return f.screen.state.Current == second.ID })
+
+	f.driver.App.RunCommand("ws.goto")
+	f.wait("the list", f.has("Type to find a window"))
+	f.driver.Type("settings")
+	f.driver.Press("enter")
+	f.wait("the app opened", func() bool {
+		sessions, _ := f.terminald.List(context.Background())
+		return slices.ContainsFunc(sessions, func(s termapi.Session) bool { return slices.Contains(s.Command, "system-config-tui") })
+	})
+	if apps := f.screen.appsByUse(); apps[0].ID != "system-config-tui" {
+		t.Fatalf("the app used is not first: %+v", apps)
+	}
+}
+
+// TestFind: text found in a window's scrollback, the next and the one
+// before, Escape ends and the keys are the program's again.
+func TestFind(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.terminald.Write(context.Background(), termapi.Input{Session: "t1", Data: []byte("alpha needle\r\nbeta\r\ngamma needle\r\n")})
+	f.wait("the output", f.has("gamma needle"))
+	f.driver.App.RunCommand("ws.find")
+	f.wait("asked", f.has("Find in the window"))
+	f.driver.Type("needle")
+	f.driver.Press("enter")
+	f.wait("the first found", f.has(`"needle": 1 of 2`))
+	f.driver.Press("down")
+	f.wait("the next", f.has(`"needle": 2 of 2`))
+	f.driver.Press("up")
+	f.wait("the one before", f.has(`"needle": 1 of 2`))
+	written := f.terminald.Written("t1")
+	f.driver.Press("escape")
+	f.wait("the find ended", func() bool { return !f.has("of 2")() })
+	f.driver.Type("x")
+	f.wait("typing reaches the program again", func() bool { return f.terminald.Written("t1") != written })
+}
+
+// TestTogether: typing into every window of the workspace, then not.
+func TestTogether(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("f2")
+	f.wait("a second window", func() bool { return len(f.workspace().Windows) == 2 })
+	f.driver.App.RunCommand("ws.together")
+	f.wait("told", f.has("Typing into every window"))
+	f.driver.Type("both")
+	f.wait("typed into both", func() bool {
+		return strings.Contains(f.terminald.Written("t1"), "both") && strings.Contains(f.terminald.Written("t2"), "both")
+	})
+	f.driver.App.RunCommand("ws.together")
+	f.wait("ended", func() bool { return !f.has("Typing into every window")() })
+	f.driver.Type("one")
+	f.wait("typed into the focused one", func() bool { return strings.Contains(f.terminald.Written("t2"), "one") })
+	time.Sleep(100 * time.Millisecond)
+	if strings.Contains(f.terminald.Written("t1"), "one") {
+		t.Fatal("still typed into the other window")
+	}
+}
+
+// TestStatusMark: a window's state is marked on the taskbar.
+func TestStatusMark(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	window := f.workspace().Windows[0]
+	f.desk.Programs().SetStatus(context.Background(), wsapi.Status{Window: window.ID, State: wsapi.Failed, Text: "exit 2"})
+	f.wait("the mark", func() bool { return strings.Contains(f.driver.Lines()[0], "!sh") })
+	f.desk.Programs().SetStatus(context.Background(), wsapi.Status{Window: window.ID, State: wsapi.Waiting})
+	f.wait("waiting", func() bool { return strings.Contains(f.driver.Lines()[0], "?sh") })
+}
+
+// TestFKeys: a window given the F-keys gets F2 (no new window), until
+// Shift+F8 takes them back.
+func TestFKeys(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.App.RunCommand("ws.fkeys")
+	f.wait("told", f.has("The F-keys go to the window"))
+	written := f.terminald.Written("t1")
+	f.driver.Press("f2")
+	f.wait("F2 sent to the program", func() bool { return f.terminald.Written("t1") != written })
+	if len(f.workspace().Windows) != 1 {
+		t.Fatal("F2 opened a window")
+	}
+	f.driver.Press("shift+f8")
+	f.wait("taken back", func() bool { return !f.has("The F-keys go to the window")() })
+	if f.left {
+		t.Fatal("Shift+F8 left the workspace")
+	}
+	f.driver.Press("f2")
+	f.wait("F2 the workspace's again", func() bool { return len(f.workspace().Windows) == 2 })
+}
+
+// TestSnap: a window snapped to the right half floats there; maximised it
+// fills the desk.
+func TestSnap(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	content := f.screen.desk.Content()
+	f.driver.App.RunCommand("ws.snap.right")
+	f.wait("snapped right", func() bool {
+		w := f.workspace().Windows
+		return len(w) == 1 && w[0].Floating && w[0].Rect.X == content.Width/2 && w[0].Rect.Width == content.Width-content.Width/2 && w[0].Rect.Height == content.Height
+	})
+	f.driver.App.RunCommand("ws.maximise")
+	f.wait("maximised", func() bool {
+		w := f.workspace().Windows
+		return len(w) == 1 && w[0].Rect.X == 0 && w[0].Rect.Width == content.Width
+	})
+}
+
+// TestBarRoom: where the windows do not fit, the load leaves the top bar
+// first.
+func TestBarRoom(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.App.Do(func() { f.screen.load = "cpu 10% · mem 20%"; f.screen.bar.Invalidate() })
+	f.wait("the load shown", func() bool { return strings.Contains(f.driver.Lines()[0], "cpu 10%") })
+	for i := range 6 {
+		f.desk.Open(context.Background(), wsapi.Open{Name: fmt.Sprintf("a long window name %d", i)})
+	}
+	f.wait("the windows first", func() bool {
+		line := f.driver.Lines()[0]
+		return !strings.Contains(line, "cpu 10%") && strings.Contains(line, "a long window name 0")
+	})
 }

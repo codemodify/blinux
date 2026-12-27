@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.6.0"
+const Version = "1.8.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -114,6 +114,14 @@ type Window struct {
 	Command []string `json:"command,omitempty"`
 	// Run is the line a layout typed in its shell when it opened.
 	Run string `json:"run,omitempty"`
+	// State is what its program says it is doing (Programs.SetStatus),
+	// and StateText a few words on it.
+	State     WindowState `json:"state,omitempty"`
+	StateText string      `json:"stateText,omitempty"`
+	// Keep keeps the window when its program ends well (a layout's
+	// command): it shows how it ended, and Enter runs it again. Any
+	// window's program that fails is kept so.
+	Keep bool `json:"keep,omitempty"`
 	// Actions are what its program offers in the command palette
 	// (Programs.SetActions).
 	Actions []Action `json:"actions,omitempty"`
@@ -179,8 +187,13 @@ type Settings struct {
 	// HideMachine leaves the battery, network, sound and update off the
 	// top bar; HideClock the clock; HideKeys the keys' line at the bottom.
 	HideMachine bool `json:"hideMachine,omitempty"`
-	HideClock   bool `json:"hideClock,omitempty"`
-	HideKeys    bool `json:"hideKeys,omitempty"`
+	// HideLoad leaves the CPUs' and the memory's use off the top bar.
+	HideLoad bool `json:"hideLoad,omitempty"`
+	// ConsoleTextSize is the text's size on the graphics card's console
+	// (terminal-workspace-console), in pixels; 0: by the screen's height.
+	ConsoleTextSize int  `json:"consoleTextSize,omitempty"`
+	HideClock       bool `json:"hideClock,omitempty"`
+	HideKeys        bool `json:"hideKeys,omitempty"`
 }
 
 // Workspace returns the workspace with this ID.
@@ -232,6 +245,8 @@ type Open struct {
 	Rect     Rect `json:"rect"`
 	// Scratch makes it the scratch window (floating).
 	Scratch bool `json:"scratch,omitempty"`
+	// Keep keeps the window when its program ends well (Window.Keep).
+	Keep bool `json:"keep,omitempty"`
 	// Columns and Rows are the session's first size; 0: 80 by 24.
 	Columns int `json:"columns,omitempty"`
 	Rows    int `json:"rows,omitempty"`

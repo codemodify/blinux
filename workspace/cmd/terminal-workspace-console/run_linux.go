@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"github.com/codemodify/blinux/display/mouse"
 	"github.com/codemodify/blinux/display/seat"
 	"github.com/codemodify/blinux/workspace/internal/console"
+	"github.com/codemodify/blinux/workspace/internal/settingsfile"
+	"github.com/codemodify/blinux/workspace/wsapi"
 	ui "goframework.io/desktop-ui"
 	terminalview "goframework.io/desktop-ui-terminal"
 	"goframework.io/desktop-ui/platform"
@@ -25,6 +28,7 @@ import (
 	paint2d "goframework.io/graphics-paint2d"
 	"goframework.io/terminal"
 	pty "goframework.io/terminal-pty"
+	disk "goframework.io/vfs-source-disk"
 )
 
 // session is the program's pseudo-terminal, as the view takes it.
@@ -92,7 +96,21 @@ func run(command []string) error {
 	}
 	defer program.Close()
 	view := terminalview.New(session{program})
-	view.SetFont("", fontSize(height))
+	view.SetFont("", fontSize(height, 0))
+	// The text's size follows the workspace's settings (Console text).
+	if places, err := disk.UserPlaces(wsapi.Name); err == nil {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		size := 0
+		settingsfile.Follow(ctx, places.Config, func(settings wsapi.Settings) {
+			app.Post(func() {
+				if settings.ConsoleTextSize != size {
+					size = settings.ConsoleTextSize
+					view.SetFont("", fontSize(height, size))
+				}
+			})
+		}, func(string, ...any) {})
+	}
 	ended := make(chan struct{})
 	view.OnExit(func(int, error) { close(ended); app.Quit() })
 	window.SetContent(view)
@@ -169,9 +187,15 @@ func run(command []string) error {
 	return err
 }
 
-// fontSize is the cells' size for a screen this many pixels high: about 45
-// rows, never smaller than a text console's.
-func fontSize(height int) float32 { return float32(max(16, height/45)) }
+// fontSize is the cells' size: the one chosen (Console text), else for a
+// screen this many pixels high, about 45 rows, never smaller than a text
+// console's.
+func fontSize(height, chosen int) float32 {
+	if chosen > 0 {
+		return float32(chosen)
+	}
+	return float32(max(16, height/45))
+}
 
 // openCard takes the graphics card with a screen connected, and that
 // screen.

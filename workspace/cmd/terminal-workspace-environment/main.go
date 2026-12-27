@@ -18,8 +18,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/codemodify/blinux/workspace/internal/atlogin"
+	"github.com/codemodify/blinux/workspace/internal/runner"
 	"github.com/codemodify/blinux/workspace/internal/screen"
 	"github.com/codemodify/blinux/workspace/internal/wslink"
 	"github.com/codemodify/blinux/workspace/layoutfile"
@@ -42,6 +44,10 @@ func main() {
 	level := flags.String("level", "info", "the notice's level: info, success, warning or failure")
 	tile := flags.String("tile", "", "from a program in a workspace window: its tile on the home screen, this title and the arguments' lines (at most 6); an empty title takes it away")
 	atLogin := flags.String("at-login", "", "on: start the workspace at each login on a text console; console: start it on the graphics card (terminal-workspace-console), the text console's where that cannot start; off: the plain shell again")
+	statusOf := flags.String("status", "", "from a program in a workspace window: what it is doing, marked on the taskbar: working, waiting (for you: also a notice), done, failed, or none; the arguments are a few words on it")
+	runIt := flags.Bool("run", false, "for the workspace's windows: run the command after --; when it fails, keep the window and say how it ended, Enter runs it again")
+	keep := flags.Bool("keep", false, "with --run: keep the window when the command ends well too")
+	wait := flags.Bool("wait", false, "with --run: wait for Enter before running it (it ran before a restart)")
 	lock := flags.Bool("lock", false, "lock the desk: every screen of it asks for the password")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
@@ -66,6 +72,22 @@ func main() {
 		}
 		return
 	}
+	if *statusOf != "" {
+		state := wsapi.WindowState(*statusOf)
+		if state == "none" {
+			state = ""
+		}
+		ws, err := wsprog.FromEnv(wsapi.Name, Version)
+		if err == nil {
+			err = ws.SetStatus(state, strings.Join(flags.Args(), " "))
+			ws.Close()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, wsapi.Name+":", err)
+			os.Exit(1)
+		}
+		return
+	}
 	tileGiven := false
 	flags.Visit(func(each *flag.Flag) { tileGiven = tileGiven || each.Name == "tile" })
 	if tileGiven {
@@ -79,6 +101,16 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if *runIt {
+		options := runner.Options{Command: flags.Args(), Keep: *keep, Wait: *wait}
+		if ws, err := wsprog.FromEnv(wsapi.Name, Version); err == nil { // in a workspace window: its state marked
+			options.Status = func(state, text string) { ws.SetStatus(wsapi.WindowState(state), text) }
+			code := runner.Run(options)
+			ws.Close()
+			os.Exit(code)
+		}
+		os.Exit(runner.Run(options))
 	}
 	if *lock {
 		if err := lockNow(); err != nil {
@@ -116,7 +148,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	s = screen.New(app, withLock(screen.Options{Sessions: terminald.API, Status: systemConfig, Config: places.Config}))
+	s = screen.New(app, withLock(screen.Options{Sessions: terminald.API, Status: systemConfig, Config: places.Config, State: places.State}))
 	daemon, err := wslink.Start(wslink.Options{Name: wsapi.Name, Version: Version,
 		State:     func(state wsapi.State) { app.Do(func() { s.SetState(state) }) },
 		Connected: func(up bool) { app.Do(func() { s.SetConnected(up) }) },
