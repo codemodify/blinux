@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.4.0"
+const Version = "1.5.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -149,6 +149,10 @@ type State struct {
 	// Settings are the workspace's own (Workspace ▸ Settings), kept in
 	// SettingsFile in its configuration folder.
 	Settings Settings `json:"settings"`
+	// Active is the screen used last (Activate): it alone sizes the
+	// windows' sessions, which the others show at its sizes, as tmux's
+	// latest client does. "": none yet.
+	Active string `json:"active,omitempty"`
 }
 
 // SettingsFile is the workspace's settings' file in its configuration
@@ -354,6 +358,9 @@ type Workspaces interface {
 	// SetSettings changes the workspace's settings; they apply at once,
 	// on every screen, and are kept.
 	SetSettings(ctx context.Context, settings Settings) error
+	// Activate makes a screen the one used last (State.Active): a screen
+	// calls it when it is typed on or clicked, and it is not already.
+	Activate(ctx context.Context, screen string) error
 }
 
 // Choice is an action of a window, chosen.

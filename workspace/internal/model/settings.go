@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -89,6 +90,20 @@ func tidyFolders(folders []string) []string {
 		}
 	}
 	return kept
+}
+
+// Activate makes a screen the one that sizes the windows (State.Active).
+func (thisRef *Model) Activate(_ context.Context, screen string) error {
+	if screen == "" || len(screen) > 64 {
+		return errors.New("a screen is named by 1 to 64 bytes")
+	}
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	if thisRef.state.Active != screen {
+		thisRef.state.Active = screen
+		thisRef.changed()
+	}
+	return nil
 }
 
 // newLayout is a new workspace's layout; with the lock held.

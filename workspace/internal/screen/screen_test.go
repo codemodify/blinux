@@ -30,6 +30,8 @@ type fixture struct {
 	desk      *model.Model
 	terminald *faketerm.Terminald
 	left      bool
+	lock      sync.Mutex
+	others    []func(wsapi.State) // more screens told the desk
 }
 
 func start(t *testing.T) *fixture {
@@ -60,6 +62,12 @@ func startFull(t *testing.T, store *projects.Store, config string) *fixture {
 					f.screen.SetState(state)
 				}
 			})
+			f.lock.Lock()
+			others := slices.Clone(f.others)
+			f.lock.Unlock()
+			for _, other := range others {
+				other(state)
+			}
 		}})
 	f.terminald.Changed = func(list []termapi.Session) {
 		f.desk.SetSessions(list)
@@ -439,5 +447,44 @@ func TestSettings(t *testing.T) {
 	f.wait("the keys' line and the clock gone", func() bool {
 		lines := f.driver.Lines()
 		return !strings.Contains(lines[len(lines)-1], "Commands") && !strings.Contains(lines[0], time.Now().Format("15:"))
+	})
+}
+
+// TestTwoScreens: the workspace on a second, larger screen; the screen used
+// last sizes the windows, the other shows them at its sizes and says so.
+func TestTwoScreens(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.wait("the first screen's size", func() bool { return f.terminald.Size("t1").Columns == 118 })
+	other := uitest.NewDriver(t, uitest.Size(160, 50), uitest.Unchecked())
+	var second *Screen
+	second = New(other.App, Options{Workspaces: f.desk, Sessions: f.terminald})
+	other.Start(second.Root())
+	second.SetConnected(true)
+	second.SetTerminald(true)
+	f.lock.Lock()
+	f.others = append(f.others, func(state wsapi.State) { other.App.Do(func() { second.SetState(state) }) })
+	f.lock.Unlock()
+	state, _ := f.desk.Get(context.Background())
+	sessions, _ := f.terminald.List(context.Background())
+	second.SetSessions(sessions)
+	second.SetState(state)
+	settle := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("waited for %s; t1 is %+v; the first screen:\n%s\nthe second:\n%s", what, f.terminald.Size("t1"), f.driver.Screen(), other.Screen())
+			}
+			time.Sleep(5 * time.Millisecond)
+			f.driver.Settle()
+			other.Settle()
+		}
+	}
+	settle("the second screen started, sizing", func() bool { return f.terminald.Size("t1").Columns == 158 })
+	settle("the first screen telling it", func() bool { return strings.Contains(f.driver.Lines()[0], "sized by another screen") })
+	f.driver.Type("x") // the first screen used again
+	settle("the first screen sizing again", func() bool {
+		return f.terminald.Size("t1").Columns == 118 && strings.Contains(other.Lines()[0], "sized by another screen")
 	})
 }

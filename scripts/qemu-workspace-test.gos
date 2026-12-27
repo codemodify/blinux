@@ -604,6 +604,29 @@ func (t *test) run() error {
 		return fmt.Errorf("the desk was not saved: %v", err)
 	}
 
+	note("a second screen of the same desk (a terminal 100 by 30, as an SSH login gives): it sizes the windows; typing on the console takes them back")
+	// all of it detached, its output nowhere: the guest's command returns at once
+	second := "printf '%s\\n' 'export XDG_RUNTIME_DIR=/run/user/$(id -u)' 'sleep 600 | script -qfc \"stty cols 100 rows 30; exec terminal-workspace-environment\" /dev/null' > /tmp/second.sh" +
+		" && chmod 755 /tmp/second.sh; setsid -f su - " + user + " -c /tmp/second.sh </dev/null >/dev/null 2>&1"
+	if _, err := t.guest(second); err != nil {
+		return err
+	}
+	if err := t.shows("the console sized by the second screen", "sized by another screen", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("second-screen-sizes"); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.hides("the console sizing again", "sized by another screen", 10*time.Second); err != nil {
+		return err
+	}
+	if _, err := t.guest("pkill -u " + user + " -x script; pkill -u " + user + " -f 'sleep 600'; true"); err != nil {
+		return err
+	}
+
 	note("leave, and come back to the same desk")
 	if err := t.keys("shift+f8"); err != nil {
 		return err

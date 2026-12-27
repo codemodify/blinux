@@ -20,6 +20,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/codemodify/blinux/workspace/internal/apps"
@@ -85,6 +86,9 @@ type Screen struct {
 	home                 bool     // the home screen is shown in place of the windows
 	homeSelected         int      // the home screen's tile chosen
 	connected, terminald bool
+	id                   string      // this screen's, to the daemon
+	active               atomic.Bool // this screen sizes the windows (isActive), for sizing
+	activating           bool        // Activate asked, its state not come yet
 }
 
 // pane is a window's view of its session.
@@ -186,7 +190,8 @@ func New(app *ui.App, options Options) *Screen {
 		options.Apps = apps.Installed
 	}
 	thisRef := &Screen{app: app, options: options, online: attach.NewOnline(), sessions: map[string]termapi.Session{},
-		panes: map[string]*pane{}, swallow: map[input.Key]bool{}}
+		panes: map[string]*pane{}, swallow: map[input.Key]bool{}, id: newScreenID()}
+	thisRef.active.Store(true)
 	// The program's keys stay the program's: Ctrl+C, Tab, Ctrl+L, Ctrl+Z
 	// are no commands of the workspace. Tab and Shift+Tab still move
 	// between a dialog's fields and buttons: only a window's program does
@@ -229,7 +234,7 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef.top = ui.Row(thisRef.menus, thisRef.bar)
 	thisRef.root = ui.Column(thisRef.top, thisRef.desk, thisRef.hints)
 	thisRef.buildMenus()
-	app.OnInput(func() { app.Do(thisRef.followFocus) })
+	app.OnInput(func() { app.Do(func() { thisRef.activate(); thisRef.followFocus() }) })
 	app.Every(15*time.Second, thisRef.bar.Invalidate) // the clock
 	thisRef.followColours()
 	thisRef.stopStatus = func() {}
@@ -347,6 +352,10 @@ func (thisRef *Screen) SetState(state wsapi.State) {
 	first := !thisRef.haveState
 	thisRef.state = state
 	thisRef.haveState = true
+	thisRef.followActive()
+	if first {
+		thisRef.activate() // a screen started is the one being looked at
+	}
 	thisRef.showNotices(first)
 	thisRef.showKeysLine()
 	thisRef.openFirst()
@@ -391,7 +400,7 @@ func (thisRef *Screen) paneFor(window wsapi.Window) *pane {
 	if p := thisRef.panes[window.Session]; p != nil {
 		return p
 	}
-	link := attach.New(thisRef.options.Sessions, window.Session, thisRef.online)
+	link := attach.New(sizing{thisRef.options.Sessions, thisRef}, window.Session, thisRef.online)
 	view := terminalview.New(nil)
 	view.SetKeyFilter(thisRef.filter)
 	view.Attach(link)

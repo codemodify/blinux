@@ -23,6 +23,7 @@ type workspacesStub struct{ caller protocol.Caller }
 // Describe take its methods.
 func init() {
 	protocol.RegisterMethods[Workspaces](
+		protocol.Method{Name: "Activate", Func: Workspaces.Activate},
 		protocol.Method{Name: "AddWorkspace", Func: Workspaces.AddWorkspace},
 		protocol.Method{Name: "Arrange", Func: Workspaces.Arrange},
 		protocol.Method{Name: "Choose", Func: Workspaces.Choose},
@@ -140,4 +141,8 @@ func (thisRef workspacesStub) Choose(ctx context.Context, in Choice) error {
 
 func (thisRef workspacesStub) SetSettings(ctx context.Context, in Settings) error {
 	return thisRef.caller.Invoke(ctx, workspacesAPI+".SetSettings", in, nil)
+}
+
+func (thisRef workspacesStub) Activate(ctx context.Context, in string) error {
+	return thisRef.caller.Invoke(ctx, workspacesAPI+".Activate", in, nil)
 }

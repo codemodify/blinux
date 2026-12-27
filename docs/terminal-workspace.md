@@ -266,6 +266,26 @@ Found on the way:
 - terminal-ui's ParseTheme keeps the name "ansi" for a file whose base is
   dark or light and which names no theme: small, and not filed.
 
+## Step 3 (started 2026-12-26 night)
+
+The owner's decision: sharing a workspace with someone goes over SSH (their
+public key added to the share, a guest login that can only join that one
+workspace, watching or typing as chosen, ended at will); no network service
+of the workspace's own.
+
+- **Several screens of one desk.** The workspace on the console and over SSH
+  (or in a Terminal window) at once: each screen is told the desk, and the
+  one used last sizes the windows' sessions (wsapi.State.Active, Activate,
+  wsapi 1.5.0), as tmux's "latest" client. The others show the windows at
+  its sizes, and their top bar says "sized by another screen"; typing or
+  clicking on one makes it the one. Its views' sizes are held back by a
+  wrapper of terminald's API in the screen (internal/screen/active.go), so
+  the Terminal's attach package is unchanged. Checked: a screen test (two
+  screens of 120 and 160 columns on one desk, the session sized by the one
+  used last) and the console VM test (40 pictures: a second screen, 100 by
+  30, started as the user's; the console says it is sized by it; Enter on
+  the console takes the sizes back).
+
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
 evening in place of the workspace's own.

@@ -77,6 +77,7 @@ func New(options Options) *Model {
 	if options.Chosen == nil {
 		options.Chosen = func(wsapi.Chosen) {}
 	}
+	options.Initial.Active = "" // the screens of before are gone
 	thisRef := &Model{options: options, state: clone(options.Initial), pending: map[string]bool{},
 		renewing: map[string]bool{}}
 	thisRef.normalise()

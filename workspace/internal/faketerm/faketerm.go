@@ -21,13 +21,14 @@ type Terminald struct {
 	streams  map[string][]chan []byte // each stream's output, written in order
 	written  map[string][]byte
 	busy     map[string]bool
+	sizes    map[string]termapi.Size // each session's last size
 	// Changed is told the list after each change, off the lock.
 	Changed func([]termapi.Session)
 }
 
 // New makes the fake.
 func New() *Terminald {
-	return &Terminald{streams: map[string][]chan []byte{}, written: map[string][]byte{}, busy: map[string]bool{}}
+	return &Terminald{streams: map[string][]chan []byte{}, written: map[string][]byte{}, busy: map[string]bool{}, sizes: map[string]termapi.Size{}}
 }
 
 func (thisRef *Terminald) changed() {
@@ -110,7 +111,19 @@ func (thisRef *Terminald) Write(_ context.Context, input termapi.Input) error {
 	return nil
 }
 
-func (*Terminald) Resize(context.Context, termapi.Size) error { return nil }
+func (thisRef *Terminald) Resize(_ context.Context, size termapi.Size) error {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	thisRef.sizes[size.Session] = size
+	return nil
+}
+
+// Size is a session's last size.
+func (thisRef *Terminald) Size(id string) termapi.Size {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	return thisRef.sizes[id]
+}
 
 func (thisRef *Terminald) Rename(_ context.Context, rename termapi.Rename) error {
 	thisRef.lock.Lock()
