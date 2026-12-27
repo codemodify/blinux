@@ -140,6 +140,31 @@ func magenta(path string) (int, error) {
 	return count, nil
 }
 
+// near counts a picture's pixels within tolerance of a colour.
+func near(path string, red, green, blue, tolerance int) (int, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	picture, err := png.Decode(file)
+	if err != nil {
+		return 0, err
+	}
+	close := func(a uint32, b int) bool { d := int(a>>8) - b; return d <= tolerance && d >= -tolerance }
+	count := 0
+	bounds := picture.Bounds()
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, _ := picture.At(x, y).RGBA()
+			if close(r, red) && close(g, green) && close(b, blue) {
+				count++
+			}
+		}
+	}
+	return count, nil
+}
+
 // kittyPicture is a shell script printing a magenta square with kitty's
 // graphics protocol, 8 cells by 4.
 func kittyPicture() string {
@@ -690,6 +715,132 @@ func (t *test) run() error {
 		return err
 	}
 
+	note("find in the window, C copies the match; the copies list pastes it back")
+	if err := t.command("find in the window"); err != nil {
+		return err
+	}
+	if err := t.shows("the find's question", "the text to find", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("runner-ended:3\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the match found", "1/1 ", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("find"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("c"); err != nil {
+		return err
+	}
+	if err := t.shows("copied", "Copied", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo "); err != nil {
+		return err
+	}
+	if err := t.command("paste a copy"); err != nil {
+		return err
+	}
+	if err := t.shows("the copies", "Type to find a copy", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("copies"); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.vm.Type(" | tr a-z A-Z\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the copy pasted and run", "RUNNER-ENDED:3", 10*time.Second); err != nil {
+		return err
+	}
+
+	note("the composer: two lines written, sent to the window as typed")
+	if err := t.command("compose lines"); err != nil {
+		return err
+	}
+	if err := t.shows("the composer", "Ctrl+Enter sends", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo composed-$((40+2))\necho second-$((1+1))"); err != nil {
+		return err
+	}
+	if err := t.shot("composer"); err != nil {
+		return err
+	}
+	if err := t.keys("tab", "ret"); err != nil { // Send: the Linux console cannot tell Ctrl+Enter from Enter
+		return err
+	}
+	if err := t.shows("the first line run", "composed-42", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("the second line run", "second-2", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("composed"); err != nil {
+		return err
+	}
+
+	note("the window's text saved to a file in the home folder")
+	if err := t.command("save the window's text"); err != nil {
+		return err
+	}
+	if err := t.shows("where to save it", "Save the window's text", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.until("the text saved", "grep -l composed-42 /home/"+user+"/*.txt | grep -q .", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("told", "Saved to", 10*time.Second); err != nil {
+		return err
+	}
+	if saved, err := t.guest("cat /home/" + user + "/*.txt; rm -f /home/" + user + "/*.txt"); err == nil {
+		os.WriteFile(filepath.Join(t.out, "window-text.txt"), []byte(saved), 0o644)
+	}
+
+	note("--do from a shell: the desk listed, a window opened")
+	if err := t.vm.Type("terminal-workspace-environment --do list > /tmp/do-list\n"); err != nil {
+		return err
+	}
+	if err := t.until("the list", "grep -q '(shown)' /tmp/do-list && grep -q focused /tmp/do-list", 10*time.Second); err != nil {
+		return err
+	}
+	if list, err := t.guest("cat /tmp/do-list"); err == nil {
+		os.WriteFile(filepath.Join(t.out, "do-list.txt"), []byte(list), 0o644)
+	}
+	hooks := "/home/" + user + "/.config/terminal-workspace-environment/hooks"
+	if _, err := t.guest("install -d -o " + user + " -g " + user + " " + hooks +
+		" && printf '#!/bin/sh\\necho \"$WORKSPACE_EVENT $WORKSPACE_COMMAND\" >> /tmp/hook-out\\n' > " + hooks + "/window-opened" +
+		" && chmod 755 " + hooks + "/window-opened && chown " + user + ": " + hooks + "/window-opened"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("terminal-workspace-environment --do open sh -c 'echo do-opened-$((2+3)); read x'\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the window opened", "do-opened-5", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.until("the hook run", "grep -q '^window-opened .*sh -c echo do-opened' /tmp/hook-out", 10*time.Second); err != nil {
+		out, _ := t.guest("cat /tmp/hook-out")
+		return fmt.Errorf("%v: %q", err, out)
+	}
+	if err := t.shot("do-open"); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil { // its program ends well: the window goes
+		return err
+	}
+	if err := t.hides("the window gone", "do-opened-5", 15*time.Second); err != nil {
+		return err
+	}
+
 	note("the project's desk saved as a layout of the user's, and opened again")
 	if err := t.command("save the layout"); err != nil {
 		return err
@@ -992,6 +1143,26 @@ func (t *test) console(password string) error {
 		return err
 	}
 	if _, err := t.guest("rm " + settings); err != nil {
+		return err
+	}
+	// the colours like the desktop (R1041): KDE's Breeze dark in look.json,
+	// its blue on the focused window's border, at once
+	lookDir := "/home/" + user + "/.config/goframework-desktop-ui"
+	colours := "/home/" + user + "/.config/terminal-workspace-environment/theme"
+	if _, err := t.guest("install -d -o " + user + " -g " + user + " " + lookDir +
+		" && printf '{\"theme\":\"breeze6-night\"}\\n' > " + lookDir + "/look.json && chown " + user + ": " + lookDir + "/look.json" +
+		" && cp -a " + colours + " /tmp/colours 2>/dev/null; printf '# base = desktop (like the desktop'\\''s programs)\\nlines = rounded\\n# yours\\n' > " + colours +
+		" && chown " + user + ": " + colours); err != nil {
+		return err
+	}
+	time.Sleep(2 * time.Second)
+	if err := t.shot("console-like-the-desktop"); err != nil {
+		return err
+	}
+	if count, err := near(t.lastShot(), 0x3d, 0xae, 0xe9, 14); err != nil || count < 200 {
+		return fmt.Errorf("Breeze's blue is not on the screen: %d pixels of it (%v)", count, err)
+	}
+	if _, err := t.guest("rm -f " + colours + " " + lookDir + "/look.json"); err != nil {
 		return err
 	}
 	// another console in front, and back: the card is logind's to lend

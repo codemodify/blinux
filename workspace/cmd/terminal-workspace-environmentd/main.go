@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/codemodify/blinux/workspace/internal/hooks"
 	"github.com/codemodify/blinux/workspace/internal/model"
 	"github.com/codemodify/blinux/workspace/internal/projects"
 	"github.com/codemodify/blinux/workspace/internal/settingsfile"
@@ -84,6 +86,8 @@ func main() {
 	var terminald *link.Link
 	var latest wsapi.State // the desk as last changed, for the saver
 	var latestLock sync.Mutex
+	var events *hooks.Hooks
+	var hooksLog *os.File
 	app.Run(app.App[Config]{
 		Name:    wsapi.Daemon,
 		Version: Version,
@@ -106,6 +110,15 @@ func main() {
 			saver = statefile.NewSaver(state, deskName, func() wsapi.State { latestLock.Lock(); defer latestLock.Unlock(); return latest },
 				statefile.Delay(500*time.Millisecond),
 				statefile.OnError(func(err error) { a.Log.Errorf("saving the desk: %v", err) }))
+			if err := disk.MkdirAll(places.Logs, 0o700); err == nil {
+				hooksLog, _ = os.OpenFile(filepath.Join(places.Logs, "hooks.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+			}
+			var hooksOut io.Writer
+			if hooksLog != nil {
+				hooksOut = hooksLog
+			}
+			events = hooks.New(filepath.Join(places.Config, "hooks"), a.Log.Errorf, hooksOut)
+			before := saved // the desk as it was: a restart is no window opened
 			config := a.Config()
 			terminald, err = link.New(link.Options{Name: wsapi.Daemon, Version: Version, Address: config.Terminald,
 				Sessions: func(list []termapi.Session) { desk.SetSessions(list) },
@@ -143,6 +156,8 @@ func main() {
 					}
 				},
 				Changed: func(state wsapi.State) {
+					events.Changed(before, state)
+					before = state
 					latestLock.Lock()
 					latest = state
 					latestLock.Unlock()
@@ -182,6 +197,10 @@ func main() {
 		Stop: func(ctx context.Context, a *app.Context[Config]) error {
 			clients.Stop(ctx)
 			terminald.Close() // the sessions run on
+			events.Close()
+			if hooksLog != nil {
+				hooksLog.Close()
+			}
 			return saver.Close(ctx)
 		},
 	}, nil)

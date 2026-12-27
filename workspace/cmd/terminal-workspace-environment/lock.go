@@ -2,16 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os/user"
-	"sync"
 	"time"
 
 	"github.com/codemodify/blinux/display/pam"
 	"github.com/codemodify/blinux/workspace/internal/screen"
-	"github.com/codemodify/blinux/workspace/internal/wslink"
 	"github.com/codemodify/blinux/workspace/wsapi"
-	client "goframework.io/app-plugin/client"
 )
 
 // pamService is the lock's file in pam.d, which packaging installs.
@@ -39,27 +35,11 @@ func lockNow() error {
 	if err := pam.Usable(pamService); err != nil {
 		return err
 	}
-	address, err := wslink.DefaultAddress()
-	if err != nil {
-		return err
-	}
-	connected := make(chan struct{})
-	var once sync.Once
-	connection, err := client.New(client.Options{Address: address, Name: wsapi.Name, Version: Version,
-		Connected: func(ctx context.Context, _ *client.Connection) {
-			once.Do(func() { close(connected) })
-			<-ctx.Done()
-		}})
+	connection, err := connect()
 	if err != nil {
 		return err
 	}
 	defer connection.Close()
-	connection.Start()
-	select {
-	case <-connected:
-	case <-time.After(5 * time.Second):
-		return errors.New("the workspace's daemon does not answer: no desk to lock")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return wsapi.NewWorkspaces(connection).Lock(ctx, true)

@@ -439,9 +439,35 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   the screen, or 14 to 40 pixels); the console follows the settings' file
   and changes at once. Kernel messages stay off the console's screen
   (E9): logind puts the console in graphics mode when it lends the card.
-- **One theme with clinux** waits for the framework: terminal-ui cannot read
-  the desktop's look (look.json, the packs' dark and accent) without
-  desktop-ui; asked for on 2026-12-27.
+- **The composer (D7, G4 in part).** Window ▸ Compose…: several lines
+  written in an editor (terminal-ui-text's TextArea), then sent as typed,
+  each line ending with Enter, to the focused window or to every window of
+  the workspace. What was not sent is kept for the next time.
+- **Copies to pick from (D5).** What is copied from any window is kept
+  (the latest 30, each once); Window ▸ Paste a copy… pastes the one picked
+  into the focused window and makes it the clipboard's again. Kept only
+  while the screen runs, never on disk: a copy may be a password.
+- **A window's text saved (E10 in part).** Window ▸ Save the text…: its
+  scrollback and screen as plain text, wrapped lines joined, to a file in
+  the home folder by default. Recording and playback are not done.
+- **The desk from a shell (K1 in part).** `terminal-workspace-environment
+  --do list | open [COMMAND] | focus | close | minimise WINDOW | show
+  WORKSPACE | new [NAME] | layout NAME | project NAME`: a script drives the
+  desk as it runs, and every screen follows. A project's file is used only
+  when the user said yes to it before. And hooks: an executable file in
+  `~/.config/terminal-workspace-environment/hooks/` named window-opened,
+  window-closed, window-state, workspace-shown, locked or unlocked is run
+  by the daemon as that happens, with WORKSPACE_EVENT, _WINDOW, _WORKSPACE,
+  _COMMAND, _STATE and _TEXT; one at a time, in order, at most a minute each
+  (goframework's system-process stops its whole tree), their output in the
+  logs' hooks.log. None until the user puts one there.
+- **One theme with clinux (C10).** The settings page's Colours has "Like
+  the desktop": the desktop's look (goframework's look.json, read by
+  desktop-look; terminal-ui's opt-in desktoplook, R1041), dark or light as
+  the pack is, its accent on the focused border, titles, selection and
+  controls, followed as it changes. The colours file's own lines still go
+  on top. The default stays the terminal's own colours: on blinux there is
+  no desktop to follow.
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);

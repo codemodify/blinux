@@ -88,6 +88,8 @@ type Screen struct {
 	swallow              map[input.Key]bool // keys pressed for the screen, whose release is not the program's either
 	placing              string             // the window moved and sized by keys (Shift+F5); "" for none
 	dialog               *widgets.Dialog
+	composed             composed  // the composer's text, kept while it is closed
+	clips                []string  // the copies, the latest first
 	overlay              *ui.Layer // a chooser or a file picker over the desk
 	noticed              int64     // the last notice shown
 	status               status.Status
@@ -168,6 +170,9 @@ var commands = []command{
 	{"ws.goto", "Go to…", "", (*Screen).gotoAnything},
 	{"ws.find", "Find in the window…", "", (*Screen).startFind},
 	{"ws.together", "Type into every window", "", (*Screen).toggleTogether},
+	{"ws.clips", "Paste a copy…", "", (*Screen).pickClip},
+	{"ws.compose", "Compose lines to send…", "", (*Screen).compose},
+	{"ws.savetext", "Save the window's text…", "", (*Screen).saveText},
 	{"ws.fkeys", "Give the F-keys to the window", "", (*Screen).giveFKeys},
 	{"ws.maximise", "Maximise the window", "", func(s *Screen) { s.snap("all") }},
 	{"ws.snap.left", "Snap the window to the left half", "", func(s *Screen) { s.snap("left") }},
@@ -318,6 +323,7 @@ func (thisRef *Screen) buildMenus() {
 		item("&Go to…", "ws.goto"), separator,
 		item("&New window", "ws.new"), item("Open an &app…", "ws.launch"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
 		item("Fin&d…", "ws.find"), item("&Type into every window", "ws.together"),
+		item("Paste a cop&y…", "ws.clips"), item("Comp&ose…", "ws.compose"), item("Sa&ve the text…", "ws.savetext"),
 		item("Give the F-&keys to the window", "ws.fkeys"), separator,
 		item("&Float or tile", "ws.float"), item("&Move and size", "ws.place"), item("&Zoom", "ws.zoom"),
 		item("M&inimise", "ws.minimise"), separator,
@@ -454,6 +460,7 @@ func (thisRef *Screen) paneFor(window wsapi.Window) *pane {
 	link := attach.New(sizing{thisRef.options.Sessions, thisRef}, window.Session, thisRef.online)
 	view := terminalview.New(nil)
 	view.SetKeyFilter(thisRef.filter)
+	view.OnCopy(thisRef.copied)
 	view.Attach(link)
 	p := &pane{session: window.Session, link: link, view: view}
 	thisRef.panes[window.Session] = p

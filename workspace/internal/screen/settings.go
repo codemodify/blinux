@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,13 +15,14 @@ import (
 	"github.com/codemodify/blinux/workspace/wsapi"
 	ui "goframework.io/terminal-ui"
 	widgets "goframework.io/terminal-ui-widgets"
+	"goframework.io/terminal-ui/desktoplook"
 	"goframework.io/vfs"
 	disk "goframework.io/vfs-source-disk"
 )
 
 // The settings page's words for the choices it offers.
 var (
-	baseTitles   = []string{"The terminal's own", "Dark", "Light"}
+	baseTitles   = []string{"The terminal's own", "Dark", "Light", "Like the desktop"}
 	linesTitles  = []string{"Rounded", "Light", "Heavy", "Double", "ASCII"}
 	accentTitles = []string{"The theme's own", "Cyan", "Blue", "Green", "Yellow", "Magenta", "Red"}
 	layoutTitles = []string{"Main and stack", "Columns", "Rows", "Grid"}
@@ -42,8 +44,10 @@ func (thisRef *Screen) followColours() {
 		return
 	}
 	told := ""
-	thisRef.app.WatchTheme(path, nil, func(err error) {
-		if errors.Is(err, vfs.ErrNotExist) || err.Error() == told {
+	// the desktop's look underneath (R1041), the file's lines on top: a
+	// base there sets the colours, none lets the desktop's through
+	desktoplook.Watch(thisRef.app, path, func(err error) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, vfs.ErrNotExist) || err.Error() == told {
 			return
 		}
 		told = err.Error()

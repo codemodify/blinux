@@ -15,12 +15,15 @@ import (
 
 	"github.com/codemodify/blinux/workspace/internal/apps"
 	"github.com/codemodify/blinux/workspace/internal/atlogin"
+	"github.com/codemodify/blinux/workspace/internal/colours"
 	"github.com/codemodify/blinux/workspace/internal/faketerm"
 	"github.com/codemodify/blinux/workspace/internal/model"
 	"github.com/codemodify/blinux/workspace/internal/projects"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/termapi"
+	look "goframework.io/desktop-look"
 	ui "goframework.io/terminal-ui"
+	"goframework.io/terminal-ui/desktoplook"
 	"goframework.io/terminal-ui/uitest"
 )
 
@@ -611,14 +614,14 @@ func TestFind(t *testing.T) {
 	f.wait("asked", f.has("Find in the window"))
 	f.driver.Type("needle")
 	f.driver.Press("enter")
-	f.wait("the first found", f.has(`"needle": 1 of 2`))
+	f.wait("the first found", f.has("1/2 · "))
 	f.driver.Press("down")
-	f.wait("the next", f.has(`"needle": 2 of 2`))
+	f.wait("the next", f.has("2/2 · "))
 	f.driver.Press("up")
-	f.wait("the one before", f.has(`"needle": 1 of 2`))
+	f.wait("the one before", f.has("1/2 · "))
 	written := f.terminald.Written("t1")
 	f.driver.Press("escape")
-	f.wait("the find ended", func() bool { return !f.has("of 2")() })
+	f.wait("the find ended", func() bool { return !f.has("/2 · ")() })
 	f.driver.Type("x")
 	f.wait("typing reaches the program again", func() bool { return f.terminald.Written("t1") != written })
 }
@@ -709,5 +712,132 @@ func TestBarRoom(t *testing.T) {
 	f.wait("the windows first", func() bool {
 		line := f.driver.Lines()[0]
 		return !strings.Contains(line, "cpu 10%") && strings.Contains(line, "a long window name 0")
+	})
+}
+
+// TestCompose: lines composed are sent to the focused window as typed,
+// then to every window.
+func TestCompose(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("f2")
+	f.wait("a second window", func() bool { return len(f.workspace().Windows) == 2 })
+	f.driver.App.RunCommand("ws.compose")
+	f.wait("the composer", f.has("Compose"))
+	f.driver.Type("echo a")
+	f.driver.Press("enter")
+	f.driver.Type("echo b")
+	f.driver.Press("ctrl+enter")
+	f.wait("sent to the focused one", func() bool { return strings.Contains(f.terminald.Written("t2"), "echo a\recho b\r") })
+	if strings.Contains(f.terminald.Written("t1"), "echo a") {
+		t.Fatal("sent to the other window too")
+	}
+	f.driver.App.RunCommand("ws.compose")
+	f.wait("the composer again", f.has("Compose"))
+	f.driver.Type("both")
+	f.driver.Press("tab")
+	f.driver.Press("tab")
+	f.driver.Press("enter")
+	f.wait("sent to both", func() bool {
+		return strings.Contains(f.terminald.Written("t1"), "both\r") && strings.Contains(f.terminald.Written("t2"), "both\r")
+	})
+}
+
+// TestTyped: the composer's text as typed.
+func TestTyped(t *testing.T) {
+	for text, want := range map[string]string{"": "", " \n\n": "", "ls": "ls\r", "a\r\nb\n\n": "a\rb\r", "a\n\nb": "a\r\rb\r"} {
+		if got := typed(text); got != want {
+			t.Errorf("typed(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// TestSaveText: a window's text is saved to the file named, in the home
+// folder by default.
+func TestSaveText(t *testing.T) {
+	home := t.TempDir()
+	homeDir = func() (string, error) { return home, nil }
+	t.Cleanup(func() { homeDir = os.UserHomeDir })
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.App.RunCommand("ws.savetext")
+	f.wait("asked where", f.has("Save the window's text"))
+	f.driver.Press("enter")
+	f.wait("told", f.has("Saved to"))
+	files, _ := filepath.Glob(filepath.Join(home, "*.txt"))
+	if len(files) != 1 {
+		t.Fatalf("files saved: %v", files)
+	}
+	saved, _ := os.ReadFile(files[0])
+	if !strings.Contains(string(saved), "session t1") {
+		t.Fatalf("saved %q", saved)
+	}
+}
+
+// TestClips: copies are kept, the latest first, the same one once; the one
+// picked is pasted into the focused window and is the clipboard's again.
+func TestClips(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.App.Do(func() {
+		f.screen.copied("first copy")
+		f.screen.copied("second copy")
+		f.screen.copied("first copy")
+	})
+	f.driver.Settle()
+	f.driver.App.RunCommand("ws.clips")
+	f.wait("the list", f.has("Paste a copy"))
+	f.driver.Type("second")
+	f.driver.Press("enter")
+	f.wait("pasted", func() bool { return strings.Contains(f.terminald.Written("t1"), "second copy") })
+	var clips []string
+	f.driver.App.Do(func() { clips = slices.Clone(f.screen.clips) })
+	f.driver.Settle()
+	if !slices.Equal(clips, []string{"second copy", "first copy"}) {
+		t.Fatalf("copies %q", clips)
+	}
+	if got := clipTitle("\n  a long line " + strings.Repeat("x", 80)); len([]rune(got)) != 60 {
+		t.Fatalf("title %q", got)
+	}
+}
+
+// TestDesktopLook: with the colours like the desktop, the screen takes the
+// desktop's look (look.json: the pack's dark or light and its accent), and
+// follows it as it changes (R1041).
+func TestDesktopLook(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	setLook := func(pack string) {
+		os.MkdirAll(filepath.Dir(look.Path()), 0o700)
+		os.WriteFile(look.Path(), []byte(`{"theme":"`+pack+`"}`), 0o600)
+	}
+	var dark, light string
+	for _, pack := range look.Packs() {
+		accent := pack.Accent != 0
+		if accent && pack.Dark && dark == "" {
+			dark = pack.Name
+		} else if accent && !pack.Dark && light == "" {
+			light = pack.Name
+		}
+	}
+	setLook(dark)
+	config := t.TempDir()
+	if err := colours.Write(filepath.Join(config, wsapi.ThemeFile), colours.Choices{Base: "desktop", Lines: "rounded"}); err != nil {
+		t.Fatal(err)
+	}
+	if chosen, _ := colours.Read(filepath.Join(config, wsapi.ThemeFile)); chosen.Base != "desktop" {
+		t.Fatalf("read back %+v", chosen)
+	}
+	f := startWithConfig(t, config)
+	f.wait("a first window", f.has("session t1"))
+	want := func() *ui.Theme { l, _ := look.Read(); return desktoplook.Theme(l) }
+	f.wait("the desktop's dark look", func() bool {
+		theme := f.driver.App.Theme()
+		return theme.BorderFocused == want().BorderFocused && theme.Text.Background == ui.DarkTheme().Text.Background
+	})
+	setLook(light)
+	f.wait("the desktop's light look", func() bool {
+		theme := f.driver.App.Theme()
+		return theme.BorderFocused == want().BorderFocused && theme.Text.Background == ui.LightTheme().Text.Background
 	})
 }

@@ -66,7 +66,7 @@ func (thisRef *Screen) findNext(back bool) {
 	case count == 0:
 		thisRef.find.said = fmt.Sprintf("%q is not in the window · Esc ends", thisRef.find.text)
 	default:
-		thisRef.find.said = fmt.Sprintf("%q: %d of %d · Enter or ↓ next, ↑ before, C copies, Esc ends", thisRef.find.text, index, count)
+		thisRef.find.said = fmt.Sprintf("%d/%d · ↓ next ↑ back C copy Esc", index, count)
 	}
 	thisRef.showBanner()
 }

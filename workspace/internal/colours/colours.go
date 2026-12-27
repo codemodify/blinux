@@ -14,7 +14,9 @@ import (
 )
 
 // Choices are what the settings page sets. Base is ansi (the terminal's
-// own colours), dark or light; Lines the borders' (rounded, light, heavy,
+// own colours), dark, light, or desktop: like the desktop's programs,
+// goframework's desktop look (look.json, the pack's dark or light and its
+// accent), which the file then lets through, writing no base; Lines the borders' (rounded, light, heavy,
 // double, ascii); Accent a colour's name, with ansi only ("": the
 // theme's own).
 type Choices struct {
@@ -23,13 +25,17 @@ type Choices struct {
 
 // The choices offered.
 var (
-	Bases   = []string{"ansi", "dark", "light"}
+	Bases   = []string{"ansi", "dark", "light", "desktop"}
 	Lines   = []string{"rounded", "light", "heavy", "double", "ascii"}
 	Accents = []string{"cyan", "blue", "green", "yellow", "magenta", "red"}
 )
 
 // mark starts the person's own lines.
 const mark = "# yours"
+
+// desktopLine is written in place of a base line for the desktop's look:
+// a comment, as the theme has no word for it.
+const desktopLine = "# base = desktop (like the desktop's programs)"
 
 // written are the roles the page writes: an accent's.
 var written = []string{"base", "lines", "accent", "border-focused", "title-focused", "selection-focused",
@@ -47,6 +53,9 @@ func Read(path string) (Choices, error) {
 		return choices, err
 	}
 	ours, _ := split(string(text))
+	if desktop(string(text)) {
+		choices.Base = "desktop"
+	}
 	for _, line := range ours {
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
@@ -100,7 +109,11 @@ func Text(choices Choices, yours []string) string {
 	var out strings.Builder
 	out.WriteString("# The Terminal Workspace's colours: a terminal-ui theme, a role a line.\n")
 	out.WriteString("# Workspace ▸ Settings writes the lines down to \"" + mark + "\"; add yours after it.\n")
-	out.WriteString("base = " + choices.Base + "\n")
+	if choices.Base == "desktop" {
+		out.WriteString(desktopLine + "\n")
+	} else {
+		out.WriteString("base = " + choices.Base + "\n")
+	}
 	out.WriteString("lines = " + choices.Lines + "\n")
 	if choices.Base == "ansi" && slices.Contains(Accents, choices.Accent) {
 		accent := choices.Accent
@@ -116,6 +129,20 @@ func Text(choices Choices, yours []string) string {
 		out.WriteString(line + "\n")
 	}
 	return out.String()
+}
+
+// desktop tells whether the page's part of the file asks for the
+// desktop's look.
+func desktop(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		switch strings.TrimSpace(line) {
+		case mark:
+			return false
+		case desktopLine:
+			return true
+		}
+	}
+	return false
 }
 
 // split cuts the file's lines at the mark: the page's, and the person's

@@ -9,15 +9,19 @@ require (
 	goframework.io/app-plugin v0.0.7
 	goframework.io/app-spec v0.0.7
 	goframework.io/desktop-ui v0.0.7
+	goframework.io/desktop-look v0.0.7
 	goframework.io/desktop-ui-terminal v0.0.7
 	goframework.io/graphics-paint2d v0.0.7
 	goframework.io/logging-config v0.0.7
 	goframework.io/logging-spec v0.0.7
 	goframework.io/system-metrics-all v0.0.7
 	goframework.io/system-metrics-spec v0.0.7
+	goframework.io/system-process-all v0.0.7
+	goframework.io/system-process-spec v0.0.7
 	goframework.io/terminal v0.0.7
 	goframework.io/terminal-pty v0.0.7
 	goframework.io/terminal-ui v0.0.7
+	goframework.io/terminal-ui-text v0.0.7
 	goframework.io/terminal-ui-widgets v0.0.7
 	goframework.io/vfs v0.0.7
 	goframework.io/vfs-source-disk v0.0.7
