@@ -78,6 +78,8 @@ type Screen struct {
 	opened    bool                       // the first window of an empty desk was asked for
 
 	root   *ui.Flex
+	middle *ui.Flex // the rail, when shown, and the desk
+	rail   *rail
 	top    *ui.Flex // the menus and the bar
 	menus  *widgets.MenuBar
 	bar    *bar
@@ -104,6 +106,7 @@ type Screen struct {
 	lockPage             *lockPage                // the lock shown; nil when not locked
 	relock               bool                     // the daemon's connection went while locked
 	load                 string                   // the machine's load, on the top bar
+	samples              []sample                 // its last readings, for the home screen's graphs
 	find                 *finding                 // the find in a window; its window "" when ended
 	togetherOn           bool                     // typing goes to every window of the workspace shown
 	together             atomic.Pointer[[]string] // their sessions, for sizing.Write; nil when off
@@ -114,6 +117,7 @@ type Screen struct {
 type pane struct {
 	session string
 	link    *attach.Session
+	tap     *tapped // link, its output recorded while asked
 	view    *terminalview.TerminalView
 }
 
@@ -171,6 +175,11 @@ var commands = []command{
 	{"ws.find", "Find in the window…", "", (*Screen).startFind},
 	{"ws.together", "Type into every window", "", (*Screen).toggleTogether},
 	{"ws.clips", "Paste a copy…", "", (*Screen).pickClip},
+	{"ws.pick", "Pick from the screen…", "", (*Screen).pickFromScreen},
+	{"ws.rail", "Side rail", "", (*Screen).toggleRail},
+	{"ws.plumb", "Open from the screen…", "", (*Screen).openFromScreen},
+	{"ws.record", "Record the window (again: stop)…", "", (*Screen).toggleRecording},
+	{"ws.play", "Play a recording…", "", (*Screen).playRecording},
 	{"ws.compose", "Compose lines to send…", "", (*Screen).compose},
 	{"ws.savetext", "Save the window's text…", "", (*Screen).saveText},
 	{"ws.fkeys", "Give the F-keys to the window", "", (*Screen).giveFKeys},
@@ -268,7 +277,11 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef.hints.SetCommands(barKeys...)
 	thisRef.hints.SetFixed(true)
 	thisRef.top = ui.Row(thisRef.menus, thisRef.bar)
-	thisRef.root = ui.Column(thisRef.top, thisRef.desk, thisRef.hints)
+	thisRef.rail = &rail{screen: thisRef}
+	thisRef.rail.SetHeight(ui.Fill(1))
+	thisRef.middle = ui.Row(thisRef.desk)
+	thisRef.middle.SetHeight(ui.Fill(1))
+	thisRef.root = ui.Column(thisRef.top, thisRef.middle, thisRef.hints)
 	thisRef.buildMenus()
 	app.OnInput(func() { app.Do(func() { thisRef.activate(); thisRef.followFocus() }) })
 	app.Every(15*time.Second, thisRef.bar.Invalidate) // the clock
@@ -317,13 +330,14 @@ func (thisRef *Screen) buildMenus() {
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
 		item("&Close the workspace", "ws.desk.close"), separator,
 		item("&Previous workspace", "ws.desk.prev"), item("Ne&xt workspace", "ws.desk.next"), separator,
-		item("Se&ttings…", "ws.settings"), item("Loc&k", "ws.lock"), item("&Leave (the windows run on)", "ws.leave"),
+		item("Side ra&il", "ws.rail"), item("Se&ttings…", "ws.settings"), item("Loc&k", "ws.lock"), item("&Leave (the windows run on)", "ws.leave"),
 	})
 	thisRef.menus.AddMenu("&Window", []widgets.MenuItem{
 		item("&Go to…", "ws.goto"), separator,
 		item("&New window", "ws.new"), item("Open an &app…", "ws.launch"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
 		item("Fin&d…", "ws.find"), item("&Type into every window", "ws.together"),
-		item("Paste a cop&y…", "ws.clips"), item("Comp&ose…", "ws.compose"), item("Sa&ve the text…", "ws.savetext"),
+		item("Paste a cop&y…", "ws.clips"), item("Pick from t&he screen…", "ws.pick"), item("Open from the screen…", "ws.plumb"), item("Comp&ose…", "ws.compose"), item("Sa&ve the text…", "ws.savetext"),
+		item("Record th&e window…", "ws.record"), item("P&lay a recording…", "ws.play"),
 		item("Give the F-&keys to the window", "ws.fkeys"), separator,
 		item("&Float or tile", "ws.float"), item("&Move and size", "ws.place"), item("&Zoom", "ws.zoom"),
 		item("M&inimise", "ws.minimise"), separator,
@@ -336,7 +350,7 @@ func (thisRef *Screen) buildMenus() {
 	for _, each := range []struct {
 		title  string
 		layout wsapi.Layout
-	}{{"&Main and stack", wsapi.Main}, {"&Columns", wsapi.Columns}, {"&Rows", wsapi.Rows}, {"&Grid", wsapi.Grid}} {
+	}{{"&Main and stack", wsapi.Main}, {"&Columns", wsapi.Columns}, {"&Rows", wsapi.Rows}, {"&Grid", wsapi.Grid}, {"&Stacked", wsapi.Stacked}} {
 		chosen := each.layout
 		layouts = append(layouts, widgets.MenuItem{Title: each.title, Run: func() { thisRef.setLayout(chosen) }})
 	}
@@ -379,6 +393,8 @@ func (thisRef *Screen) showBanner() {
 		thisRef.notice = thisRef.find.said
 	case thisRef.fkeysNow():
 		thisRef.notice = "The F-keys go to the window: Shift+F8 takes them back"
+	case thisRef.recordings() > 0:
+		thisRef.notice = fmt.Sprintf("● Recording %d window(s) (Window ▸ Record the window ends it)", thisRef.recordings())
 	case thisRef.togetherOn:
 		thisRef.notice = "Typing into every window of the workspace (Window ▸ Type into every window ends it)"
 	case !thisRef.connected:
@@ -415,6 +431,7 @@ func (thisRef *Screen) SetState(state wsapi.State) {
 	}
 	thisRef.showNotices(first)
 	thisRef.showKeysLine()
+	thisRef.showRail()
 	thisRef.openFirst()
 	thisRef.sync()
 	thisRef.syncActions()
@@ -461,8 +478,9 @@ func (thisRef *Screen) paneFor(window wsapi.Window) *pane {
 	view := terminalview.New(nil)
 	view.SetKeyFilter(thisRef.filter)
 	view.OnCopy(thisRef.copied)
-	view.Attach(link)
-	p := &pane{session: window.Session, link: link, view: view}
+	tap := &tapped{Session: link}
+	view.Attach(tap)
+	p := &pane{session: window.Session, link: link, tap: tap, view: view}
 	thisRef.panes[window.Session] = p
 	return p
 }
@@ -483,6 +501,7 @@ func (thisRef *Screen) sync() {
 	for id, p := range thisRef.panes {
 		if !wanted[id] {
 			p.link.End()
+			thisRef.endRecording(p)
 			delete(thisRef.panes, id)
 		}
 	}

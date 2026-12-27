@@ -359,7 +359,7 @@ func (t *test) run() error {
 	if err := t.shot("three-windows-main"); err != nil {
 		return err
 	}
-	for _, layout := range []string{"columns", "rows", "grid"} {
+	for _, layout := range []string{"columns", "rows", "grid", "stacked"} {
 		if err := t.keys("f5"); err != nil {
 			return err
 		}
@@ -838,6 +838,180 @@ func (t *test) run() error {
 		return err
 	}
 	if err := t.hides("the window gone", "do-opened-5", 15*time.Second); err != nil {
+		return err
+	}
+
+	note("the stacked layout: the focused window takes the room, the others their title line")
+	barLayout := func() string { // the layout's word on the top bar
+		screen, _ := t.text()
+		first, _, _ := strings.Cut(screen, "\n")
+		for _, word := range []string{"main", "columns", "rows", "grid", "stacked"} {
+			if strings.Contains(first, " "+word+" ") {
+				return word
+			}
+		}
+		return ""
+	}
+	before := barLayout()
+	if before == "" {
+		screen, _ := t.text()
+		return fmt.Errorf("no layout on the top bar:\n%s", screen)
+	}
+	for i := 0; i < 6 && barLayout() != "stacked"; i++ {
+		if err := t.keys("f5"); err != nil {
+			return err
+		}
+	}
+	if layout := barLayout(); layout != "stacked" {
+		return fmt.Errorf("F5 did not reach the stacked layout: %q", layout)
+	}
+	if err := t.shot("layout-stacked"); err != nil {
+		return err
+	}
+	for i := 0; i < 6 && barLayout() != before; i++ {
+		if err := t.keys("f5"); err != nil {
+			return err
+		}
+	}
+	if layout := barLayout(); layout != before {
+		return fmt.Errorf("F5 did not come back to the %q layout: %q", before, layout)
+	}
+
+	note("a path picked from the screen with a few keys, typed at the prompt")
+	if err := t.vm.Type("echo picked-$((5+5)) > /tmp/pick-me.txt; echo the file: /tmp/pick-me.txt\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the path on the screen", "the file: /tmp/pick-me.txt", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("cat "); err != nil {
+		return err
+	}
+	if err := t.command("pick from the screen"); err != nil {
+		return err
+	}
+	if err := t.shows("what can be picked", "Pick from the screen", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("pick-me"); err != nil {
+		return err
+	}
+	if err := t.shot("pick-from-screen"); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the picked file read", "picked-10", 10*time.Second); err != nil {
+		return err
+	}
+
+	note("a window recorded, then played back in a new window")
+	if err := t.command("record the window"); err != nil {
+		return err
+	}
+	if err := t.shows("where to record", "Record the window", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.shows("recording told", "Recording 1 window", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo rec-$((6+6))\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the recorded output", "rec-12", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.command("record the window"); err != nil {
+		return err
+	}
+	if err := t.shows("the recording ended", "Recorded to", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.until("the recording", "grep -q 'rec-12' /home/"+user+"/*.cast && mv /home/"+user+"/*.cast /home/"+user+"/rec.cast", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.command("play a recording"); err != nil {
+		return err
+	}
+	if err := t.shows("which recording", "Play a recording", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("rec.cast\n"); err != nil {
+		return err
+	}
+	if err := t.shows("played to its end", "[the recording ended]", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("recording-played"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("q"); err != nil {
+		return err
+	}
+	if err := t.hides("the player's window gone", "[the recording ended]", 15*time.Second); err != nil {
+		return err
+	}
+	if _, err := t.guest("rm -f /home/" + user + "/rec.cast /tmp/pick-me.txt"); err != nil {
+		return err
+	}
+
+	note("the plumber: a folder on the screen opens with a shell in it")
+	if _, err := t.guest("install -d -o " + user + " -g " + user + " /tmp/plumb-dir"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo go to /tmp/plumb-dir\n"); err != nil {
+		return err
+	}
+	if err := t.command("open from the screen"); err != nil {
+		return err
+	}
+	if err := t.shows("what can be opened", "Open from the screen", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("plumb-dir\n"); err != nil {
+		return err
+	}
+	time.Sleep(2 * time.Second)
+	if err := t.vm.Type("echo plumbed-in-$(basename $PWD)\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the shell in the folder", "plumbed-in-plumb-dir", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("plumbed"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("exit\n"); err != nil {
+		return err
+	}
+	if err := t.hides("its window gone", "plumbed-in-plumb-dir", 15*time.Second); err != nil {
+		return err
+	}
+
+	note("the side rail: the workspaces and their windows, then away")
+	if err := t.command("side rail"); err != nil {
+		return err
+	}
+	if err := t.shows("the rail", "Workspaces", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("side-rail"); err != nil {
+		return err
+	}
+	if err := t.until("kept in the settings", "grep -q showRail /home/"+user+"/.config/terminal-workspace-environment/settings.json", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.command("side rail"); err != nil {
+		return err
+	}
+	if err := t.hides("the rail gone", "Workspaces", 10*time.Second); err != nil {
 		return err
 	}
 

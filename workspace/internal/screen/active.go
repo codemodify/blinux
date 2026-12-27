@@ -31,8 +31,8 @@ type sizing struct {
 }
 
 func (thisRef sizing) Resize(ctx context.Context, size termapi.Size) error {
-	if !thisRef.screen.active.Load() {
-		return nil
+	if !thisRef.screen.active.Load() || size.Columns < 1 || size.Rows < 1 {
+		return nil // a window shrunk to its title (stacked) keeps its program's size
 	}
 	return thisRef.Sessions.Resize(ctx, size)
 }

@@ -25,7 +25,7 @@ var (
 	baseTitles   = []string{"The terminal's own", "Dark", "Light", "Like the desktop"}
 	linesTitles  = []string{"Rounded", "Light", "Heavy", "Double", "ASCII"}
 	accentTitles = []string{"The theme's own", "Cyan", "Blue", "Green", "Yellow", "Magenta", "Red"}
-	layoutTitles = []string{"Main and stack", "Columns", "Rows", "Grid"}
+	layoutTitles = []string{"Main and stack", "Columns", "Rows", "Grid", "Stacked"}
 )
 
 // coloursFile is the colours' file; "" with no configuration folder.
@@ -65,9 +65,9 @@ func (thisRef *Screen) showKeysLine() {
 	}
 	thisRef.root.Clear()
 	if wanted {
-		thisRef.root.Add(thisRef.top, thisRef.desk, thisRef.hints)
+		thisRef.root.Add(thisRef.top, thisRef.middle, thisRef.hints)
 	} else {
-		thisRef.root.Add(thisRef.top, thisRef.desk)
+		thisRef.root.Add(thisRef.top, thisRef.middle)
 	}
 }
 
@@ -78,6 +78,7 @@ func (thisRef *Screen) setSettings(change func(*wsapi.Settings)) {
 	change(&settings)
 	thisRef.state.Settings = settings // shown at once; the daemon's state follows
 	thisRef.showKeysLine()
+	thisRef.showRail()
 	thisRef.bar.Invalidate()
 	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.SetSettings(ctx, settings) })
 }

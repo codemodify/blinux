@@ -15,6 +15,7 @@ import (
 
 	"github.com/codemodify/blinux/workspace/internal/apps"
 	"github.com/codemodify/blinux/workspace/internal/atlogin"
+	"github.com/codemodify/blinux/workspace/internal/cast"
 	"github.com/codemodify/blinux/workspace/internal/colours"
 	"github.com/codemodify/blinux/workspace/internal/faketerm"
 	"github.com/codemodify/blinux/workspace/internal/model"
@@ -840,4 +841,195 @@ func TestDesktopLook(t *testing.T) {
 		theme := f.driver.App.Theme()
 		return theme.BorderFocused == want().BorderFocused && theme.Text.Background == ui.LightTheme().Text.Background
 	})
+}
+
+// TestStacked: in the stacked layout the focused window takes the room and
+// the others show their title line only; their programs keep their size.
+func TestStacked(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("f2")
+	f.wait("a second window", func() bool { return len(f.workspace().Windows) == 2 })
+	f.driver.Press("f2")
+	f.wait("a third window", func() bool { return len(f.workspace().Windows) == 3 })
+	before := f.terminald.Size("t1")
+	f.driver.App.Do(func() { f.screen.setLayout(wsapi.Stacked) })
+	f.wait("stacked", func() bool { return f.workspace().Layout == wsapi.Stacked })
+	f.wait("the focused one tall, the others a line", func() bool {
+		return f.terminald.Size("t3").Rows > 20 && f.has("session t3")() && !f.has("session t1")()
+	})
+	if f.terminald.Size("t1") != before {
+		t.Fatalf("the shrunk window's program resized: %+v, was %+v", f.terminald.Size("t1"), before)
+	}
+}
+
+// TestPickIn: links, paths, file:line and hashes found on a screen, the
+// latest first, each once.
+func TestPickIn(t *testing.T) {
+	text := "see https://example.org/a?b=1. and /etc/hosts\n" +
+		"main.go:12:3: undefined: x\ninternal/screen/pick.go:40 too\n" +
+		"commit 4f67af7 and 2026 and ~/notes/todo.md\n/etc/hosts again\n"
+	got := pickIn(text)
+	want := []string{"/etc/hosts", "~/notes/todo.md", "4f67af7", "internal/screen/pick.go:40", "main.go:12:3", "https://example.org/a?b=1"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("picked %q\nwant %q", got, want)
+	}
+	for text, kind := range map[string]string{"https://x.org": "link", "4f67af7": "hash", "a.go:3": "file and line", "/etc": "path"} {
+		if pickKind(text) != kind {
+			t.Errorf("pickKind(%q) = %q", text, pickKind(text))
+		}
+	}
+}
+
+// TestRecord: what a window shows while recorded goes to a recording, which
+// plays back; the top bar says it records.
+func TestRecord(t *testing.T) {
+	home := t.TempDir()
+	homeDir = func() (string, error) { return home, nil }
+	t.Cleanup(func() { homeDir = os.UserHomeDir })
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.App.RunCommand("ws.record")
+	f.wait("asked where", f.has("Record the window"))
+	f.driver.Press("enter")
+	f.wait("told", f.has("● Recording 1 window"))
+	f.driver.Type("recorded-text")
+	f.wait("shown", f.has("recorded-text"))
+	f.driver.App.RunCommand("ws.record")
+	f.wait("ended", f.has("Recorded to"))
+	files, _ := filepath.Glob(filepath.Join(home, "*.cast"))
+	if len(files) != 1 {
+		t.Fatalf("recordings %v", files)
+	}
+	file, _ := os.Open(files[0])
+	defer file.Close()
+	var played strings.Builder
+	if err := cast.Play(context.Background(), file, &played, cast.Options{Speed: 1000}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(played.String(), "recorded-text") {
+		t.Fatalf("played %q", played.String())
+	}
+}
+
+// TestPlumb: a file:line on the screen opens in the editor at its line, in
+// a new window; a rule of the user's comes first.
+func TestPlumb(t *testing.T) {
+	home := t.TempDir()
+	homeDir = func() (string, error) { return home, nil }
+	t.Cleanup(func() { homeDir = os.UserHomeDir })
+	os.WriteFile(filepath.Join(home, "main.go"), nil, 0o600)
+	os.WriteFile(filepath.Join(home, "shot.png"), nil, 0o600)
+	config := t.TempDir()
+	os.WriteFile(filepath.Join(config, "plumbing"), []byte("\\.png$ viewer $file\n"), 0o600)
+	f := startWithConfig(t, config)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Type("main.go:3")
+	f.wait("on the screen", f.has("main.go:3"))
+	f.driver.App.RunCommand("ws.plumb")
+	f.wait("the list", f.has("Open from the screen"))
+	f.driver.Press("enter")
+	f.wait("opened in the editor", func() bool {
+		windows := f.workspace().Windows
+		if len(windows) != 2 {
+			return false
+		}
+		command := windows[1].Command
+		return len(command) == 3 && command[1] == "+3" && command[2] == filepath.Join(home, "main.go")
+	})
+	f.driver.App.Do(func() { f.screen.plumb("shot.png", home) })
+	f.wait("the user's rule", func() bool {
+		windows := f.workspace().Windows
+		return len(windows) == 3 && slices.Equal(windows[2].Command, []string{"viewer", filepath.Join(home, "shot.png")})
+	})
+}
+
+// TestSpark: percents as bars, unknown ones blank; the Load tile from the
+// readings.
+func TestSpark(t *testing.T) {
+	if got := spark([]int{0, 50, 100, -1, 12}); got != "▁▄█ ▁" {
+		t.Fatalf("spark %q", got)
+	}
+	s := &Screen{samples: []sample{{-1, 40}, {10, 41}, {90, 42}}}
+	lines := s.loadLines()
+	if len(lines) != 2 || lines[0] != "cpu  90%  ▁█" || !strings.HasPrefix(lines[1], "mem  42% ") {
+		t.Fatalf("lines %q", lines)
+	}
+	if (&Screen{samples: []sample{{-1, -1}}}).loadLines() != nil {
+		t.Fatal("a tile with nothing known")
+	}
+}
+
+// TestRail: the side rail lists the workspaces and their windows, a click
+// on one focuses it; turned off, the desk takes the room again.
+func TestRail(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("f2")
+	f.wait("a second window", func() bool { return len(f.workspace().Windows) == 2 })
+	first := f.workspace().Windows[0].ID
+	f.driver.App.RunCommand("ws.rail")
+	f.wait("the rail", f.has("Workspaces"))
+	f.wait("kept in the settings", func() bool { state, _ := f.desk.Get(context.Background()); return state.Settings.ShowRail })
+	lines := f.driver.Lines()
+	row := -1
+	for y, line := range lines {
+		if strings.HasPrefix(line, "    sh") {
+			row = y
+			break
+		}
+	}
+	if row < 0 || !strings.HasPrefix(lines[row-1], "▸ 1") {
+		t.Fatalf("the rail:\n%s", strings.Join(lines, "\n"))
+	}
+	f.driver.Click(2, row)
+	f.wait("the first window focused", func() bool { return f.workspace().Focus == first })
+	f.driver.App.RunCommand("ws.rail")
+	f.wait("the rail gone", func() bool { return !f.has("Workspaces")() })
+}
+
+// TestGitBranch: the branch of the repository a folder is in, or its
+// commit.
+func TestGitBranch(t *testing.T) {
+	repo := t.TempDir()
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
+	os.MkdirAll(filepath.Join(repo, "a", "b"), 0o700)
+	os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("ref: refs/heads/dev\n"), 0o600)
+	if got := gitBranch(filepath.Join(repo, "a", "b")); got != "dev" {
+		t.Fatalf("branch %q", got)
+	}
+	os.WriteFile(filepath.Join(repo, ".git", "HEAD"), []byte("4f67af7c0ffee\n"), 0o600)
+	if got := gitBranch(repo); got != "at 4f67af7" {
+		t.Fatalf("detached %q", got)
+	}
+	if got := gitBranch(t.TempDir()); got != "" {
+		t.Fatalf("outside %q", got)
+	}
+}
+
+// TestSweep: a rectangle drawn with the mouse where no window is opens a
+// floating window there; one too small opens nothing.
+func TestSweep(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("f6") // float it: room around it
+	f.wait("floating", func() bool { w := f.workspace().Windows; return len(w) == 1 && w[0].Floating })
+	f.driver.Drag(ui.Point{X: 1, Y: 2}, ui.Point{X: 3, Y: 3}) // too small
+	f.driver.Drag(ui.Point{X: 0, Y: 1}, ui.Point{X: 19, Y: 6})
+	f.wait("a window where it was drawn", func() bool {
+		windows := f.workspace().Windows
+		return len(windows) == 2 && windows[1].Floating && windows[1].Rect == wsapi.Rect{X: 0, Y: 0, Width: 20, Height: 6}
+	})
+}
+
+// TestSayGoes: a word said on the bar goes after a while, the windows
+// shown there again.
+func TestSayGoes(t *testing.T) {
+	sayFor = 200 * time.Millisecond
+	t.Cleanup(func() { sayFor = 6 * time.Second })
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.App.Do(func() { f.screen.say("Said for a moment") })
+	f.wait("said", f.has("Said for a moment"))
+	f.wait("gone", func() bool { return !f.has("Said for a moment")() })
 }

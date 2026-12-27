@@ -447,9 +447,49 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   (the latest 30, each once); Window ▸ Paste a copy… pastes the one picked
   into the focused window and makes it the clipboard's again. Kept only
   while the screen runs, never on disk: a copy may be a password.
-- **A window's text saved (E10 in part).** Window ▸ Save the text…: its
-  scrollback and screen as plain text, wrapped lines joined, to a file in
-  the home folder by default. Recording and playback are not done.
+- **A window's text saved, recorded, played (E10).** Window ▸ Save the
+  text…: its scrollback and screen as plain text, wrapped lines joined, to
+  a file in the home folder by default. Window ▸ Record the window (again
+  stops it): what it shows from then on, starting from its screen as it
+  is, goes to an asciicast (version 2) file, which other players read too;
+  the top bar says while windows are recorded. Window ▸ Play a recording…
+  plays one in a new window that stays when it ends (q closes it), and
+  `terminal-workspace-environment --play FILE [--speed N]` in any terminal;
+  long pauses are cut to two seconds.
+- **Stacked windows (B7).** A fifth layout, Stacked (F5 reaches it, the
+  Layout menu, the settings, layout files): the focused window takes the
+  room and every other one shrinks to its title line, a click or F3/F4
+  away. A shrunk window's program keeps its size. wsapi 1.9.0.
+- **Pick from the screen (H9 in part).** Window ▸ Pick from the screen…:
+  the links, paths (with their :line), and commit hashes on the focused
+  window's screen, the latest first, found by typing; the one chosen is
+  typed at the prompt and kept as a copy. Unicode input and diff are not
+  done: diff is a program's job, and Unicode input waits with the input
+  method (E12, decided no).
+- **The plumber (G1).** Window ▸ Open from the screen…: the same list as
+  Pick, but the one chosen opens in a new window as rules say: the user's
+  first, a line each in `~/.config/terminal-workspace-environment/plumbing`
+  (a pattern, then the command; `$file`, `$line`, `$0`..`$9`, `$editor`; a
+  command "copy" only copies), then the workspace's own: a file in the
+  editor ($VISUAL, $EDITOR, nano, vi) at its line, a folder with a shell in
+  it, a link copied (no browser here). Paths are taken from the window's
+  folder (its shell's OSC 7, else where it started). No shell runs a rule:
+  each word is one argument.
+- **The load as graphs (C8 in part).** The home screen's last tile: CPU and
+  memory over the last 90 seconds as bars (▁ to █), from the readings the
+  top bar already takes. The full system monitor is an app (H5, btop's
+  kind), from App Katalog.
+- **The side rail (B16).** Workspace ▸ Side rail (kept in the settings,
+  Settings.ShowRail): left of the desk, the workspaces and their windows
+  with their state marks, the focused window's git branch (read from the
+  repository's HEAD, no git run), and the projects; a click shows,
+  focuses or opens one.
+- **Open a window by drawing it (B12).** A press where no window is and a
+  drag draw a rectangle; let go, a floating window opens there (rio's
+  way). One smaller than a floating window's least opens nothing.
+- **Small tools (C11).** The clock is on the top bar; the calculator and
+  the like are the suite's apps, from App Katalog (office-calculator has a
+  text UI), opened from the launcher: nothing more to build here.
 - **The desk from a shell (K1 in part).** `terminal-workspace-environment
   --do list | open [COMMAND] | focus | close | minimise WINDOW | show
   WORKSPACE | new [NAME] | layout NAME | project NAME`: a script drives the
@@ -468,6 +508,18 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   controls, followed as it changes. The colours file's own lines still go
   on top. The default stays the terminal's own colours: on blinux there is
   no desktop to follow.
+- **Left of the picks, and why** (2026-12-28): A5 activity marks (needs
+  terminald to report output and silence); B10 overview and number keys
+  (the F-keys-only rule); B11 a desk larger than the screen and B15 a
+  workspace inside a window (a window running `ssh host
+  terminal-workspace-environment` already does the remote case); E3 several
+  monitors (a multi-head VM first); G2 click to act and G3 a tag line (the
+  plumber covers the keyboard way; a mouse way would fight programs that
+  take the mouse); G5 windows as files; J1/J3/J6 several machines and our
+  own protocol; K2 the clinux Terminal showing the workspace's windows as
+  tabs (in the Terminal's repository, which has someone else's work in
+  flight); K3 replaying what was done is a shell script of `--do` lines,
+  not a tape format of its own.
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);

@@ -49,6 +49,8 @@ func main() {
 	keep := flags.Bool("keep", false, "with --run: keep the window when the command ends well too")
 	wait := flags.Bool("wait", false, "with --run: wait for Enter before running it (it ran before a restart)")
 	lock := flags.Bool("lock", false, "lock the desk: every screen of it asks for the password")
+	play := flags.String("play", "", "play an asciicast recording (Window ▸ Record the window makes them) in this terminal; Ctrl+C ends it")
+	speed := flags.Float64("speed", 1, "with --play: how much faster than recorded")
 	doIt := flags.Bool("do", false, "act on the desk from a shell or a script: the action and its arguments follow (--do list, open, focus, close, minimise, show, new, layout, project)")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
@@ -112,6 +114,13 @@ func main() {
 			os.Exit(code)
 		}
 		os.Exit(runner.Run(options))
+	}
+	if *play != "" {
+		if err := playNow(*play, *speed); err != nil {
+			fmt.Fprintln(os.Stderr, wsapi.Name+":", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if *doIt {
 		if err := doNow(flags.Args(), os.Stdout); err != nil {

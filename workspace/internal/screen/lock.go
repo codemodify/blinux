@@ -115,7 +115,7 @@ func (thisRef *Screen) hideLock() {
 	thisRef.lockPage.password.Wipe()
 	thisRef.lockPage = nil
 	thisRef.root.Clear()
-	thisRef.root.Add(thisRef.top, thisRef.desk)
+	thisRef.root.Add(thisRef.top, thisRef.middle)
 	if !thisRef.state.Settings.HideKeys {
 		thisRef.root.Add(thisRef.hints)
 	}

@@ -102,6 +102,9 @@ func (thisRef *Screen) homeTiles() []homeTile {
 		tiles = append(tiles, homeTile{title: thisRef.label(window) + ": " + tile.Title, lines: tile.Lines,
 			choose: func() { thisRef.leaveHome(); thisRef.focus(id) }})
 	}
+	if load := thisRef.loadLines(); len(load) > 0 { // last: the tiles above keep their places
+		tiles = append(tiles, homeTile{title: "Load (the last 90 seconds)", lines: load})
+	}
 	return tiles
 }
 

@@ -81,8 +81,7 @@ func (thisRef *Screen) findKey(key ui.Key) {
 	case key.Text == "c" || key.Text == "C":
 		if p := thisRef.findPane(); p != nil && p.view.Copy() {
 			thisRef.endFind()
-			thisRef.notice = "Copied"
-			thisRef.bar.Invalidate()
+			thisRef.say("Copied")
 			return
 		}
 		thisRef.endFind()

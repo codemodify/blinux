@@ -20,6 +20,20 @@ type desk struct {
 	screen *Screen
 	placed []layout.Placed
 	drag   *drag
+	sweep  *sweep
+}
+
+// sweep is a rectangle drawn with the mouse on the desk where no window
+// is: let go, a window opens there, floating (rio's way).
+type sweep struct {
+	from, to ui.Point
+}
+
+// rect is the sweep's rectangle, whichever way it was drawn.
+func (thisRef *sweep) rect() wsapi.Rect {
+	x0, x1 := min(thisRef.from.X, thisRef.to.X), max(thisRef.from.X, thisRef.to.X)
+	y0, y1 := min(thisRef.from.Y, thisRef.to.Y), max(thisRef.from.Y, thisRef.to.Y)
+	return wsapi.Rect{X: x0, Y: y0, Width: x1 - x0 + 1, Height: y1 - y0 + 1}
 }
 
 // drag is a floating window moved (grip on its top border) or sized
@@ -51,12 +65,24 @@ func (thisRef *desk) Arrange(content ui.Rect) {
 	}
 }
 
-// Paint draws the home screen, when the desk shows no window.
+// Paint draws the home screen, when the desk shows no window, and the
+// rectangle being swept.
 func (thisRef *desk) Paint(painter *ui.Painter) {
-	if len(thisRef.placed) > 0 {
-		return
+	if len(thisRef.placed) == 0 {
+		thisRef.paintHome(painter)
 	}
-	thisRef.paintHome(painter)
+	if thisRef.sweep != nil {
+		r := thisRef.sweep.rect()
+		style := painter.Theme().BorderFocused
+		for x := r.X; x < r.X+r.Width; x++ {
+			painter.Text(x, r.Y, "─", style)
+			painter.Text(x, r.Y+r.Height-1, "─", style)
+		}
+		for y := r.Y; y < r.Y+r.Height; y++ {
+			painter.Text(r.X, y, "│", style)
+			painter.Text(r.X+r.Width-1, y, "│", style)
+		}
+	}
 }
 
 // at is the window drawn on top at point, on the desk's content.
@@ -85,6 +111,9 @@ func (thisRef *desk) Handle(event ui.Event) bool {
 		}
 		placed, ok := thisRef.at(mouse.Point)
 		if !ok {
+			if !thisRef.screen.home && !thisRef.screen.locked() {
+				thisRef.sweep = &sweep{from: mouse.Point, to: mouse.Point}
+			}
 			return true
 		}
 		thisRef.screen.focus(placed.Window.ID)
@@ -100,6 +129,11 @@ func (thisRef *desk) Handle(event ui.Event) bool {
 		}
 		return true
 	case ui.MouseMotion:
+		if thisRef.sweep != nil {
+			thisRef.sweep.to = mouse.Point
+			thisRef.Invalidate()
+			return true
+		}
 		if thisRef.drag == nil {
 			return false
 		}
@@ -116,6 +150,16 @@ func (thisRef *desk) Handle(event ui.Event) bool {
 		thisRef.screen.moveLocally(d.window, d.current)
 		return true
 	case ui.MouseRelease:
+		if thisRef.sweep != nil {
+			swept := thisRef.sweep
+			swept.to = mouse.Point
+			thisRef.sweep = nil
+			thisRef.Invalidate()
+			if r := swept.rect(); r.Width >= layout.MinWidth && r.Height >= layout.MinHeight {
+				thisRef.screen.open(wsapi.Open{Floating: true, Rect: r})
+			}
+			return true
+		}
 		if thisRef.drag == nil {
 			return false
 		}

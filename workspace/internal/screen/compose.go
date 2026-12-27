@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/codemodify/terminal/termapi"
 	text "goframework.io/terminal-ui-text"
@@ -156,8 +157,17 @@ func safeName(label string) string {
 	return name
 }
 
-// say puts a word on the bar, as Copied is.
+// sayFor is how long a word said on the bar stays.
+var sayFor = 6 * time.Second
+
+// say puts a word on the bar for a while, as Copied is; then the bar shows
+// the windows again (or what lasts: a find, a recording).
 func (thisRef *Screen) say(words string) {
 	thisRef.notice = words
 	thisRef.bar.Invalidate()
+	thisRef.app.After(sayFor, func() {
+		if thisRef.notice == words {
+			thisRef.showBanner()
+		}
+	})
 }

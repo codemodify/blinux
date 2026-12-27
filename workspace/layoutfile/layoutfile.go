@@ -16,7 +16,7 @@
 //	focus   editor
 //
 // Each line is a word and its value. The workspace's: name, layout (main,
-// columns, rows or grid), zoom (no value), focus (a window's name or
+// columns, rows, grid or stacked), zoom (no value), focus (a window's name or
 // number, from 1). Each window starts with "window" and its name, maybe
 // none; the lines after it are its own, indented or not: folder (relative
 // to the project's folder, or the home folder for a layout of the user's;
@@ -93,7 +93,7 @@ func Parse(text []byte) (File, error) {
 			file.Name = value
 		case "layout":
 			if !slices.Contains(wsapi.Layouts, wsapi.Layout(value)) {
-				return fail("no layout %q (main, columns, rows or grid)", value)
+				return fail("no layout %q (main, columns, rows, grid or stacked)", value)
 			}
 			file.Layout = wsapi.Layout(value)
 		case "zoom":
@@ -347,7 +347,7 @@ Each line is a word and its value; a line starting with # is a note.
 
 The workspace:
   name NAME          its name (else its number)
-  layout LAYOUT      main, columns, rows or grid (else main)
+  layout LAYOUT      main, columns, rows, grid or stacked (else main)
   zoom               the focused window alone, over the desk
   focus WINDOW       the window with the keyboard: its name, or its number from 1
 

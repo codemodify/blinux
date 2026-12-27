@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.8.0"
+const Version = "1.9.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -73,10 +73,13 @@ const (
 	Rows Layout = "rows"
 	// Grid puts them in as square a grid as fits.
 	Grid Layout = "grid"
+	// Stacked puts them one under another, the focused one taking the
+	// room and each other one shrunk to its title line.
+	Stacked Layout = "stacked"
 )
 
 // Layouts are the layouts in the order F5 goes through them.
-var Layouts = []Layout{Main, Columns, Rows, Grid}
+var Layouts = []Layout{Main, Columns, Rows, Grid, Stacked}
 
 // Next is the layout after this one.
 func (thisRef Layout) Next() Layout {
@@ -194,6 +197,9 @@ type Settings struct {
 	ConsoleTextSize int  `json:"consoleTextSize,omitempty"`
 	HideClock       bool `json:"hideClock,omitempty"`
 	HideKeys        bool `json:"hideKeys,omitempty"`
+	// ShowRail shows the side rail: the workspaces, their windows, the
+	// git branch, the projects.
+	ShowRail bool `json:"showRail,omitempty"`
 }
 
 // Workspace returns the workspace with this ID.

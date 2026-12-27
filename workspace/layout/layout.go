@@ -45,6 +45,17 @@ func Desk(workspace wsapi.Workspace, width, height int) []Placed {
 		}
 	}
 	rects := Share(Tile(workspace.Layout, len(tiled), whole), width, height)
+	if workspace.Layout == wsapi.Stacked {
+		focus := len(tiled) - 1
+		for i, window := range tiled {
+			if window.ID == workspace.Focus {
+				focus = i
+			}
+		}
+		if stacked := Stack(len(tiled), focus, whole); stacked != nil {
+			rects = stacked
+		}
+	}
 	placed := make([]Placed, 0, len(tiled)+len(floating))
 	focused := -1
 	for i, window := range tiled {
@@ -90,10 +101,10 @@ func Tile(layout wsapi.Layout, n int, area wsapi.Rect) []wsapi.Rect {
 		return []wsapi.Rect{area}
 	}
 	switch layout {
+	case wsapi.Rows, wsapi.Stacked: // stacked as rows where the desk is too low for it (Desk)
+		return split(area, n, true)
 	case wsapi.Columns:
 		return split(area, n, false)
-	case wsapi.Rows:
-		return split(area, n, true)
 	case wsapi.Grid:
 		columns := int(math.Ceil(math.Sqrt(float64(n))))
 		rows := (n + columns - 1) / columns
@@ -110,6 +121,37 @@ func Tile(layout wsapi.Layout, n int, area wsapi.Rect) []wsapi.Rect {
 		halves := split(area, 2, false)
 		return append([]wsapi.Rect{halves[0]}, split(halves[1], n-1, true)...)
 	}
+}
+
+// Stack places n windows one under another, the one at focus taking the
+// room and every other one a line, its title: a window's line and the next
+// one's title share a row, as tiles share their borders, but the focused
+// one shares none, so its border is whole. nil where the focused one would
+// have less than a line inside its border.
+func Stack(n, focus int, area wsapi.Rect) []wsapi.Rect {
+	if n <= 0 || focus < 0 || focus >= n {
+		return nil
+	}
+	own := area.Height - (n - 1)
+	if own < 3 {
+		return nil
+	}
+	rects := make([]wsapi.Rect, n)
+	y := area.Y
+	for i := range rects {
+		switch {
+		case i == focus:
+			rects[i] = wsapi.Rect{X: area.X, Y: y, Width: area.Width, Height: own}
+			y += own
+		case i == n-1: // at the bottom: its title alone
+			rects[i] = wsapi.Rect{X: area.X, Y: y, Width: area.Width, Height: 1}
+			y++
+		default: // its title, and a row under it that the next one's title covers
+			rects[i] = wsapi.Rect{X: area.X, Y: y, Width: area.Width, Height: 2}
+			y++
+		}
+	}
+	return rects
 }
 
 // split cuts area into n parts across (side by side) or down (one under

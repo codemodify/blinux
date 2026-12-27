@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/codemodify/blinux/workspace/wsapi"
@@ -116,5 +117,27 @@ func TestSharedBorders(t *testing.T) {
 	// the desk's own edges are not passed
 	if a.Height != 24 || c.Y+c.Height != 24 || b.X+b.Width != 80 {
 		t.Fatalf("past the desk: a %+v b %+v c %+v", a, b, c)
+	}
+}
+
+// TestStack: the focused window takes the room, the others a title line
+// each, sharing a row with the next one's title; too low a desk is rows.
+func TestStack(t *testing.T) {
+	area := wsapi.Rect{Width: 80, Height: 20}
+	got := Stack(4, 1, area)
+	want := []wsapi.Rect{{Y: 0, Width: 80, Height: 2}, {Y: 1, Width: 80, Height: 17}, {Y: 18, Width: 80, Height: 2}, {Y: 19, Width: 80, Height: 1}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("stack %v, want %v", got, want)
+	}
+	if Stack(4, 1, wsapi.Rect{Width: 80, Height: 5}) != nil {
+		t.Fatal("stacked on a desk too low")
+	}
+	workspace := wsapi.Workspace{Layout: wsapi.Stacked, Focus: "b", Windows: []wsapi.Window{{ID: "a"}, {ID: "b"}, {ID: "c"}}}
+	placed := Desk(workspace, 80, 20)
+	if len(placed) != 3 || placed[2].Window.ID != "b" || placed[2].Rect.Height != 18 {
+		t.Fatalf("desk %+v", placed)
+	}
+	if low := Desk(workspace, 80, 4); len(low) != 3 || low[0].Rect.Height < 1 {
+		t.Fatalf("low desk %+v", low)
 	}
 }
