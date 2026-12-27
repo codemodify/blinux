@@ -69,6 +69,9 @@ const (
 	eviocgabsBase                   uint32 = 2<<30 | 24<<16 | 'E'<<8 | 0x40
 )
 
+// sysInput is where the kernel tells what each input device can do.
+var sysInput = "/sys/class/input"
+
 // Open finds the pointing devices under /dev/input and reads them, each
 // file lent by lend.
 func Open(lend Lender) (*Mice, error) {
@@ -282,7 +285,7 @@ func (thisRef *Mice) send(event Event) {
 // "touchpad"; from what the kernel says it can do.
 func pointer(name string) (string, bool) {
 	caps := func(what string) []uint64 {
-		text, err := os.ReadFile(filepath.Join("/sys/class/input", name, "device", "capabilities", what))
+		text, err := os.ReadFile(filepath.Join(sysInput, name, "device", "capabilities", what))
 		if err != nil {
 			return nil
 		}
