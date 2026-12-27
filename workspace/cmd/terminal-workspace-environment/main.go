@@ -41,7 +41,8 @@ func main() {
 	notify := flags.String("notify", "", "from a program in a workspace window: show this notice on the workspace's screen")
 	level := flags.String("level", "info", "the notice's level: info, success, warning or failure")
 	tile := flags.String("tile", "", "from a program in a workspace window: its tile on the home screen, this title and the arguments' lines (at most 6); an empty title takes it away")
-	atLogin := flags.String("at-login", "", "on: start the workspace at each login on a text console; off: the plain shell again")
+	atLogin := flags.String("at-login", "", "on: start the workspace at each login on a text console; console: start it on the graphics card (terminal-workspace-console), the text console's where that cannot start; off: the plain shell again")
+	lock := flags.Bool("lock", false, "lock the desk: every screen of it asks for the password")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
 	}
@@ -79,6 +80,13 @@ func main() {
 		}
 		return
 	}
+	if *lock {
+		if err := lockNow(); err != nil {
+			fmt.Fprintln(os.Stderr, wsapi.Name+":", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *atLogin != "" {
 		if err := setAtLogin(*atLogin); err != nil {
 			fmt.Fprintln(os.Stderr, wsapi.Name+":", err)
@@ -108,7 +116,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	s = screen.New(app, screen.Options{Sessions: terminald.API, Status: systemConfig, Config: places.Config})
+	s = screen.New(app, withLock(screen.Options{Sessions: terminald.API, Status: systemConfig, Config: places.Config}))
 	daemon, err := wslink.Start(wslink.Options{Name: wsapi.Name, Version: Version,
 		State:     func(state wsapi.State) { app.Do(func() { s.SetState(state) }) },
 		Connected: func(up bool) { app.Do(func() { s.SetConnected(up) }) },
@@ -130,19 +138,16 @@ func setAtLogin(value string) error {
 	if err != nil {
 		return err
 	}
+	if err := atlogin.Set(places.Config, value); err != nil {
+		return fmt.Errorf("--at-login takes on, console or off, not %q", value)
+	}
 	switch value {
-	case "on":
-		if err := atlogin.Set(places.Config, true); err != nil {
-			return err
-		}
+	case atlogin.On:
 		fmt.Println("The workspace starts at each login on a text console. Shift+F8 leaves it for the shell.")
-	case "off":
-		if err := atlogin.Set(places.Config, false); err != nil {
-			return err
-		}
-		fmt.Println("A login on a text console gives the plain shell again.")
+	case atlogin.Console:
+		fmt.Println("The workspace starts at each login on a text console, drawn on the graphics card. Shift+F8 leaves it for the shell.")
 	default:
-		return fmt.Errorf("--at-login takes on or off, not %q", value)
+		fmt.Println("A login on a text console gives the plain shell again.")
 	}
 	return nil
 }

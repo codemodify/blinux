@@ -1,0 +1,4 @@
+#%PAM-1.0
+# The Terminal Workspace's lock: the password of the person logged in.
+auth     include system-auth
+account  include system-auth

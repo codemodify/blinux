@@ -207,6 +207,10 @@ func (t *test) run() error {
 			return err
 		}
 	}
+	// The lock's file in pam.d, as the package installs it.
+	if err := t.vm.Upload(filepath.Join(filepath.Dir(*hook), "terminal-workspace-environment.pam"), "/usr/lib/pam.d/terminal-workspace-environment"); err != nil {
+		return err
+	}
 	// system-config's machine service, as an installed system runs it (the live
 	// installer does not): the top bar's status comes from it.
 	if _, err := t.guest("systemctl start system-configd.service"); err != nil {
@@ -509,7 +513,7 @@ func (t *test) run() error {
 	if err := t.command("settings"); err != nil {
 		return err
 	}
-	if err := t.shows("the settings page", "Start it at login", 10*time.Second); err != nil {
+	if err := t.shows("the settings page", "Projects under", 10*time.Second); err != nil {
 		return err
 	}
 	if err := t.shot("settings"); err != nil {
@@ -536,7 +540,7 @@ func (t *test) run() error {
 	if err := t.keys("esc"); err != nil {
 		return err
 	}
-	if err := t.hides("the settings page", "Start it at login", 10*time.Second); err != nil {
+	if err := t.hides("the settings page", "Projects under", 10*time.Second); err != nil {
 		return err
 	}
 	if _, err := t.guest("printf '{\"hideKeys\": true}\\n' > " + config + "/settings.json && chown " + user + ": " + config + "/settings.json"); err != nil {
@@ -552,6 +556,45 @@ func (t *test) run() error {
 		return err
 	}
 	if err := t.shows("the keys' line again", "F2New", 10*time.Second); err != nil {
+		return err
+	}
+
+	note("the lock: locked from the menu, a wrong password told, Shift+F8 does not leave, the right one opens it")
+	if err := t.command("Lock"); err != nil {
+		return err
+	}
+	if err := t.shows("the lock page", "Type the password of", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("locked"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("not-the-password\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the wrong password told", "That is not the password", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("shift+f8", "f2"); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if err := t.shows("still locked", "Type the password of", 5*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("locked-wrong"); err != nil {
+		return err
+	}
+	if err := t.vm.Type(password + "\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the desk again", "F2New", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.until("the desk open", "! grep -q '\"locked\":true' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("unlocked"); err != nil {
 		return err
 	}
 
@@ -709,11 +752,52 @@ func (t *test) run() error {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(*bin, "terminal-workspace-console")); err == nil {
-		if err := t.console(); err != nil {
+		if err := t.console(password); err != nil {
+			return err
+		}
+		if err := t.consoleAtLogin(password); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// consoleAtLogin: with the console chosen for the login, a login on a text
+// console starts the workspace on the graphics card; leaving it leaves the
+// plain shell.
+func (t *test) consoleAtLogin(password string) error {
+	note("at login, on the graphics card: chosen, log out, log in again: the console's workspace")
+	if err := t.vm.Type("terminal-workspace-environment --at-login console; exit\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the login prompt again", "login:", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type(user + "\n"); err != nil {
+		return err
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if err := t.vm.Type(password + "\n"); err != nil {
+		return err
+	}
+	if err := t.until("the console's workspace at login", "pgrep -u "+user+" -t tty3 -f terminal-workspace-console", 30*time.Second); err != nil {
+		said, _ := t.guest("cat /run/user/*/terminal-workspace-console.log")
+		return fmt.Errorf("%v\n%s", err, said)
+	}
+	time.Sleep(3 * time.Second)
+	if err := t.shot("console-at-login"); err != nil {
+		return err
+	}
+	if err := t.keys("shift+f8"); err != nil {
+		return err
+	}
+	if err := t.until("the console gone, the plain shell under it", "! pgrep -u "+user+" -f terminal-workspace-console && pgrep -u "+user+" -t tty3 -x bash", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("the text console back", "$", 20*time.Second); err != nil {
+		return err
+	}
+	return t.shot("console-at-login-left")
 }
 
 // pointer puts the mouse at x, y, each from 0 to 1 across the screen (a
@@ -745,7 +829,7 @@ func (t *test) click() error {
 // then no more the console's to show, so the checks are the desk's and
 // the files'); typing reaches a window's shell; leaving the workspace
 // ends it and the text console is back.
-func (t *test) console() error {
+func (t *test) console(password string) error {
 	note("our own console: the workspace on the graphics card, typed in, left")
 	desk := "/home/" + user + "/.data/terminal-workspace-environment/desk.json"
 	before, _ := t.guest("grep -o '\"active\":\"[^\"]*\"' " + desk)
@@ -814,6 +898,27 @@ func (t *test) console() error {
 		return fmt.Errorf("%v\n%s", err, said)
 	}
 	if err := t.shot("console-back"); err != nil {
+		return err
+	}
+	// locked from outside (--lock), opened by the password typed on the console
+	if _, err := t.guest("su - " + user + " -c 'XDG_RUNTIME_DIR=/run/user/'$(id -u " + user + ")' terminal-workspace-environment --lock'"); err != nil {
+		return err
+	}
+	if err := t.until("the console's desk locked", "grep -q '\"locked\":true' "+desk, 10*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if err := t.shot("console-locked"); err != nil {
+		return err
+	}
+	if err := t.vm.Type(password + "\n"); err != nil {
+		return err
+	}
+	if err := t.until("the console's desk open", "! grep -q '\"locked\":true' "+desk, 20*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if err := t.shot("console-unlocked"); err != nil {
 		return err
 	}
 	if err := t.keys("shift+f8"); err != nil {

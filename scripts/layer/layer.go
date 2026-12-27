@@ -163,7 +163,7 @@ type terminalBuild struct{ source, version, workspace string }
 // terminalSources puts the Terminal's pinned commit and a copy of the Terminal Workspace
 // in work, each with a go.work on the local goframework (GOFRAMEWORK, or
 // ~/go/src/goframework.io) until it is published; the workspace's names the Terminal's
-// copy too.
+// copy too, and a copy of blinux's display module (the console's screen, seat and mouse).
 func terminalSources(root, work string) (terminalBuild, error) {
 	var b terminalBuild
 	commit, err := TerminalCommit(root)
@@ -189,7 +189,8 @@ func terminalSources(root, work string) (terminalBuild, error) {
 	steps := [][]string{
 		{"sh", "-c", `git -C "$1" archive "$2" | tar -x -C "$3"`, "sh", repository, commit, b.source},
 		{"cp", "-a", filepath.Join(root, "workspace"), b.workspace},
-		{"rm", "-f", filepath.Join(b.workspace, "go.work"), filepath.Join(b.workspace, "go.work.sum")},
+		{"cp", "-a", filepath.Join(root, "display"), filepath.Join(filepath.Dir(b.workspace), "display")},
+		{"rm", "-f", filepath.Join(b.workspace, "go.work"), filepath.Join(b.workspace, "go.work.sum"), filepath.Join(filepath.Dir(b.workspace), "display", "go.work"), filepath.Join(filepath.Dir(b.workspace), "display", "go.work.sum")},
 		{"python3", filepath.Join(framework, "tools/app-workspace.py"), b.source},
 		{"python3", filepath.Join(framework, "tools/app-workspace.py"), b.workspace},
 	}
@@ -200,7 +201,7 @@ func terminalSources(root, work string) (terminalBuild, error) {
 			return b, fmt.Errorf("the Terminal's sources (%s): %w", strings.Join(step, " "), err)
 		}
 	}
-	use := exec.Command("go", "work", "use", b.source)
+	use := exec.Command("go", "work", "use", b.source, "../display")
 	use.Dir, use.Stderr = b.workspace, os.Stderr
 	use.Env = append(os.Environ(), "GOTOOLCHAIN=local")
 	if err := use.Run(); err != nil {

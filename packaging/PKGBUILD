@@ -20,7 +20,7 @@ build() {
   local terminal="-s -w -X main.Version=$TERMINAL_VERSION" workspace="-s -w -X main.Version=$pkgver"
   (cd "$TERMINAL_SOURCE" && GOWORK= CGO_ENABLED=0 go build -ldflags="$terminal" -o "$srcdir/terminald" ./cmd/terminald)
   (cd "$TERMINAL_SOURCE" && GOWORK= CGO_ENABLED=0 go build -ldflags="$terminal" -o "$srcdir/terminal-tui" ./cmd/terminal-tui)
-  (cd "$WORKSPACE_SOURCE" && GOWORK= CGO_ENABLED=0 go build -ldflags="$workspace" -o "$srcdir/" ./cmd/terminal-workspace-environment ./cmd/terminal-workspace-environmentd)
+  (cd "$WORKSPACE_SOURCE" && GOWORK= CGO_ENABLED=0 go build -ldflags="$workspace" -o "$srcdir/" ./cmd/terminal-workspace-environment ./cmd/terminal-workspace-environmentd ./cmd/terminal-workspace-console)
 }
 
 package_blinux() {
@@ -83,9 +83,9 @@ UNIT
 }
 
 package_terminal-workspace-environment() {
-  pkgdesc="Terminal Workspace: workspaces of tiled and floating terminal windows on the text console"
+  pkgdesc="Terminal Workspace: workspaces of tiled and floating terminal windows on the text console, or drawn on the graphics card"
   depends=(terminald)
-  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/terminal-workspace-environment" "$srcdir/terminal-workspace-environmentd"
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/terminal-workspace-environment" "$srcdir/terminal-workspace-environmentd" "$srcdir/terminal-workspace-console"
   # Started by the screen when the daemon does not answer (no [Install]: not at login).
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/terminal-workspace-environmentd.service" <<'UNIT'
 [Unit]
@@ -98,6 +98,8 @@ ExecStart=/usr/bin/terminal-workspace-environmentd
 Restart=on-failure
 RestartSec=5
 UNIT
-  # At login on a text console, for a person who turned it on (--at-login on).
+  # At login on a text console, for a person who turned it on (--at-login on or console).
   install -Dm644 "$BLINUX_SOURCE/workspace/packaging/terminal-workspace-environment.sh" "$pkgdir/etc/profile.d/terminal-workspace-environment.sh"
+  # The lock's password check (Workspace ▸ Lock, --lock).
+  install -Dm644 "$BLINUX_SOURCE/workspace/packaging/terminal-workspace-environment.pam" "$pkgdir/usr/lib/pam.d/terminal-workspace-environment"
 }

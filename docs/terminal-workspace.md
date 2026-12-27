@@ -277,7 +277,7 @@ system-config's (the remote shell); the workspace adds no network service.
 - **Several screens of one desk.** The workspace on the console and over SSH
   (or in a Terminal window) at once: each screen is told the desk, and the
   one used last sizes the windows' sessions (wsapi.State.Active, Activate,
-  wsapi 1.5.0), as tmux's "latest" client. The others show the windows at
+  wsapi 1.5.0; 1.6.0 adds the lock), as tmux's "latest" client. The others show the windows at
   its sizes, and their top bar says "sized by another screen"; typing or
   clicking on one makes it the one. Its views' sizes are held back by a
   wrapper of terminald's API in the screen (internal/screen/active.go), so
@@ -336,9 +336,46 @@ stays the kernel's.
   logind takes the card while tty2's login is shown, and lends it back; the
   desk is shown again at once and the keys still reach the window (VM
   test, 46 pictures).
-- **Still to do in the step:** pictures, starting it at login in
-  place of the plain workspace, the blinux package, clinux's display using
-  the display module, and the workspace's lock screen on it.
+- **At login (2026-12-27):** the at-login file says what a login on a
+  text console starts: "on" the workspace on the text console, "console"
+  the workspace on the graphics card. The settings page's Start field
+  offers Off, Text console and Graphics card;
+  `terminal-workspace-environment --at-login console` sets it too. The
+  profile script starts terminal-workspace-console then, and the text
+  console's workspace where the console cannot start (it writes why to
+  $XDG_RUNTIME_DIR/terminal-workspace-console.log). VM test: chosen, logged
+  out, logged in again: the console's workspace; Shift+F8 leaves the plain
+  shell.
+- **The package:** terminal-workspace-console is in blinux's
+  terminal-workspace-environment package; the package build copies the
+  display module beside the workspace (scripts/layer).
+- **The lock (2026-12-27):** Workspace ▸ Lock, or
+  `terminal-workspace-environment --lock` from anywhere (a script, a
+  logind hook), locks the desk in the daemon (State.Locked, wsapi 1.6.0).
+  Every screen of it, the text console's, an SSH login's and the
+  graphics card's alike, then shows the lock page alone: no command runs,
+  no key or click reaches a window, Shift+F8 does not leave for the shell
+  under it. The person's password, checked by PAM (the service
+  terminal-workspace-environment, in /usr/lib/pam.d, auth and account of
+  system-auth) on the screen it is typed on, opens it on all of them. It
+  never locks where passwords cannot be checked. The daemon does not keep
+  the lock past a restart (a new login is not locked); a screen still
+  locked locks it again. Another console (Ctrl+Alt+F2) still needs its own
+  login, and the screen is a process of the person's: killing it from
+  another login of theirs ends it, as killing any lock does.
+- **PAM, shared with clinux:** the password check is clinux-lock's, moved
+  into blinux's display module (`display/pam`), which clinux-lock now
+  uses too.
+- **clinux's display on the display module:** window-manager imports
+  blinux's display/kms and display/seat, its own copies gone; clinux's
+  package build puts blinux's display in the window manager's go.work.
+- **Pictures in windows wait for the framework:** the workspace's windows
+  are terminal-ui-widgets' TerminalView, which keeps a program's kitty and
+  sixel images (terminal/vt) but draws none. Filed as R1040 (goframework.io
+  a49b53e); the console itself draws pictures, so they show once it is
+  built.
+- **Still to do in the step:** pictures (R1040), and a test of the mouse
+  package's reading of the devices.
 
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same

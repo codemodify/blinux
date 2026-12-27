@@ -106,6 +106,18 @@ func (thisRef *Model) Activate(_ context.Context, screen string) error {
 	return nil
 }
 
+// Lock locks the desk, or opens it again (State.Locked): the screens
+// check the password.
+func (thisRef *Model) Lock(_ context.Context, locked bool) error {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	if thisRef.state.Locked != locked {
+		thisRef.state.Locked = locked
+		thisRef.changed()
+	}
+	return nil
+}
+
 // newLayout is a new workspace's layout; with the lock held.
 func (thisRef *Model) newLayout() wsapi.Layout {
 	if thisRef.state.Settings.Layout != "" {

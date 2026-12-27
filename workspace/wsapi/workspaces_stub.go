@@ -34,6 +34,7 @@ func init() {
 		protocol.Method{Name: "Get", Func: Workspaces.Get},
 		protocol.Method{Name: "Layouts", Func: Workspaces.Layouts},
 		protocol.Method{Name: "LoadLayout", Func: Workspaces.LoadLayout},
+		protocol.Method{Name: "Lock", Func: Workspaces.Lock},
 		protocol.Method{Name: "Minimise", Func: Workspaces.Minimise},
 		protocol.Method{Name: "Move", Func: Workspaces.Move},
 		protocol.Method{Name: "Open", Func: Workspaces.Open},
@@ -145,4 +146,8 @@ func (thisRef workspacesStub) SetSettings(ctx context.Context, in Settings) erro
 
 func (thisRef workspacesStub) Activate(ctx context.Context, in string) error {
 	return thisRef.caller.Invoke(ctx, workspacesAPI+".Activate", in, nil)
+}
+
+func (thisRef workspacesStub) Lock(ctx context.Context, in bool) error {
+	return thisRef.caller.Invoke(ctx, workspacesAPI+".Lock", in, nil)
 }

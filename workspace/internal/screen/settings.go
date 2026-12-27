@@ -3,6 +3,7 @@ package screen
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,7 +56,7 @@ func (thisRef *Screen) followColours() {
 // say.
 func (thisRef *Screen) showKeysLine() {
 	wanted := !thisRef.state.Settings.HideKeys
-	if wanted == slices.Contains(thisRef.root.Children(), ui.Widget(thisRef.hints)) {
+	if thisRef.locked() || wanted == slices.Contains(thisRef.root.Children(), ui.Widget(thisRef.hints)) {
 		return
 	}
 	thisRef.root.Clear()
@@ -77,6 +78,12 @@ func (thisRef *Screen) setSettings(change func(*wsapi.Settings)) {
 	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.SetSettings(ctx, settings) })
 }
 
+// What a login starts, as the settings page names it.
+var (
+	atLoginModes  = []string{atlogin.Off, atlogin.On, atlogin.Console}
+	atLoginTitles = []string{"Off", "Text console", "Graphics card"}
+)
+
 // showSettings shows the workspace's own settings, on one page: each
 // change applies at once and is kept.
 func (thisRef *Screen) showSettings() {
@@ -86,11 +93,12 @@ func (thisRef *Screen) showSettings() {
 	form.SetButtons("", "Close")
 
 	if folder := thisRef.options.Config; folder != "" {
-		atLogin := widgets.NewSwitchField("Start it at login")
-		atLogin.SetValue(atlogin.On(folder))
-		form.AddField("atLogin", "Start", atLogin).Help("On a text console. Off: the plain shell, the workspace when asked for.").
+		atLogin := widgets.NewSelectField(atLoginTitles...)
+		atLogin.SetValue(atLoginTitles[max(slices.Index(atLoginModes, atlogin.Mode(folder)), 0)])
+		form.AddField("atLogin", "Start", atLogin).Help("At a login on a text console. Off: the plain shell, the workspace when asked for. Graphics card: drawn by terminal-workspace-console, with its own font and a mouse.").
 			OnChange(func(value any) {
-				if err := atlogin.Set(folder, value == true); err != nil {
+				mode := atLoginModes[max(slices.Index(atLoginTitles, fmt.Sprint(value)), 0)]
+				if err := atlogin.Set(folder, mode); err != nil {
 					widgets.Notify(thisRef.app, err.Error(), widgets.Failure)
 				}
 			})

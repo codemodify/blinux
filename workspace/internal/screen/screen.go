@@ -53,6 +53,14 @@ type Options struct {
 	// Config is the workspace's configuration folder: its colours' file
 	// (followed), the start at login; "": none (tests).
 	Config string
+	// CheckPassword checks the password typed at the lock: said is what
+	// the check had to say. nil: the workspace does not lock.
+	CheckPassword func(password []byte) (said string, err error)
+	// CanLock tells whether passwords can be checked now, before a lock;
+	// nil: they can.
+	CanLock func() error
+	// Who is the person's name, on the lock page.
+	Who string
 }
 
 // Screen is the workspace's screen.
@@ -89,6 +97,8 @@ type Screen struct {
 	id                   string      // this screen's, to the daemon
 	active               atomic.Bool // this screen sizes the windows (isActive), for sizing
 	activating           bool        // Activate asked, its state not come yet
+	lockPage             *lockPage   // the lock shown; nil when not locked
+	relock               bool        // the daemon's connection went while locked
 }
 
 // pane is a window's view of its session.
@@ -147,6 +157,7 @@ var commands = []command{
 	{"ws.layout.open", "Open a saved layout…", "", (*Screen).pickLayout},
 	{"ws.home", "Home", "", (*Screen).toggleHome},
 	{"ws.settings", "Settings…", "", (*Screen).showSettings},
+	{"ws.lock", "Lock", "", (*Screen).lockDesk},
 }
 
 // keyLog is where every key a window's view is given is written, with
@@ -218,7 +229,11 @@ func New(app *ui.App, options Options) *Screen {
 	for _, each := range commands {
 		run := each.run
 		app.AddCommand(ui.Command{Name: each.name, Title: each.title, Keys: keys(each.key),
-			Run: func() { run(thisRef) }})
+			Run: func() {
+				if !thisRef.locked() { // none while locked: the lock page alone has the keys
+					run(thisRef)
+				}
+			}})
 	}
 	thisRef.menus = widgets.NewMenuBar()
 	thisRef.bar = &bar{screen: thisRef}
@@ -280,7 +295,7 @@ func (thisRef *Screen) buildMenus() {
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
 		item("&Close the workspace", "ws.desk.close"), separator,
 		item("&Previous workspace", "ws.desk.prev"), item("Ne&xt workspace", "ws.desk.next"), separator,
-		item("Se&ttings…", "ws.settings"), item("&Leave (the windows run on)", "ws.leave"),
+		item("Se&ttings…", "ws.settings"), item("Loc&k", "ws.lock"), item("&Leave (the windows run on)", "ws.leave"),
 	})
 	thisRef.menus.AddMenu("&Window", []widgets.MenuItem{
 		item("&New window", "ws.new"), item("Open an &app…", "ws.launch"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
@@ -309,6 +324,9 @@ func (thisRef *Screen) buildMenus() {
 // the app's goroutine.
 func (thisRef *Screen) SetConnected(up bool) {
 	thisRef.connected = up
+	if !up && thisRef.locked() {
+		thisRef.relock = true
+	}
 	thisRef.showBanner()
 	thisRef.openFirst()
 }
@@ -355,6 +373,10 @@ func (thisRef *Screen) SetState(state wsapi.State) {
 	thisRef.followActive()
 	if first {
 		thisRef.activate() // a screen started is the one being looked at
+	}
+	thisRef.followLock()
+	if thisRef.locked() {
+		return
 	}
 	thisRef.showNotices(first)
 	thisRef.showKeysLine()
@@ -413,7 +435,7 @@ func (thisRef *Screen) paneFor(window wsapi.Window) *pane {
 // drawing order, the focused one with the keyboard; the views of windows
 // gone are let go.
 func (thisRef *Screen) sync() {
-	if !thisRef.haveState {
+	if !thisRef.haveState || thisRef.locked() {
 		return
 	}
 	wanted := map[string]bool{}

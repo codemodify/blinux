@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.5.0"
+const Version = "1.6.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -153,6 +153,11 @@ type State struct {
 	// windows' sessions, which the others show at its sizes, as tmux's
 	// latest client does. "": none yet.
 	Active string `json:"active,omitempty"`
+	// Locked is the desk locked (Lock): every screen shows the lock page
+	// in place of the windows until the person's password is typed on
+	// one. It is not kept: a daemon started again, as at a new login, is
+	// not locked, and a screen still locked locks it again.
+	Locked bool `json:"locked,omitempty"`
 }
 
 // SettingsFile is the workspace's settings' file in its configuration
@@ -361,6 +366,9 @@ type Workspaces interface {
 	// Activate makes a screen the one used last (State.Active): a screen
 	// calls it when it is typed on or clicked, and it is not already.
 	Activate(ctx context.Context, screen string) error
+	// Lock locks the desk (State.Locked) or, once a screen took the
+	// person's password, opens it again.
+	Lock(ctx context.Context, locked bool) error
 }
 
 // Choice is an action of a window, chosen.

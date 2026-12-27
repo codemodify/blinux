@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/codemodify/blinux/workspace/internal/apps"
+	"github.com/codemodify/blinux/workspace/internal/atlogin"
 	"github.com/codemodify/blinux/workspace/internal/faketerm"
 	"github.com/codemodify/blinux/workspace/internal/model"
 	"github.com/codemodify/blinux/workspace/internal/projects"
@@ -79,6 +80,12 @@ func startFull(t *testing.T, store *projects.Store, config string) *fixture {
 		})
 	}
 	f.screen = New(f.driver.App, Options{Workspaces: f.desk, Sessions: f.terminald, Leave: func() { f.left = true }, Config: config,
+		Who: "ws", CheckPassword: func(password []byte) (string, error) {
+			if string(password) == "right" {
+				return "", nil
+			}
+			return "", errWrongPassword
+		},
 		Apps: func() []apps.App {
 			return []apps.App{{ID: "htop", Name: "Htop", Comment: "Processes", Command: []string{"htop"}},
 				{ID: "system-config-tui", Name: "Settings", Command: []string{"system-config-tui"}}}
@@ -429,9 +436,9 @@ func TestSettings(t *testing.T) {
 	f.wait("a first window", f.has("session t1"))
 	f.wait("the clock", func() bool { return strings.Contains(f.driver.Lines()[0], time.Now().Format("15:")) })
 	f.driver.App.RunCommand("ws.settings")
-	f.wait("the page", func() bool { return f.has("Settings")() && f.has("Start it at login")() && f.has("Projects under")() })
-	f.driver.Press("space") // the start at login: on
-	f.wait("the start at login on", func() bool { _, err := os.Stat(filepath.Join(config, "at-login")); return err == nil })
+	f.wait("the page", func() bool { return f.has("Settings")() && f.has("Start")() && f.has("Projects under")() })
+	f.driver.Type("g") // the start at login: on the graphics card
+	f.wait("the start at login on the console", func() bool { return atlogin.Mode(config) == atlogin.Console })
 	f.driver.Press("tab")
 	f.driver.Type("d") // Colours: Dark
 	f.wait("the colours' file", func() bool {
@@ -500,4 +507,54 @@ func TestClipboard(t *testing.T) {
 	f.wait("the copy on the workspace's clipboard", func() bool {
 		return f.driver.App.Clipboard().Paste() == "copied in a window"
 	})
+}
+
+// TestLock: locked, the screen shows the lock page alone: no key reaches a
+// window, Shift+F8 does not leave; a wrong password is told, the right one
+// opens the desk. A daemon started again while a screen is locked is
+// locked again by it.
+func TestLock(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.App.RunCommand("ws.lock")
+	f.wait("the lock page", func() bool { return f.has("Locked")() && f.has("password of ws")() && !f.has("session t1")() })
+	f.wait("the desk locked", func() bool { state, _ := f.desk.Get(context.Background()); return state.Locked })
+	written := f.terminald.Written("t1")
+	f.driver.Press("shift+f8")
+	f.driver.Press("f2")
+	f.driver.Type("wrong")
+	f.driver.Press("enter")
+	f.wait("the wrong password told", f.has("That is not the password"))
+	if f.left || f.terminald.Written("t1") != written || len(f.workspace().Windows) > 1 {
+		t.Fatalf("keys got past the lock: left %v, written %q, the desk %+v", f.left, f.terminald.Written("t1"), f.workspace())
+	}
+	if strings.Contains(f.driver.Screen(), "wrong") {
+		t.Fatal("the password shows")
+	}
+	f.driver.Type("right")
+	f.driver.Press("enter")
+	f.wait("the desk again", func() bool { return f.has("session t1")() && !f.has("Locked")() })
+	f.wait("the desk open", func() bool { state, _ := f.desk.Get(context.Background()); return !state.Locked })
+
+	// Locked, the daemon gone and back without its lock: locked again.
+	f.driver.App.RunCommand("ws.lock")
+	f.wait("locked again", func() bool { state, _ := f.desk.Get(context.Background()); return state.Locked && f.has("Locked")() })
+	f.driver.App.Do(func() { f.screen.SetConnected(false) })
+	f.desk.Lock(context.Background(), false) // a daemon started again
+	f.driver.App.Do(func() { f.screen.SetConnected(true) })
+	f.wait("the screen locking the new daemon", func() bool { state, _ := f.desk.Get(context.Background()); return state.Locked })
+	if !f.has("Locked")() {
+		t.Fatalf("the screen opened with the daemon's restart:\n%s", f.driver.Screen())
+	}
+}
+
+// TestLockFromOutside: a lock from outside the screen (--lock) shows on
+// it; opened on another screen, it goes from this one too.
+func TestLockFromOutside(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.desk.Lock(context.Background(), true) // terminal-workspace-environment --lock
+	f.wait("the lock page", f.has("Locked"))
+	f.desk.Lock(context.Background(), false) // opened on another screen
+	f.wait("the desk again", func() bool { return f.has("session t1")() && !f.has("Locked")() })
 }
