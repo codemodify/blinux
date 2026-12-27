@@ -517,6 +517,12 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   after its end, so a program writing without end costs nothing more. The
   daemon marks (wsapi 1.10.0, Window.Watch and Mark), so every screen shows
   the same marks, and hooks get window-marked with WORKSPACE_MARK.
+- **The Terminal's tabs are the workspace's windows (K2).** Nothing to
+  build: the windows are terminald's sessions, and every Terminal renderer
+  (the clinux window, terminal-tui over SSH, terminal-wui) shows all the
+  user's sessions as tabs. Typing in a tab types in the window, a tab
+  renamed renames the window, a tab closed closes it. Checked in the VM
+  test: a tab renamed in terminal-tui is named so on the workspace's rail.
 - **Left of the picks, and why** (2026-12-27): B10 overview and number keys
   (the F-keys-only rule); B11 a desk larger than the screen and B15 a
   workspace inside a window (a window running `ssh host
@@ -524,9 +530,7 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   monitors (a multi-head VM first); G2 click to act and G3 a tag line (the
   plumber covers the keyboard way; a mouse way would fight programs that
   take the mouse); G5 windows as files; J1/J3/J6 several machines and our
-  own protocol; K2 the clinux Terminal showing the workspace's windows as
-  tabs (in the Terminal's repository, which has someone else's work in
-  flight); K3 replaying what was done is a shell script of `--do` lines,
+  own protocol; K3 replaying what was done is a shell script of `--do` lines,
   not a tape format of its own.
 
 ## What it needs from goframework (expected)

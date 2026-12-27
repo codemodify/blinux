@@ -272,9 +272,9 @@ func (t *test) run() error {
 	if err := t.shot("booted"); err != nil {
 		return err
 	}
-	for _, name := range []string{"terminald", "terminal-workspace-environment", "terminal-workspace-environmentd", "terminal-workspace-console"} {
-		if _, err := os.Stat(filepath.Join(*bin, name)); err != nil && name == "terminal-workspace-console" {
-			continue // a build without the console
+	for _, name := range []string{"terminald", "terminal-workspace-environment", "terminal-workspace-environmentd", "terminal-workspace-console", "terminal-tui"} {
+		if _, err := os.Stat(filepath.Join(*bin, name)); err != nil && (name == "terminal-workspace-console" || name == "terminal-tui") {
+			continue // a build without the console, or the Terminal's text client
 		}
 		if err := t.vm.Upload(filepath.Join(*bin, name), "/usr/local/bin/"+name); err != nil {
 			return err
@@ -1057,6 +1057,54 @@ func (t *test) run() error {
 	}
 	if err := t.until("watched no more", "! grep -q '\"watch\":' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 10*time.Second); err != nil {
 		return err
+	}
+
+	if _, err := os.Stat(filepath.Join(*bin, "terminal-tui")); err == nil {
+		note("the Terminal shows the workspace's windows as its tabs: a tab renamed there is the window renamed")
+		rename := func(name string) error {
+			if err := t.vm.Type("terminal-tui\n"); err != nil {
+				return err
+			}
+			time.Sleep(3 * time.Second)
+			if err := t.keys("ctrl+spc", "r"); err != nil {
+				return err
+			}
+			time.Sleep(time.Second)
+			for range 30 {
+				if err := t.keys("backspace"); err != nil {
+					return err
+				}
+			}
+			if err := t.vm.Type(name + "\n"); err != nil {
+				return err
+			}
+			time.Sleep(time.Second)
+			return t.keys("ctrl+spc", "d")
+		}
+		if err := rename("k2-renamed"); err != nil {
+			return err
+		}
+		if err := t.command("side rail"); err != nil {
+			return err
+		}
+		if err := t.shows("the window renamed in the Terminal, on the workspace's rail", "k2-renamed", 10*time.Second); err != nil {
+			return err
+		}
+		if err := t.shot("terminal-tabs-are-windows"); err != nil {
+			return err
+		}
+		if err := t.command("side rail"); err != nil {
+			return err
+		}
+		if err := t.hides("the rail gone", "Workspaces", 10*time.Second); err != nil {
+			return err
+		}
+		if err := rename(""); err != nil { // its own name again
+			return err
+		}
+		if err := t.hides("the name taken away", "k2-renamed", 10*time.Second); err != nil {
+			return err
+		}
 	}
 
 	note("the project's desk saved as a layout of the user's, and opened again")
