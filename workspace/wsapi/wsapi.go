@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.9.0"
+const Version = "1.10.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -128,6 +128,42 @@ type Window struct {
 	// Actions are what its program offers in the command palette
 	// (Programs.SetActions).
 	Actions []Action `json:"actions,omitempty"`
+	// Watch is what the window is watched for (Workspaces.Watch).
+	Watch Watch `json:"watch,omitempty"`
+	// Mark is what happened in it while it was not looked at: what it is
+	// watched for, or a bell. Looking at it (its workspace shown, it
+	// focused) takes the mark away.
+	Mark Mark `json:"mark,omitempty"`
+}
+
+// Watch is what a window is watched for, besides the bell, which always
+// marks a window not looked at.
+type Watch string
+
+const (
+	// Activity marks the window when its program starts writing.
+	Activity Watch = "activity"
+	// Silence marks it when its program stopped writing Silent ago.
+	Silence Watch = "silence"
+)
+
+// Silent is how long a window watched for silence waits after its
+// program's last output.
+const Silent = 30 * time.Second
+
+// Mark is what happened in a window while it was not looked at.
+type Mark string
+
+const (
+	MarkActivity Mark = "activity"
+	MarkSilence  Mark = "silence"
+	MarkBell     Mark = "bell"
+)
+
+// Watching watches a window for Watch; "" for nothing but the bell.
+type Watching struct {
+	Window string `json:"window"`
+	Watch  Watch  `json:"watch,omitempty"`
 }
 
 // Workspace is a desk of its own.
@@ -361,6 +397,8 @@ type Workspaces interface {
 	Place(ctx context.Context, request Place) error
 	// Minimise puts a window away, or brings it back.
 	Minimise(ctx context.Context, request Minimise) error
+	// Watch watches a window for activity or for silence, or for neither.
+	Watch(ctx context.Context, request Watching) error
 	// Move reorders a window, or sends it to another workspace.
 	Move(ctx context.Context, request Move) error
 	// Arrange sets a workspace's layout and zoom.

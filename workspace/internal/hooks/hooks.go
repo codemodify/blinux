@@ -25,6 +25,7 @@ const (
 	WindowOpened   = "window-opened"   // a window came: its ID, workspace and command
 	WindowClosed   = "window-closed"   // a window went
 	WindowState    = "window-state"    // a window's program said what it is doing
+	WindowMarked   = "window-marked"   // a window not looked at was marked: activity, silence or bell
 	WorkspaceShown = "workspace-shown" // another workspace is shown
 	Locked         = "locked"          // the desk was locked
 	Unlocked       = "unlocked"        // the desk was unlocked
@@ -38,6 +39,7 @@ const (
 	EnvCommand   = "WORKSPACE_COMMAND"   // the window's command, its words joined by spaces
 	EnvState     = "WORKSPACE_STATE"     // the window's state: working, waiting, done, failed, or none
 	EnvText      = "WORKSPACE_TEXT"      // the words that came with the state
+	EnvMark      = "WORKSPACE_MARK"      // the window's mark: activity, silence or bell
 )
 
 // Timeout bounds a hook's run.
@@ -181,6 +183,11 @@ func Diff(before, after wsapi.State) []Event {
 			}
 			e[EnvText] = p.window.StateText
 			events = append(events, Event{WindowState, e})
+		}
+		if p.window.Mark != "" && p.window.Mark != old.window.Mark {
+			e := env(p)
+			e[EnvMark] = string(p.window.Mark)
+			events = append(events, Event{WindowMarked, e})
 		}
 	}
 	if after.Current != before.Current && before.Current != "" {

@@ -192,7 +192,7 @@ opened again, and the tiles sharing their borders on the kernel console.
   each window's program gets TERMINAL_WORKSPACE (the daemon's address) and
   TERMINAL_WORKSPACE_WINDOW (its window) in its environment, through terminald's
   new OpenRequest.Env (terminal 13f7db9; blinux pins the Terminal's dev,
-  ae21cc1, where branch workspace-env was merged; the owner, 2026-12-27). With them a program adds its own actions to
+  ae21cc1 and later, where branch workspace-env was merged; the owner, 2026-12-27). With them a program adds its own actions to
   the command palette (named after its window; chosen, the program is told
   through the state workspace.chosen), sends a notice (shown at once as a
   toast naming its window, kept in Help ▸ Notices, the last 50), and opens a
@@ -490,14 +490,14 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   the like are the suite's apps, from App Katalog (office-calculator has a
   text UI), opened from the launcher: nothing more to build here.
 - **The desk from a shell (K1 in part).** `terminal-workspace-environment
-  --do list | open [COMMAND] | focus | close | minimise WINDOW | show
+  --do list | open [COMMAND] | focus | close | minimise | watch WINDOW | show
   WORKSPACE | new [NAME] | layout NAME | project NAME`: a script drives the
   desk as it runs, and every screen follows. A project's file is used only
   when the user said yes to it before. And hooks: an executable file in
   `~/.config/terminal-workspace-environment/hooks/` named window-opened,
-  window-closed, window-state, workspace-shown, locked or unlocked is run
+  window-closed, window-state, window-marked, workspace-shown, locked or unlocked is run
   by the daemon as that happens, with WORKSPACE_EVENT, _WINDOW, _WORKSPACE,
-  _COMMAND, _STATE and _TEXT; one at a time, in order, at most a minute each
+  _COMMAND, _STATE, _TEXT and _MARK; one at a time, in order, at most a minute each
   (goframework's system-process stops its whole tree), their output in the
   logs' hooks.log. None until the user puts one there.
 - **One theme with clinux (C10).** The settings page's Colours has "Like
@@ -507,8 +507,17 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   controls, followed as it changes. The colours file's own lines still go
   on top. The default stays the terminal's own colours: on blinux there is
   no desktop to follow.
-- **Left of the picks, and why** (2026-12-28): A5 activity marks (needs
-  terminald to report output and silence); B10 overview and number keys
+- **Activity marks (A5).** Window ▸ Watch for activity or silence… (or
+  `--do watch WINDOW activity|silence|none`): a window not looked at is
+  marked on the taskbar, the rail and its workspace's name, as tmux marks
+  them: `#` its program started writing, `~` it has written nothing for 30
+  seconds, `!` it rang the bell (always watched). Looking at it takes the
+  mark away. terminald tells each session's Writing, Wrote and Bell
+  (termapi 1.2.0): Writing changes twice a burst, at its start and 2 seconds
+  after its end, so a program writing without end costs nothing more. The
+  daemon marks (wsapi 1.10.0, Window.Watch and Mark), so every screen shows
+  the same marks, and hooks get window-marked with WORKSPACE_MARK.
+- **Left of the picks, and why** (2026-12-27): B10 overview and number keys
   (the F-keys-only rule); B11 a desk larger than the screen and B15 a
   workspace inside a window (a window running `ssh host
   terminal-workspace-environment` already does the remote case); E3 several

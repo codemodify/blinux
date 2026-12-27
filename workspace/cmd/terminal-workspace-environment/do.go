@@ -26,6 +26,7 @@ const doHelp = `--do ACTION [ARGUMENTS]: act on the workspace's desk
   focus WINDOW         show and focus a window (its ID, or the start of it)
   close WINDOW         close a window; its program ends
   minimise WINDOW      minimise a window, or bring it back
+  watch WINDOW [activity|silence|none]  mark the window, not looked at, when that happens
   show WORKSPACE       show a workspace (its name or ID)
   new [NAME]           add a workspace
   layout NAME          open a saved layout in a new workspace
@@ -112,6 +113,22 @@ func do(ctx context.Context, api wsapi.Workspaces, args []string, out io.Writer)
 			return api.Close(ctx, window.ID)
 		}
 		return api.Minimise(ctx, wsapi.Minimise{Window: window.ID, Minimised: !window.Minimised})
+	case "watch":
+		if len(rest) != 2 && len(rest) != 1 {
+			return errors.New("--do watch takes a window, and activity, silence or none")
+		}
+		window, err := findWindow(state, rest[0])
+		if err != nil {
+			return err
+		}
+		watch := wsapi.Activity
+		if len(rest) == 2 {
+			watch = wsapi.Watch(rest[1])
+		}
+		if watch == "none" {
+			watch = ""
+		}
+		return api.Watch(ctx, wsapi.Watching{Window: window.ID, Watch: watch})
 	case "show":
 		name, err := one()
 		if err != nil {
@@ -178,6 +195,12 @@ func list(state wsapi.State, out io.Writer) error {
 			}
 			if window.State != "" {
 				marks = append(marks, string(window.State))
+			}
+			if window.Watch != "" {
+				marks = append(marks, "watched:"+string(window.Watch))
+			}
+			if window.Mark != "" {
+				marks = append(marks, "marked:"+string(window.Mark))
 			}
 			command := strings.Join(window.Command, " ")
 			if command == "" {

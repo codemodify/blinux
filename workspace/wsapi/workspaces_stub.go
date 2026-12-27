@@ -45,6 +45,7 @@ func init() {
 		protocol.Method{Name: "SaveLayout", Func: Workspaces.SaveLayout},
 		protocol.Method{Name: "SetSettings", Func: Workspaces.SetSettings},
 		protocol.Method{Name: "Show", Func: Workspaces.Show},
+		protocol.Method{Name: "Watch", Func: Workspaces.Watch},
 	)
 }
 
@@ -96,6 +97,10 @@ func (thisRef workspacesStub) Place(ctx context.Context, in Place) error {
 
 func (thisRef workspacesStub) Minimise(ctx context.Context, in Minimise) error {
 	return thisRef.caller.Invoke(ctx, workspacesAPI+".Minimise", in, nil)
+}
+
+func (thisRef workspacesStub) Watch(ctx context.Context, in Watching) error {
+	return thisRef.caller.Invoke(ctx, workspacesAPI+".Watch", in, nil)
 }
 
 func (thisRef workspacesStub) Move(ctx context.Context, in Move) error {

@@ -660,6 +660,35 @@ func TestStatusMark(t *testing.T) {
 	f.wait("waiting", func() bool { return strings.Contains(f.driver.Lines()[0], "?sh") })
 }
 
+// TestActivityMark: a window watched, not looked at, is marked on the
+// taskbar and on its workspace's name when its program writes; a bell
+// marks it unwatched; looking at it takes the mark away (A5).
+func TestActivityMark(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	first := f.workspace().Windows[0]
+	f.driver.App.RunCommand("ws.watch")
+	f.wait("the chooser", f.has("Watch sh for"))
+	f.driver.Type("activ")
+	f.driver.Press("enter")
+	f.wait("watched", func() bool {
+		state, _ := f.desk.Get(context.Background())
+		window, _, _ := state.Window(first.ID)
+		return window.Watch == wsapi.Activity
+	})
+	f.driver.Press("f2")
+	f.wait("a second window", func() bool { return len(f.workspace().Windows) == 2 })
+	f.terminald.Report("t1", func(s *termapi.Session) { s.Writing = true })
+	f.wait("marked on the taskbar", func() bool { return strings.Contains(f.driver.Lines()[0], "#sh") })
+	f.driver.Press("shift+f2") // a second workspace: the first's name is marked
+	f.wait("marked on the workspace", func() bool { return strings.Contains(f.driver.Lines()[0], " 1#") })
+	f.driver.Press("f11")
+	f.driver.App.Do(func() { f.screen.focus(first.ID) })
+	f.wait("looked at", func() bool { return !strings.Contains(f.driver.Lines()[0], "#") })
+	f.terminald.Report("t2", func(s *termapi.Session) { s.Bell = time.Now() })
+	f.wait("a bell", func() bool { return strings.Contains(f.driver.Lines()[0], "!sh") })
+}
+
 // TestFKeys: a window given the F-keys gets F2 (no new window), until
 // Shift+F8 takes them back.
 func TestFKeys(t *testing.T) {

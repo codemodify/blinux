@@ -46,6 +46,14 @@ func TestDiff(t *testing.T) {
 	if got := names(Diff(desk(true, "s1", waiting), desk(false, "s1", b))); got != "window-state unlocked" {
 		t.Fatalf("back: %q", got)
 	}
+	belled := a
+	belled.Mark = wsapi.MarkBell
+	if events := Diff(desk(false, "s1", a), desk(false, "s1", belled)); names(events) != WindowMarked || events[0].Env[EnvMark] != "bell" {
+		t.Fatalf("marked: %+v", events)
+	}
+	if got := names(Diff(desk(false, "s1", belled), desk(false, "s1", a))); got != "" {
+		t.Fatalf("the mark taken away: %q", got)
+	}
 	if got := names(Diff(wsapi.State{}, desk(false, "s1", a))); got != WindowOpened {
 		t.Fatalf("first desk: %q", got)
 	}

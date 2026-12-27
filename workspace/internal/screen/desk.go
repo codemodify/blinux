@@ -267,6 +267,11 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 			style = theme.ControlFocused
 			text = "[" + workspace.Name + "]"
 		}
+		if mark, markStyle, ok := workspaceMark(theme, workspace); ok {
+			put(text[:len(text)-1], style, barSpan{workspace: workspace.ID})
+			put(mark+text[len(text)-1:], ui.Style{Foreground: markStyle.Foreground, Background: style.Background}, barSpan{workspace: workspace.ID})
+			continue
+		}
 		put(text, style, barSpan{workspace: workspace.ID})
 	}
 	workspace := s.current()
@@ -288,7 +293,7 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 		case window.ID == workspace.Focus:
 			style = theme.ControlFocused
 		}
-		if mark, markStyle, ok := stateMark(theme, window.State); ok {
+		if mark, markStyle, ok := windowMark(theme, window); ok {
 			markStyle = ui.Style{Foreground: markStyle.Foreground, Background: style.Background, Attributes: style.Attributes}
 			put(" "+mark, markStyle, barSpan{window: window.ID})
 			text = text[1:]
@@ -348,6 +353,45 @@ func stateMark(theme *ui.Theme, state wsapi.WindowState) (string, ui.Style, bool
 	return "", ui.Style{}, false
 }
 
+// windowMark is a window's mark on the taskbar and the rail: what
+// happened while it was not looked at (as tmux marks them: # activity,
+// ~ silence, ! a bell), else what its program is doing.
+func windowMark(theme *ui.Theme, window wsapi.Window) (string, ui.Style, bool) {
+	switch window.Mark {
+	case wsapi.MarkActivity:
+		return "#", theme.Warning, true
+	case wsapi.MarkSilence:
+		return "~", theme.Warning, true
+	case wsapi.MarkBell:
+		return "!", theme.Warning, true
+	}
+	return stateMark(theme, window.State)
+}
+
+// workspaceMark is a workspace's mark on the bar: its windows' marks, a
+// bell first.
+func workspaceMark(theme *ui.Theme, workspace wsapi.Workspace) (string, ui.Style, bool) {
+	mark := marked(workspace)
+	if mark == "" {
+		return "", ui.Style{}, false
+	}
+	return windowMark(theme, wsapi.Window{Mark: mark})
+}
+
+// marked is the mark of a workspace's windows, a bell first; "": none.
+func marked(workspace wsapi.Workspace) wsapi.Mark {
+	var mark wsapi.Mark
+	for _, window := range workspace.Windows {
+		if window.Mark == wsapi.MarkBell {
+			return wsapi.MarkBell
+		}
+		if mark == "" {
+			mark = window.Mark
+		}
+	}
+	return mark
+}
+
 // now is the clock's time.
 var now = time.Now
 
@@ -358,6 +402,9 @@ func (thisRef *bar) leftWidth(painter *ui.Painter) int {
 	width := 1
 	for _, workspace := range s.state.Workspaces {
 		width += painter.Width(workspace.Name) + 2
+		if marked(workspace) != "" {
+			width++
+		}
 	}
 	workspace := s.current()
 	width += painter.Width(" │ " + string(workspace.Layout) + " │")

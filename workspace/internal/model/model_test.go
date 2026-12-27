@@ -460,3 +460,75 @@ func TestRunner(t *testing.T) {
 		}
 	}
 }
+
+// A window not looked at is marked for a bell, and for what it is watched
+// for; looking at it takes the mark away.
+func TestWatchAndMarks(t *testing.T) {
+	silent = 50 * time.Millisecond
+	defer func() { silent = wsapi.Silent }()
+	model, terminald, last := newModel(t, wsapi.State{})
+	a, _ := model.Open(ctx, wsapi.Open{})
+	b, _ := model.Open(ctx, wsapi.Open{}) // focused: looked at
+	list, _ := terminald.List(ctx)
+	model.SetSessions(list)
+	markOf := func(id string) wsapi.Mark {
+		window, _, _ := last().Window(id)
+		return window.Mark
+	}
+	set := func(id string, change func(*termapi.Session)) {
+		for i := range list {
+			if list[i].ID == id {
+				change(&list[i])
+			}
+		}
+		model.SetSessions(slices.Clone(list))
+	}
+	// not watched: output marks nothing
+	set(a.Session, func(s *termapi.Session) { s.Writing = true })
+	set(a.Session, func(s *termapi.Session) { s.Writing = false })
+	if mark := markOf(a.ID); mark != "" {
+		t.Fatalf("unwatched output marked %q", mark)
+	}
+	// watched for activity: a burst marks it
+	if err := model.Watch(ctx, wsapi.Watching{Window: a.ID, Watch: wsapi.Activity}); err != nil {
+		t.Fatal(err)
+	}
+	set(a.Session, func(s *termapi.Session) { s.Writing = true })
+	if mark := markOf(a.ID); mark != wsapi.MarkActivity {
+		t.Fatalf("activity: mark %q", mark)
+	}
+	model.Focus(ctx, a.ID) // looked at
+	if mark := markOf(a.ID); mark != "" {
+		t.Fatalf("looked at, still marked %q", mark)
+	}
+	// the window looked at is not marked, the other is, for a bell
+	set(a.Session, func(s *termapi.Session) { s.Bell = time.Now() })
+	set(b.Session, func(s *termapi.Session) { s.Bell = time.Now() })
+	if markOf(a.ID) != "" || markOf(b.ID) != wsapi.MarkBell {
+		t.Fatalf("bells: a %q, b %q", markOf(a.ID), markOf(b.ID))
+	}
+	// watched for silence: marked Silent after its program went quiet
+	model.Focus(ctx, b.ID)
+	model.Watch(ctx, wsapi.Watching{Window: a.ID, Watch: wsapi.Silence})
+	set(a.Session, func(s *termapi.Session) { s.Writing = false })
+	deadline := time.Now().Add(5 * time.Second)
+	for markOf(a.ID) != wsapi.MarkSilence {
+		if time.Now().After(deadline) {
+			t.Fatalf("silence never marked: %q", markOf(a.ID))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// writing again before the wait ends marks nothing
+	model.Focus(ctx, a.ID)
+	model.Focus(ctx, b.ID)
+	set(a.Session, func(s *termapi.Session) { s.Writing = true })
+	set(a.Session, func(s *termapi.Session) { s.Writing = false })
+	set(a.Session, func(s *termapi.Session) { s.Writing = true })
+	time.Sleep(4 * silent)
+	if mark := markOf(a.ID); mark != "" {
+		t.Fatalf("writing again, marked %q", mark)
+	}
+	if err := model.Watch(ctx, wsapi.Watching{Window: a.ID, Watch: "loud"}); err == nil {
+		t.Fatal("an unknown watch taken")
+	}
+}

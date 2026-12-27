@@ -1015,6 +1015,50 @@ func (t *test) run() error {
 		return err
 	}
 
+	note("a window watched for activity: marked on the bar when it writes unseen, the mark gone when looked at")
+	if err := t.command("watch the window"); err != nil {
+		return err
+	}
+	if err := t.shows("what to watch for", "Activity", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("activ\n"); err != nil {
+		return err
+	}
+	if err := t.until("the window watched", "grep -q '\"watch\":\"activity\"' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("sleep 6; echo woke-up\n"); err != nil {
+		return err
+	}
+	if err := t.keys("f2"); err != nil { // another window takes the focus
+		return err
+	}
+	if err := t.until("the watched window marked", "grep -q '\"mark\":\"activity\"' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("activity-marked"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("exit\n"); err != nil { // the watched window has the focus again
+		return err
+	}
+	if err := t.until("the mark gone", "! grep -q '\"mark\":' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.command("watch the window"); err != nil {
+		return err
+	}
+	if err := t.shows("what to watch for", "Only a bell", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("only\n"); err != nil {
+		return err
+	}
+	if err := t.until("watched no more", "! grep -q '\"watch\":' /home/"+user+"/.data/terminal-workspace-environment/desk.json", 10*time.Second); err != nil {
+		return err
+	}
+
 	note("the project's desk saved as a layout of the user's, and opened again")
 	if err := t.command("save the layout"); err != nil {
 		return err

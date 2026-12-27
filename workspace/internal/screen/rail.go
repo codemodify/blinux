@@ -63,7 +63,7 @@ func (thisRef *rail) build(theme *ui.Theme) []railLine {
 				text = "    (" + s.label(window) + ")"
 			}
 			style := theme.Text
-			if mark, markStyle, ok := stateMark(theme, window.State); ok {
+			if mark, markStyle, ok := windowMark(theme, window); ok {
 				text = "   " + mark + strings.TrimPrefix(text, "    ")
 				style = markStyle
 			}

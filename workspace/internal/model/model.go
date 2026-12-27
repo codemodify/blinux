@@ -64,7 +64,11 @@ type Model struct {
 	sessions map[string]termapi.Session // terminald's last list, by ID
 	notices  int64                      // the last notice's ID
 	chosen   int64                      // actions chosen
+	silences map[string]*time.Timer     // windows watched for silence whose program went quiet
 }
+
+// silent is wsapi.Silent; tests shorten it.
+var silent = wsapi.Silent
 
 // timeout bounds each call to terminald.
 const timeout = 20 * time.Second
@@ -85,7 +89,7 @@ func New(options Options) *Model {
 	options.Initial.Active = ""    // the screens of before are gone
 	options.Initial.Locked = false // those still locked lock it again
 	thisRef := &Model{options: options, state: clone(options.Initial), pending: map[string]bool{},
-		renewing: map[string]bool{}}
+		renewing: map[string]bool{}, silences: map[string]*time.Timer{}}
 	thisRef.normalise()
 	for _, notice := range thisRef.state.Notices { // the IDs go on rising after a restart
 		thisRef.notices = max(thisRef.notices, notice.ID)
@@ -160,6 +164,13 @@ func clone(state wsapi.State) wsapi.State {
 
 // changed tells options.Changed the desk. Called with the lock held.
 func (thisRef *Model) changed() {
+	if workspace, err := thisRef.workspace(""); err == nil { // looked at: its mark goes
+		for i := range workspace.Windows {
+			if workspace.Windows[i].ID == workspace.Focus && !workspace.Windows[i].Minimised {
+				workspace.Windows[i].Mark = ""
+			}
+		}
+	}
 	thisRef.state.Tiles = slices.DeleteFunc(thisRef.state.Tiles, func(tile wsapi.Tile) bool { // their windows gone
 		_, _, ok := thisRef.state.Window(tile.Window)
 		return !ok
@@ -453,6 +464,87 @@ func (thisRef *Model) Place(_ context.Context, request wsapi.Place) error {
 	return nil
 }
 
+// Watch watches a window for activity or for silence, or for neither.
+func (thisRef *Model) Watch(_ context.Context, request wsapi.Watching) error {
+	switch request.Watch {
+	case "", wsapi.Activity, wsapi.Silence:
+	default:
+		return fmt.Errorf("no such watch %q: activity, silence or none", request.Watch)
+	}
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	window, _, _, err := thisRef.window(request.Window)
+	if err != nil {
+		return err
+	}
+	window.Watch = request.Watch
+	thisRef.hushed(window.ID, false)
+	if session, ok := thisRef.sessions[window.Session]; ok && request.Watch == wsapi.Silence && !session.Writing {
+		thisRef.hushed(window.ID, true)
+	}
+	thisRef.changed()
+	return nil
+}
+
+// watch marks a window for what its session did since the list before,
+// with the lock held: a bell, or what it is watched for. It tells whether the desk
+// changed.
+func (thisRef *Model) watch(id string, before, now termapi.Session) bool {
+	window, workspace, _, err := thisRef.window(id)
+	if err != nil {
+		return false
+	}
+	if window.Watch == wsapi.Silence && before.Writing != now.Writing {
+		thisRef.hushed(id, !now.Writing)
+	}
+	switch {
+	case now.Bell.After(before.Bell):
+		return thisRef.mark(window, workspace, wsapi.MarkBell)
+	case window.Watch == wsapi.Activity && now.Writing && !before.Writing:
+		return thisRef.mark(window, workspace, wsapi.MarkActivity)
+	}
+	return false
+}
+
+// hushed starts the wait for a window watched for silence whose program
+// went quiet, or stops it; the lock is held.
+func (thisRef *Model) hushed(id string, quiet bool) {
+	if timer, ok := thisRef.silences[id]; ok {
+		timer.Stop()
+		delete(thisRef.silences, id)
+	}
+	if !quiet {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(silent, func() {
+		thisRef.lock.Lock()
+		defer thisRef.lock.Unlock()
+		if thisRef.silences[id] != timer {
+			return
+		}
+		delete(thisRef.silences, id)
+		if window, workspace, _, err := thisRef.window(id); err == nil && window.Watch == wsapi.Silence &&
+			thisRef.mark(window, workspace, wsapi.MarkSilence) {
+			thisRef.changed()
+		}
+	})
+	thisRef.silences[id] = timer
+}
+
+// mark marks a window not looked at; the lock is held. It tells whether
+// the mark changed.
+func (thisRef *Model) mark(window *wsapi.Window, workspace *wsapi.Workspace, mark wsapi.Mark) bool {
+	if workspace.ID == thisRef.state.Current && workspace.Focus == window.ID && !window.Minimised {
+		return false
+	}
+	if window.Mark == mark {
+		return false
+	}
+	window.Mark = mark
+	return true
+}
+
 // Minimise puts a window away, or brings it back.
 func (thisRef *Model) Minimise(_ context.Context, request wsapi.Minimise) error {
 	thisRef.lock.Lock()
@@ -540,6 +632,7 @@ func (thisRef *Model) SetSessions(list []termapi.Session) {
 	}
 	first := !thisRef.listed
 	thisRef.listed = true
+	before := thisRef.sessions
 	thisRef.sessions = sessions
 	changed := false
 	for _, workspace := range clone(thisRef.state).Workspaces {
@@ -550,6 +643,9 @@ func (thisRef *Model) SetSessions(list []termapi.Session) {
 			session, ok := sessions[window.Session]
 			switch {
 			case ok && session.Running:
+				if old, known := before[window.Session]; known {
+					changed = thisRef.watch(window.ID, old, session) || changed
+				}
 			case ok || first:
 				thisRef.renewing[window.ID] = true
 				go thisRef.renew(window.ID, session, ok)

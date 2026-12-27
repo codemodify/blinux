@@ -55,6 +55,18 @@ func (thisRef *Terminald) SetBusy(id string, busy bool) {
 	thisRef.busy[id] = busy
 }
 
+// Report changes a session as terminald would tell it (Writing, Bell).
+func (thisRef *Terminald) Report(id string, change func(*termapi.Session)) {
+	thisRef.lock.Lock()
+	for i := range thisRef.sessions {
+		if thisRef.sessions[i].ID == id {
+			change(&thisRef.sessions[i])
+		}
+	}
+	thisRef.lock.Unlock()
+	thisRef.changed()
+}
+
 // End ends a session as exit typed would.
 func (thisRef *Terminald) End(id string) {
 	thisRef.Close(context.Background(), id)
