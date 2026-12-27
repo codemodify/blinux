@@ -191,9 +191,8 @@ opened again, and the tiles sharing their borders on the kernel console.
 - **The programs' channel** (opt-in, on the daemon's socket, wsapi.Programs):
   each window's program gets TERMINAL_WORKSPACE (the daemon's address) and
   TERMINAL_WORKSPACE_WINDOW (its window) in its environment, through terminald's
-  new OpenRequest.Env (terminal 13f7db9 on dev; blinux pins 76b0f4c, branch
-  workspace-env: the old pin 4810b5c with that commit alone, so no other change
-  of the Terminal ships with it). With them a program adds its own actions to
+  new OpenRequest.Env (terminal 13f7db9; blinux pins the Terminal's dev,
+  ae21cc1, where branch workspace-env was merged; the owner, 2026-12-27). With them a program adds its own actions to
   the command palette (named after its window; chosen, the program is told
   through the state workspace.chosen), sends a notice (shown at once as a
   toast naming its window, kept in Help ▸ Notices, the last 50), and opens a
