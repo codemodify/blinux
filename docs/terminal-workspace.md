@@ -155,7 +155,7 @@ folded by its input decoding: filed as R1018 and R1019, built by the
 framework (terminal 25718fe, terminal-ui f0ad5c0, terminal-ui-widgets
 34812c6) and adopted in blinux a6b2aae: Shift+F-keys bound once, the menus'
 & back; checked on the console in the VM test (the selected row reads "New
-window").
+window"). Both are closed in the ledger (goframework.io 4f4eec4).
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);
