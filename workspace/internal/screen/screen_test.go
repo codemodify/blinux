@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/codemodify/blinux/workspace/internal/apps"
 	"github.com/codemodify/blinux/workspace/internal/faketerm"
 	"github.com/codemodify/blinux/workspace/internal/model"
 	"github.com/codemodify/blinux/workspace/internal/projects"
@@ -54,7 +56,11 @@ func startWith(t *testing.T, store *projects.Store) *fixture {
 			}
 		})
 	}
-	f.screen = New(f.driver.App, Options{Workspaces: f.desk, Sessions: f.terminald, Leave: func() { f.left = true }})
+	f.screen = New(f.driver.App, Options{Workspaces: f.desk, Sessions: f.terminald, Leave: func() { f.left = true },
+		Apps: func() []apps.App {
+			return []apps.App{{ID: "htop", Name: "Htop", Comment: "Processes", Command: []string{"htop"}},
+				{ID: "system-config-tui", Name: "Settings", Command: []string{"system-config-tui"}}}
+		}})
 	f.driver.Start(f.screen.Root())
 	f.screen.SetConnected(true)
 	f.screen.SetTerminald(true)
@@ -296,4 +302,28 @@ func TestProjects(t *testing.T) {
 		w := f.workspace()
 		return w.Name == "proj" && w.Folder == "" && len(w.Windows) == 2
 	})
+}
+
+// TestOpenAnApp: the launcher lists the apps and opens the one chosen in a
+// window of its own, its program in place of the shell.
+func TestOpenAnApp(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("f9")
+	f.wait("the menus", f.has("New workspace"))
+	f.driver.Press("right")
+	f.wait("the Window menu", f.has("Open an app"))
+	f.driver.Press("escape", "escape")
+	f.driver.Press("f1")
+	f.wait("the palette", f.has("Type a command"))
+	f.driver.Type("open an app")
+	f.driver.Press("enter")
+	f.wait("the apps", func() bool { return f.has("Type to find an app")() && f.has("Processes")() })
+	f.driver.Type("sett")
+	f.driver.Press("enter")
+	f.wait("its window", func() bool { return len(f.workspace().Windows) == 2 })
+	list, _ := f.terminald.List(context.Background())
+	if len(list) != 2 || !slices.Equal(list[1].Command, []string{"system-config-tui"}) || list[1].Name != "Settings" {
+		t.Fatalf("opened %+v", list)
+	}
 }

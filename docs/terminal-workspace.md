@@ -175,6 +175,17 @@ now 31 pictures: a project found under ~/src, its layout asked about (Shift+Tab
 to "Run them") and run in its folder, saved as a layout of the user's and
 opened again, and the tiles sharing their borders on the kernel console.
 
+## Step 2 (started 2026-12-26 evening)
+
+- **The launcher** (Window ▸ Open an app, or F1): every app whose desktop entry
+  says it runs in a terminal (Terminal=true, which App Katalog writes for each
+  text app it installs), and Settings (system-config-tui) and App Katalog
+  (appkatalog-tui) where installed, filtered as you type; the app opens in a
+  window of its own, its program in place of the shell. The entries are read by
+  the workspace's own internal/apps, a small stand-in for the framework's R810
+  (system-apps), which clinux's shell needs too. Checked in the console VM test
+  (33 pictures: a test entry and Settings listed, the entry opened).
+
 The filtered list the picker uses is the workspace's own (internal/screen/
 chooser.go) until the framework has one: R1030.
 

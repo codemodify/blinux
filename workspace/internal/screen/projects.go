@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codemodify/blinux/workspace/internal/apps"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	widgets "goframework.io/terminal-ui-widgets"
 )
@@ -204,6 +205,26 @@ func (thisRef *Screen) pickLayout() {
 				}
 				return err
 			})
+		})
+	})
+}
+
+// pickApp lists the apps that run in a terminal, to open one in a new
+// window.
+func (thisRef *Screen) pickApp() {
+	list := thisRef.options.Apps
+	fetch(thisRef, func(context.Context) ([]apps.App, error) { return list(), nil }, func(found []apps.App) {
+		if len(found) == 0 {
+			widgets.Notify(thisRef.app, "No app that runs in a terminal is installed: App Katalog installs them.", widgets.Info)
+			return
+		}
+		rows := make([]choice, len(found))
+		for i, app := range found {
+			rows[i] = choice{title: app.Name, detail: app.Comment}
+		}
+		thisRef.choose("Open an app", "Type to find an app", rows, func(index int) {
+			app := found[index]
+			thisRef.open(wsapi.Open{Command: app.Command, Name: app.Name, Folder: app.Folder})
 		})
 	})
 }

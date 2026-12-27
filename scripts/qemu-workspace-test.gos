@@ -402,6 +402,34 @@ func (t *test) run() error {
 		return err
 	}
 
+	note("an app opened from the launcher: an entry that runs in a terminal")
+	if _, err := t.guest("install -d -o " + user + " -g " + user + " /home/" + user + "/.local /home/" + user + "/.local/share /home/" + user + "/.local/share/applications" +
+		" && printf '[Desktop Entry]\\nType=Application\\nName=Launcher check\\nComment=Says it ran\\nExec=sh -c \"echo launched-from-the-list; exec sh\"\\nTerminal=true\\n' > /home/" + user + "/.local/share/applications/check.desktop" +
+		" && chown " + user + ": /home/" + user + "/.local/share/applications/check.desktop"); err != nil {
+		return err
+	}
+	if err := t.command("open an app"); err != nil {
+		return err
+	}
+	if err := t.shows("the apps", "Says it ran", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("app-list"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("launcher"); err != nil {
+		return err
+	}
+	if err := t.keys("ret"); err != nil {
+		return err
+	}
+	if err := t.shows("the app's window", "launched-from-the-list", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("app-open"); err != nil {
+		return err
+	}
+
 	note("the project's desk saved as a layout of the user's, and opened again")
 	if err := t.command("save the layout"); err != nil {
 		return err

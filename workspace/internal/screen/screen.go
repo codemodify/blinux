@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codemodify/blinux/workspace/internal/apps"
 	"github.com/codemodify/blinux/workspace/layout"
 	"github.com/codemodify/blinux/workspace/wsapi"
 	"github.com/codemodify/terminal/attach"
@@ -42,6 +43,8 @@ type Options struct {
 	Leave func()
 	// Logf logs a problem.
 	Logf func(format string, args ...any)
+	// Apps lists the apps to open; nil: those installed (apps.Installed).
+	Apps func() []apps.App
 }
 
 // Screen is the workspace's screen.
@@ -120,6 +123,7 @@ var commands = []command{
 	{"ws.desk.close", "Close the workspace", "", (*Screen).closeWorkspace},
 	{"ws.send", "Send the window to the next workspace", "", (*Screen).sendNext},
 	{"ws.project", "Open a project…", "", (*Screen).pickProject},
+	{"ws.launch", "Open an app…", "", (*Screen).pickApp},
 	{"ws.layout.save", "Save the layout…", "", (*Screen).saveLayout},
 	{"ws.layout.open", "Open a saved layout…", "", (*Screen).pickLayout},
 }
@@ -160,6 +164,9 @@ func New(app *ui.App, options Options) *Screen {
 	}
 	if options.Leave == nil {
 		options.Leave = app.Quit
+	}
+	if options.Apps == nil {
+		options.Apps = apps.Installed
 	}
 	thisRef := &Screen{app: app, options: options, online: attach.NewOnline(), sessions: map[string]termapi.Session{},
 		panes: map[string]*pane{}, swallow: map[input.Key]bool{}}
@@ -243,7 +250,7 @@ func (thisRef *Screen) buildMenus() {
 		item("&Leave (the windows run on)", "ws.leave"),
 	})
 	thisRef.menus.AddMenu("&Window", []widgets.MenuItem{
-		item("&New window", "ws.new"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
+		item("&New window", "ws.new"), item("Open an &app…", "ws.launch"), item("&Scratch window", "ws.scratch"), item("&Rename…", "ws.rename"), separator,
 		item("&Float or tile", "ws.float"), item("&Move and size", "ws.place"), item("&Zoom", "ws.zoom"),
 		item("M&inimise", "ws.minimise"), separator,
 		item("&Previous window", "ws.prev"), item("Ne&xt window", "ws.next"),
