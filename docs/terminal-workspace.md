@@ -332,8 +332,11 @@ stays the kernel's.
   absolute) over another window and a click focuses it; the pointer hides
   as typing starts. A relative mouse (evdev REL) is read the same way but
   is not in the VM (vmport gives the absolute one).
-- **Still to do in the step:** another console
-  in front and back (Ctrl+Alt+F-keys), pictures, starting it at login in
+- **Another console in front and back** (Ctrl+Alt+F2, Ctrl+Alt+F3):
+  logind takes the card while tty2's login is shown, and lends it back; the
+  desk is shown again at once and the keys still reach the window (VM
+  test, 46 pictures).
+- **Still to do in the step:** pictures, starting it at login in
   place of the plain workspace, the blinux package, clinux's display using
   the display module, and the workspace's lock screen on it.
 

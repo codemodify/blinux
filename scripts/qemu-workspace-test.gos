@@ -789,6 +789,33 @@ func (t *test) console() error {
 	if err := t.shot("console-typed"); err != nil {
 		return err
 	}
+	// another console in front, and back: the card is logind's to lend
+	if err := t.keys("ctrl+alt+f2"); err != nil {
+		return err
+	}
+	if err := t.until("the second console in front", "test \"$(cat /sys/class/tty/tty0/active)\" = tty2", 10*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if err := t.shot("console-away"); err != nil {
+		return err
+	}
+	if err := t.keys("ctrl+alt+f3"); err != nil {
+		return err
+	}
+	if err := t.until("the console in front again", "test \"$(cat /sys/class/tty/tty0/active)\" = tty3", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo back-on-the-console > /tmp/console-back\n"); err != nil {
+		return err
+	}
+	if err := t.until("typing after coming back", "test -s /tmp/console-back", 15*time.Second); err != nil {
+		said, _ := t.guest("cat /tmp/console.err")
+		return fmt.Errorf("%v\n%s", err, said)
+	}
+	if err := t.shot("console-back"); err != nil {
+		return err
+	}
 	if err := t.keys("shift+f8"); err != nil {
 		return err
 	}
