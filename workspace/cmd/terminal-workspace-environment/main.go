@@ -9,6 +9,7 @@
 //	terminal-workspace-environment --at-login on|off   # start it at each login on a text console
 //	terminal-workspace-environment --help-layout                # the words of a layout file
 //	terminal-workspace-environment --notify TEXT [--level L]   # from a window's program: a notice on the screen
+//	terminal-workspace-environment --tile TITLE [LINE...]   # from a window's program: its tile on the home screen ('' takes it away)
 //	terminal-workspace-environment --version
 package main
 
@@ -40,6 +41,7 @@ func main() {
 	helpLayout := flags.Bool("help-layout", false, "tell the words of a layout file and exit")
 	notify := flags.String("notify", "", "from a program in a workspace window: show this notice on the workspace's screen")
 	level := flags.String("level", "info", "the notice's level: info, success, warning or failure")
+	tile := flags.String("tile", "", "from a program in a workspace window: its tile on the home screen, this title and the arguments' lines (at most 6); an empty title takes it away")
 	atLogin := flags.String("at-login", "", "on: start the workspace at each login on a text console; off: the plain shell again")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
@@ -56,6 +58,20 @@ func main() {
 		ws, err := wsprog.FromEnv(wsapi.Name, Version)
 		if err == nil {
 			err = ws.Notify(*notify, wsapi.Level(*level))
+			ws.Close()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, wsapi.Name+":", err)
+			os.Exit(1)
+		}
+		return
+	}
+	tileGiven := false
+	flags.Visit(func(each *flag.Flag) { tileGiven = tileGiven || each.Name == "tile" })
+	if tileGiven {
+		ws, err := wsprog.FromEnv(wsapi.Name, Version)
+		if err == nil {
+			err = ws.SetTile(*tile, flags.Args())
 			ws.Close()
 		}
 		if err != nil {

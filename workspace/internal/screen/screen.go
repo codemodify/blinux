@@ -78,6 +78,8 @@ type Screen struct {
 	status               status.Status
 	stopStatus           func()
 	actions              []string // the commands of the focused window's actions
+	home                 bool     // the home screen is shown in place of the windows
+	homeSelected         int      // the home screen's tile chosen
 	connected, terminald bool
 }
 
@@ -135,6 +137,7 @@ var commands = []command{
 	{"ws.notices", "Notices…", "", (*Screen).pickNotice},
 	{"ws.layout.save", "Save the layout…", "", (*Screen).saveLayout},
 	{"ws.layout.open", "Open a saved layout…", "", (*Screen).pickLayout},
+	{"ws.home", "Home", "", (*Screen).toggleHome},
 }
 
 // keyLog is where every key a window's view is given is written, with
@@ -227,7 +230,7 @@ func New(app *ui.App, options Options) *Screen {
 		ctx, cancel := context.WithCancel(context.Background())
 		thisRef.stopStatus = cancel
 		status.Watch(ctx, options.Status, func(now status.Status) {
-			app.Do(func() { thisRef.status = now; thisRef.bar.Invalidate() })
+			app.Do(func() { thisRef.status = now; thisRef.bar.Invalidate(); thisRef.desk.Invalidate() })
 		})
 	}
 	return thisRef
@@ -259,6 +262,7 @@ func (thisRef *Screen) buildMenus() {
 	}
 	separator := widgets.MenuItem{Separator: true}
 	thisRef.menus.AddMenu("&Workspace", []widgets.MenuItem{
+		item("&Home", "ws.home"), separator,
 		item("&Open a project…", "ws.project"), item("&Save the layout…", "ws.layout.save"),
 		item("Open a saved l&ayout…", "ws.layout.open"), separator,
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
@@ -409,6 +413,9 @@ func (thisRef *Screen) sync() {
 	}
 	workspace := thisRef.current()
 	placed := layout.Desk(workspace, 1000, 1000) // the order; Arrange places them
+	if thisRef.home {
+		placed = nil
+	}
 	views := make([]ui.Widget, 0, len(placed))
 	for _, each := range placed {
 		p := thisRef.paneFor(each.Window)
@@ -422,7 +429,7 @@ func (thisRef *Screen) sync() {
 	thisRef.desk.Relayout()
 	thisRef.bar.Invalidate()
 	if thisRef.dialog == nil && thisRef.overlay == nil {
-		if window, ok := thisRef.focused(); ok && !window.Minimised {
+		if window, ok := thisRef.focused(); ok && !window.Minimised && !thisRef.home {
 			p := thisRef.panes[window.Session]
 			if !p.view.HasFocus() {
 				p.view.Focus()
@@ -515,12 +522,14 @@ func (thisRef *Screen) call(work func(ctx context.Context) error) {
 }
 
 func (thisRef *Screen) focus(id string) {
+	thisRef.leaveHome()
 	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.Focus(ctx, id) })
 }
 
 // open opens a window, its session as large as the window will be: the
 // place the layout gives it, or its floating place, inside its border.
 func (thisRef *Screen) open(request wsapi.Open) {
+	thisRef.leaveHome()
 	content := thisRef.desk.Content()
 	width, height := content.Width, content.Height
 	if width <= 0 || height <= 0 { // not laid out yet: the screen, but for the bars

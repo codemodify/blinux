@@ -97,10 +97,14 @@ func TestAProgramInAWindow(t *testing.T) {
 	if err := ws.OpenBeside([]string{"htop"}, "", "top"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the notice and the window beside", func() bool {
+	if err := ws.SetTile("Mail", []string{"3 new"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the notice, the tile and the window beside", func() bool {
 		state, _ := desk.Get(ctx)
 		workspace, _ := state.Workspace(state.Current)
-		return len(state.Notices) == 1 && state.Notices[0].Text == "done" && len(workspace.Windows) == 3
+		return len(state.Notices) == 1 && state.Notices[0].Text == "done" && len(workspace.Windows) == 3 &&
+			len(state.Tiles) == 1 && state.Tiles[0].Window == window.ID && state.Tiles[0].Lines[0] == "3 new"
 	})
 }
 

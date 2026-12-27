@@ -93,4 +93,18 @@ type Programs interface {
 	Notify(ctx context.Context, notice Notice) error
 	// OpenBeside opens a window beside the program's own, focused.
 	OpenBeside(ctx context.Context, request OpenBeside) (Window, error)
+	// SetTile sets the window's tile on the home screen, in place of the
+	// one it had; no title takes it away. It goes with the window.
+	SetTile(ctx context.Context, tile Tile) error
+}
+
+// Tile is a program's tile on the workspace's home screen: what it has to
+// say at a glance ("3 unread", "Playing: …"). Choosing it goes to its
+// window.
+type Tile struct {
+	Window string `json:"window"`
+	// Title is its heading, at most 40 characters.
+	Title string `json:"title"`
+	// Lines are what it says, at most 6 of 60 characters.
+	Lines []string `json:"lines,omitempty"`
 }

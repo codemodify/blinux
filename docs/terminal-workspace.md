@@ -215,6 +215,24 @@ opened again, and the tiles sharing their borders on the kernel console.
   the console VM test ("wired" on the bar; the test starts system-configd as an
   installed system runs it, which the live installer does not).
 
+- **The home screen** (Workspace ▸ Home, or a workspace with no window on its
+  desk): tiles in place of the windows. This machine (the date and the bar's
+  words), Notices (the last five), Workspaces (each one's windows), on an empty
+  desk the keys to start with, then a tile of each program that asks for one:
+  a title and up to six lines, kept by the daemon (wsapi.Programs.SetTile,
+  wsapi 1.3.0) and gone with its window. Go programs call wsprog's SetTile;
+  a script runs `terminal-workspace-environment --tile TITLE [LINE...]`
+  (`--tile ''` takes it away). Arrows choose a tile; Enter on a program's tile
+  brings its window back, on Notices lists them; Escape shows the windows
+  again. Checked: unit tests (the model's tiles set, checked and gone with the
+  window; wsprog's tile through a real socket; the screen showing a tile,
+  Enter focusing its window, Escape) and the console VM test (36 pictures: a
+  script's tile on the home screen, the empty workspace's home screen, Escape
+  back to the windows).
+
+With the home screen, every point of step 2 is built. The workspace's own
+settings page is the next.
+
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
 evening in place of the workspace's own.

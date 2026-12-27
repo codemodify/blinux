@@ -143,11 +143,18 @@ func clone(state wsapi.State) wsapi.State {
 		state.Workspaces[i].Windows = slices.Clone(state.Workspaces[i].Windows)
 	}
 	state.Notices = slices.Clone(state.Notices)
+	state.Tiles = slices.Clone(state.Tiles)
 	return state
 }
 
 // changed tells options.Changed the desk. Called with the lock held.
-func (thisRef *Model) changed() { thisRef.options.Changed(clone(thisRef.state)) }
+func (thisRef *Model) changed() {
+	thisRef.state.Tiles = slices.DeleteFunc(thisRef.state.Tiles, func(tile wsapi.Tile) bool { // their windows gone
+		_, _, ok := thisRef.state.Window(tile.Window)
+		return !ok
+	})
+	thisRef.options.Changed(clone(thisRef.state))
+}
 
 // workspace returns the workspace with this ID ("" the current one), with
 // the lock held.

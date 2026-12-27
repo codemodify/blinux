@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,6 +19,9 @@ const (
 	longestTitle = 80
 	longestText  = 300
 	longestID    = 64
+	mostLines    = 6
+	longestHead  = 40
+	longestLine  = 60
 )
 
 // Programs is the model as the programs in its windows see it
@@ -130,4 +134,36 @@ func (thisRef *Model) SetChosen(chosen func(wsapi.Chosen)) {
 	thisRef.lock.Lock()
 	defer thisRef.lock.Unlock()
 	thisRef.options.Chosen = chosen
+}
+
+// SetTile sets a window's tile on the home screen.
+func (thisRef Programs) SetTile(_ context.Context, tile wsapi.Tile) error {
+	tile.Title = tidy(tile.Title, longestHead)
+	if len(tile.Lines) > mostLines {
+		return fmt.Errorf("at most %d lines", mostLines)
+	}
+	lines := make([]string, len(tile.Lines))
+	for i, line := range tile.Lines {
+		lines[i] = tidy(line, longestLine)
+	}
+	tile.Lines = lines
+	m := thisRef.model
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	if _, _, _, err := m.window(tile.Window); err != nil {
+		return err
+	}
+	at := slices.IndexFunc(m.state.Tiles, func(each wsapi.Tile) bool { return each.Window == tile.Window })
+	switch {
+	case tile.Title == "" && at >= 0:
+		m.state.Tiles = slices.Delete(m.state.Tiles, at, at+1)
+	case tile.Title == "":
+		return nil
+	case at >= 0:
+		m.state.Tiles[at] = tile
+	default:
+		m.state.Tiles = append(m.state.Tiles, tile)
+	}
+	m.changed()
+	return nil
 }

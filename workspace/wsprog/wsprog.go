@@ -42,6 +42,7 @@ type Workspace struct {
 	lock    sync.Mutex
 	run     func(id string) // the program's, for its actions
 	actions []wsapi.Action  // set again at each connection
+	tile    *wsapi.Tile     // set again at each connection
 	seen    int64           // the last choice seen
 	started bool            // the first state came
 }
@@ -65,8 +66,11 @@ func Connect(address, window, name, version string) (*Workspace, error) {
 		Connected: func(ctx context.Context, _ *client.Connection) {
 			once.Do(func() { close(ready) })
 			thisRef.lock.Lock()
-			actions := thisRef.actions
+			actions, tile := thisRef.actions, thisRef.tile
 			thisRef.lock.Unlock()
+			if tile != nil {
+				go thisRef.call(func(ctx context.Context) error { return thisRef.api.SetTile(ctx, *tile) })
+			}
 			if actions != nil { // a daemon started again has forgotten them
 				go thisRef.call(func(ctx context.Context) error {
 					return thisRef.api.SetActions(ctx, wsapi.Actions{Window: thisRef.window, Actions: actions})
@@ -152,3 +156,17 @@ func (thisRef *Workspace) OpenBeside(command []string, folder, name string) erro
 // Close ends the line; the program's actions stay offered until its window
 // closes.
 func (thisRef *Workspace) Close() error { return thisRef.connection.Close() }
+
+// SetTile sets this program's tile on the workspace's home screen: a title
+// and at most 6 short lines; an empty title takes it away.
+func (thisRef *Workspace) SetTile(title string, lines []string) error {
+	tile := wsapi.Tile{Window: thisRef.window, Title: title, Lines: append([]string{}, lines...)}
+	thisRef.lock.Lock()
+	thisRef.tile = &tile
+	thisRef.lock.Unlock()
+	err := thisRef.call(func(ctx context.Context) error { return thisRef.api.SetTile(ctx, tile) })
+	if errors.Is(err, client.ErrNotSent) {
+		return nil // sent at the next connection
+	}
+	return err
+}

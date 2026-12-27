@@ -465,6 +465,29 @@ func (t *test) run() error {
 		return err
 	}
 
+	note("a script's tile on the home screen, then the windows again")
+	if err := t.vm.Type("terminal-workspace-environment --tile Build '12 tests passed' '2 failed'\n"); err != nil {
+		return err
+	}
+	if err := t.command("home"); err != nil {
+		return err
+	}
+	if err := t.shows("the home screen", "This machine", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("the script's tile", ": Build", 5*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("home"); err != nil {
+		return err
+	}
+	if err := t.keys("esc"); err != nil {
+		return err
+	}
+	if err := t.shows("the windows again", "launched-from-the-list", 10*time.Second); err != nil {
+		return err
+	}
+
 	note("the project's desk saved as a layout of the user's, and opened again")
 	if err := t.command("save the layout"); err != nil {
 		return err

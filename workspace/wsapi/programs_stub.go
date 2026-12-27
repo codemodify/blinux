@@ -26,6 +26,7 @@ func init() {
 		protocol.Method{Name: "Notify", Func: Programs.Notify},
 		protocol.Method{Name: "OpenBeside", Func: Programs.OpenBeside},
 		protocol.Method{Name: "SetActions", Func: Programs.SetActions},
+		protocol.Method{Name: "SetTile", Func: Programs.SetTile},
 	)
 }
 
@@ -41,4 +42,8 @@ func (thisRef programsStub) OpenBeside(ctx context.Context, in OpenBeside) (Wind
 	var out Window
 	err := thisRef.caller.Invoke(ctx, programsAPI+".OpenBeside", in, &out)
 	return out, err
+}
+
+func (thisRef programsStub) SetTile(ctx context.Context, in Tile) error {
+	return thisRef.caller.Invoke(ctx, programsAPI+".SetTile", in, nil)
 }

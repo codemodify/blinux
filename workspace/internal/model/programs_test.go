@@ -93,3 +93,38 @@ func TestPrograms(t *testing.T) {
 		t.Fatalf("%+v", state)
 	}
 }
+
+// TestTiles: a window's tile is set, replaced, checked, taken away, and
+// goes with its window.
+func TestTiles(t *testing.T) {
+	model, _, _ := newModel(t, wsapi.State{})
+	window, _ := model.Open(ctx, wsapi.Open{})
+	other, _ := model.Open(ctx, wsapi.Open{})
+	programs := model.Programs()
+	tiles := func() []wsapi.Tile { state, _ := model.Get(ctx); return state.Tiles }
+	if err := programs.SetTile(ctx, wsapi.Tile{Window: window.ID, Title: "Mail", Lines: []string{"3 new"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := programs.SetTile(ctx, wsapi.Tile{Window: window.ID, Title: "Mail\n", Lines: []string{"4 new", strings.Repeat("x", 100)}}); err != nil {
+		t.Fatal(err)
+	}
+	programs.SetTile(ctx, wsapi.Tile{Window: other.ID, Title: "Build"})
+	got := tiles()
+	if len(got) != 2 || got[0].Title != "Mail" || got[0].Lines[0] != "4 new" || len([]rune(got[0].Lines[1])) > longestLine {
+		t.Fatalf("the tiles: %+v", got)
+	}
+	if err := programs.SetTile(ctx, wsapi.Tile{Window: window.ID, Title: "x", Lines: make([]string, mostLines+1)}); err == nil {
+		t.Fatal("too many lines were taken")
+	}
+	if err := programs.SetTile(ctx, wsapi.Tile{Window: "nobody", Title: "x"}); err == nil {
+		t.Fatal("a tile for no window was taken")
+	}
+	programs.SetTile(ctx, wsapi.Tile{Window: other.ID})
+	if got := tiles(); len(got) != 1 || got[0].Window != window.ID {
+		t.Fatalf("an empty title did not take the tile away: %+v", got)
+	}
+	model.Close(ctx, window.ID)
+	if got := tiles(); len(got) != 0 {
+		t.Fatalf("the closed window's tile is kept: %+v", got)
+	}
+}

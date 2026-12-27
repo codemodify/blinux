@@ -36,6 +36,10 @@ func (thisRef *desk) Measure(constraints ui.Constraints) ui.Size { return constr
 
 // Arrange places each window's view on the desk.
 func (thisRef *desk) Arrange(content ui.Rect) {
+	thisRef.placed = nil
+	if thisRef.screen.home {
+		return
+	}
 	thisRef.placed = layout.Desk(thisRef.screen.current(), content.Width, content.Height)
 	for _, each := range thisRef.placed {
 		p := thisRef.screen.panes[each.Window.Session]
@@ -47,23 +51,12 @@ func (thisRef *desk) Arrange(content ui.Rect) {
 	}
 }
 
-// Paint draws an empty desk's word on what to do.
+// Paint draws the home screen, when the desk shows no window.
 func (thisRef *desk) Paint(painter *ui.Painter) {
 	if len(thisRef.placed) > 0 {
 		return
 	}
-	theme := painter.Theme()
-	size := painter.Size()
-	lines := []string{"This workspace has no windows.", "", "F2 opens a window · F10 the scratch window",
-		"F1 lists every command · F9 opens the menus"}
-	if minimised := len(thisRef.screen.current().Windows); minimised > 0 {
-		lines = append(lines, "", "Its windows are minimised: F4 brings one back.")
-	}
-	top := max((size.Height-len(lines))/2, 0)
-	for i, line := range lines {
-		width := painter.Width(line)
-		painter.Text(max((size.Width-width)/2, 0), top+i, line, theme.Muted)
-	}
+	thisRef.paintHome(painter)
 }
 
 // at is the window drawn on top at point, on the desk's content.
@@ -78,6 +71,9 @@ func (thisRef *desk) at(point ui.Point) (layout.Placed, bool) {
 }
 
 func (thisRef *desk) Handle(event ui.Event) bool {
+	if key, ok := event.(ui.Key); ok && len(thisRef.placed) == 0 {
+		return thisRef.homeKey(key)
+	}
 	mouse, ok := event.(ui.Mouse)
 	if !ok {
 		return false

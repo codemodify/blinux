@@ -364,3 +364,38 @@ func TestProgramsActionsAndNotices(t *testing.T) {
 		return !ok
 	})
 }
+
+// TestHome: a program's tile is on the home screen; arrows choose it and
+// Enter brings its window back; Escape leaves the home screen.
+func TestHome(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	window := f.workspace().Windows[0]
+	if err := f.desk.Programs().SetTile(context.Background(), wsapi.Tile{Window: window.ID, Title: "Build",
+		Lines: []string{"12 tests passed", "2 failed"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.driver.Press("f2")
+	f.wait("a second window focused", func() bool { w := f.workspace(); return len(w.Windows) == 2 && w.Focus != window.ID })
+	f.driver.App.RunCommand("ws.home")
+	f.wait("the home screen", func() bool {
+		return f.has("This machine")() && f.has("Notices")() && f.has("Workspaces")() && f.has("Build")() && f.has("2 failed")()
+	})
+	if f.has("session t1")() {
+		t.Fatalf("the windows are still shown:\n%s", f.driver.Screen())
+	}
+	f.driver.Press("right", "right", "right", "enter") // machine, notices, workspaces, the build
+	f.wait("the build's window focused, the windows back", func() bool {
+		return f.workspace().Focus == window.ID && !f.screen.home && f.has("session t1")()
+	})
+	f.driver.App.RunCommand("ws.home")
+	f.wait("home again", f.has("Escape shows the windows"))
+	f.driver.Press("escape")
+	f.wait("the windows again", func() bool { return !f.screen.home && f.has("session t1")() })
+	f.driver.Press("f8")
+	f.wait("the build's window closed", func() bool { return len(f.workspace().Windows) == 1 })
+	state, _ := f.desk.Get(context.Background())
+	if len(state.Tiles) != 0 {
+		t.Fatalf("the closed window's tile is kept: %+v", state.Tiles)
+	}
+}

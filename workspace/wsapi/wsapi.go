@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -143,6 +143,9 @@ type State struct {
 	Current string `json:"current"`
 	// Notices are the last notices the programs sent, the newest last.
 	Notices []Notice `json:"notices,omitempty"`
+	// Tiles are the programs' tiles on the home screen, in the order they
+	// came.
+	Tiles []Tile `json:"tiles,omitempty"`
 }
 
 // Workspace returns the workspace with this ID.
