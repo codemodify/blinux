@@ -295,6 +295,44 @@ system-config's (the remote shell); the workspace adds no network service.
   workspace's: Paste (F1) puts it in another window. Nothing to build:
   checked by a screen test.
 
+## Step 4 (started 2026-12-26 night): our own console
+
+terminal-workspace-console: the workspace on the graphics card in place of
+the kernel's text console, for a user who turns it on; the plain login
+stays the kernel's.
+
+- **The screen.** A full-screen desktop-ui window on a window system of the
+  console's own (platform.Register, a public API of desktop-ui): its frames,
+  painted by the processor, go to the card through KMS (a dumb buffer per
+  frame, an atomic flip). In the window, the Terminal's own view
+  (desktop-ui-terminal) runs terminal-workspace-environment in a pty: real
+  fonts, true colour, pictures (kitty, sixel), the same drawing as a
+  Terminal window.
+- **The seat.** logind lends the card and the mouse (TakeControl,
+  TakeDevice), takes them back while another console is in front, and gives
+  the text console back however the program ends.
+- **The keys** come from the console's tty as before: the kernel's keymap,
+  which system-config sets, turns them into text, and Alt+F-keys still
+  switch consoles. They go to the program as typed.
+- **The mouse** is read from its device (evdev) and given to the view,
+  which reports it to the program as a terminal does.
+- **Shared with clinux.** The card and seat code is clinux's display's
+  (window-manager/internal/kms and seat), moved down into blinux's display
+  module, which the console uses now and clinux's display will import in
+  place of its copies: blinux is under clinux.
+- **The console's key strings** (F1 to F5, Shift+F1 to Shift+F8 sent as F13
+  to F20, Home, End) are turned into xterm's before the program gets them,
+  since the view tells it TERM=xterm-256color (internal/console/keys.go).
+- **First run (2026-12-27):** started from the plain shell on the VM's text
+  console (virtio-vga), it takes the screen, shows the desk with the
+  Terminal's font and colours, a command typed reaches a window's shell, and
+  Shift+F8 leaves the workspace, ends the console and gives the text console
+  back (console VM test, 43 pictures).
+- **Still to do in the step:** the mouse checked in a VM, another console
+  in front and back (Ctrl+Alt+F-keys), pictures, starting it at login in
+  place of the plain workspace, the blinux package, clinux's display using
+  the display module, and the workspace's lock screen on it.
+
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
 evening in place of the workspace's own.

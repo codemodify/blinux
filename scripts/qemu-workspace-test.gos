@@ -199,7 +199,10 @@ func (t *test) run() error {
 	if err := t.shot("booted"); err != nil {
 		return err
 	}
-	for _, name := range []string{"terminald", "terminal-workspace-environment", "terminal-workspace-environmentd"} {
+	for _, name := range []string{"terminald", "terminal-workspace-environment", "terminal-workspace-environmentd", "terminal-workspace-console"} {
+		if _, err := os.Stat(filepath.Join(*bin, name)); err != nil && name == "terminal-workspace-console" {
+			continue // a build without the console
+		}
 		if err := t.vm.Upload(filepath.Join(*bin, name), "/usr/local/bin/"+name); err != nil {
 			return err
 		}
@@ -705,7 +708,52 @@ func (t *test) run() error {
 	if err := t.shot("at-login-left"); err != nil {
 		return err
 	}
+	if _, err := os.Stat(filepath.Join(*bin, "terminal-workspace-console")); err == nil {
+		if err := t.console(); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// console checks the workspace's own console: started from the plain
+// shell on the text console, it takes the screen (the console's text is
+// then no more the console's to show, so the checks are the desk's and
+// the files'); typing reaches a window's shell; leaving the workspace
+// ends it and the text console is back.
+func (t *test) console() error {
+	note("our own console: the workspace on the graphics card, typed in, left")
+	desk := "/home/" + user + "/.data/terminal-workspace-environment/desk.json"
+	before, _ := t.guest("grep -o '\"active\":\"[^\"]*\"' " + desk)
+	if err := t.vm.Type("terminal-workspace-console 2>/tmp/console.err; echo console-ended:$?\n"); err != nil {
+		return err
+	}
+	if err := t.until("the console's workspace on the desk", "pgrep -u "+user+" -f terminal-workspace-console && "+
+		"grep -o '\"active\":\"[^\"]*\"' "+desk+" | grep -vqF '"+strings.TrimSpace(before)+"'", 30*time.Second); err != nil {
+		errors, _ := t.guest("cat /tmp/console.err; ls -la /dev/dri; journalctl -b --no-pager -n 30 -u systemd-logind")
+		return fmt.Errorf("%v\n%s", err, errors)
+	}
+	time.Sleep(2 * time.Second)
+	if err := t.shot("console"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo typed-on-the-console > /tmp/console-typed\n"); err != nil {
+		return err
+	}
+	if err := t.until("the typing in a window's shell", "test -s /tmp/console-typed", 15*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("console-typed"); err != nil {
+		return err
+	}
+	if err := t.keys("shift+f8"); err != nil {
+		return err
+	}
+	if err := t.shows("the text console back", "console-ended:0", 20*time.Second); err != nil {
+		errors, _ := t.guest("cat /tmp/console.err")
+		return fmt.Errorf("%v\n%s", err, errors)
+	}
+	return t.shot("console-left")
 }
 
 // keepLogs keeps the daemons' logs in the output folder.
