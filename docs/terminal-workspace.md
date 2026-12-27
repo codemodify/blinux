@@ -328,7 +328,11 @@ stays the kernel's.
   Terminal's font and colours, a command typed reaches a window's shell, and
   Shift+F8 leaves the workspace, ends the console and gives the text console
   back (console VM test, 43 pictures).
-- **Still to do in the step:** the mouse checked in a VM, another console
+- **The mouse** checked in the VM: the pointer moved (QEMU's VMware mouse,
+  absolute) over another window and a click focuses it; the pointer hides
+  as typing starts. A relative mouse (evdev REL) is read the same way but
+  is not in the VM (vmport gives the absolute one).
+- **Still to do in the step:** another console
   in front and back (Ctrl+Alt+F-keys), pictures, starting it at login in
   place of the plain workspace, the blinux package, clinux's display using
   the display module, and the workspace's lock screen on it.

@@ -73,6 +73,7 @@ const (
 // file lent by lend.
 func Open(lend Lender) (*Mice, error) {
 	m := &Mice{Events: make(chan Event, 256), devices: map[[2]uint32]*device{}}
+	var failed error
 	paths, _ := filepath.Glob("/dev/input/event*")
 	for _, path := range paths {
 		kind, ok := pointer(filepath.Base(path))
@@ -81,6 +82,7 @@ func Open(lend Lender) (*Mice, error) {
 		}
 		file, _, err := lend.Take(path)
 		if err != nil {
+			failed = errors.Join(failed, err)
 			continue
 		}
 		d := &device{path: path, touchpad: kind == "touchpad", absolute: kind == "absolute"}
@@ -89,9 +91,26 @@ func Open(lend Lender) (*Mice, error) {
 		m.start(d, file)
 	}
 	if len(m.devices) == 0 {
-		return m, errors.New("no mouse")
+		return m, errors.Join(errors.New("no mouse"), failed)
 	}
 	return m, nil
+}
+
+// Names are the devices read, and how they point.
+func (thisRef *Mice) Names() []string {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	var names []string
+	for _, d := range thisRef.devices {
+		kind := "relative"
+		if d.touchpad {
+			kind = "touchpad"
+		} else if d.absolute {
+			kind = "absolute"
+		}
+		names = append(names, d.path+" ("+kind+")")
+	}
+	return names
 }
 
 // Has tells whether a device number is one of the mice.

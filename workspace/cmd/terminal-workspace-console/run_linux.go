@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/codemodify/blinux/display/kms"
@@ -116,7 +117,10 @@ func run(command []string) error {
 
 	pointer := &pointing{output: output, surface: surface, width: width, height: height}
 	mice, err := mouse.Open(place)
-	if err == nil {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, name+": no pointer:", err)
+	} else {
+		fmt.Fprintln(os.Stderr, name+": pointing with", strings.Join(mice.Names(), ", "))
 		defer mice.Close()
 		go func() {
 			for event := range mice.Events {

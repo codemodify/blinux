@@ -716,6 +716,30 @@ func (t *test) run() error {
 	return nil
 }
 
+// pointer puts the mouse at x, y, each from 0 to 1 across the screen (a
+// virtual machine's pointer is absolute: QEMU's VMware mouse).
+func (t *test) pointer(x, y float64) error {
+	_, err := t.vm.QMP("input-send-event", map[string]any{"events": []map[string]any{
+		{"type": "abs", "data": map[string]any{"axis": "x", "value": int(x * 32767)}},
+		{"type": "abs", "data": map[string]any{"axis": "y", "value": int(y * 32767)}},
+	}})
+	time.Sleep(150 * time.Millisecond)
+	return err
+}
+
+// click presses the left button and lets it go.
+func (t *test) click() error {
+	for _, down := range []bool{true, false} {
+		if _, err := t.vm.QMP("input-send-event", map[string]any{"events": []map[string]any{
+			{"type": "btn", "data": map[string]any{"down": down, "button": "left"}},
+		}}); err != nil {
+			return err
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return nil
+}
+
 // console checks the workspace's own console: started from the plain
 // shell on the text console, it takes the screen (the console's text is
 // then no more the console's to show, so the checks are the desk's and
@@ -736,6 +760,25 @@ func (t *test) console() error {
 	time.Sleep(2 * time.Second)
 	if err := t.shot("console"); err != nil {
 		return err
+	}
+	// the mouse: the pointer moved over the window on the right, a click
+	// focuses it (the PS/2 mouse, moved through QEMU's monitor)
+	focus := "grep -o '\"focus\":\"[^\"]*\"' " + desk + " | tr -d '\\n'"
+	focusBefore, _ := t.guest(focus)
+	for _, at := range [][2]float64{{0.3, 0.2}, {0.55, 0.35}, {0.78, 0.45}} { // over the window on the right
+		if err := t.pointer(at[0], at[1]); err != nil {
+			return err
+		}
+	}
+	if err := t.shot("console-pointer"); err != nil {
+		return err
+	}
+	if err := t.click(); err != nil {
+		return err
+	}
+	if err := t.until("a click focusing the window under the pointer", focus+" | grep -vqF '"+strings.TrimSpace(focusBefore)+"'", 10*time.Second); err != nil {
+		said, _ := t.guest("cat /tmp/console.err; grep -E '^(N|H):' /proc/bus/input/devices")
+		return fmt.Errorf("%v\n%s", err, said)
 	}
 	if err := t.vm.Type("echo typed-on-the-console > /tmp/console-typed\n"); err != nil {
 		return err
