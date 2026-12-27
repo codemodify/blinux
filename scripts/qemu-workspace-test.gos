@@ -430,6 +430,32 @@ func (t *test) run() error {
 		return err
 	}
 
+	note("a program talks to the workspace: its window in its environment, a notice from a script")
+	if err := t.vm.Type("echo \"window=${TERMINAL_WORKSPACE_WINDOW:-none}\"; terminal-workspace-environment --notify 'the build is done' --level success\n"); err != nil {
+		return err
+	}
+	if err := t.shows("the window's ID in its environment", "window=w", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shows("the notice", "the build is done", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("notice"); err != nil {
+		return err
+	}
+	if err := t.command("notices"); err != nil {
+		return err
+	}
+	if err := t.shows("the list of notices", "Type to find a notice", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("notices-list"); err != nil {
+		return err
+	}
+	if err := t.keys("esc"); err != nil {
+		return err
+	}
+
 	note("the project's desk saved as a layout of the user's, and opened again")
 	if err := t.command("save the layout"); err != nil {
 		return err

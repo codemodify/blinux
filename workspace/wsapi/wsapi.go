@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -114,6 +114,9 @@ type Window struct {
 	Command []string `json:"command,omitempty"`
 	// Run is the line a layout typed in its shell when it opened.
 	Run string `json:"run,omitempty"`
+	// Actions are what its program offers in the command palette
+	// (Programs.SetActions).
+	Actions []Action `json:"actions,omitempty"`
 }
 
 // Workspace is a desk of its own.
@@ -138,6 +141,8 @@ type State struct {
 	Workspaces []Workspace `json:"workspaces"`
 	// Current is the workspace shown.
 	Current string `json:"current"`
+	// Notices are the last notices the programs sent, the newest last.
+	Notices []Notice `json:"notices,omitempty"`
 }
 
 // Workspace returns the workspace with this ID.
@@ -314,4 +319,13 @@ type Workspaces interface {
 	SaveLayout(ctx context.Context, request SaveLayout) (string, error)
 	// LoadLayout opens a saved layout in a new workspace, shown.
 	LoadLayout(ctx context.Context, name string) (Workspace, error)
+	// Choose runs a window's action: its program is told through
+	// ChosenState.
+	Choose(ctx context.Context, choice Choice) error
+}
+
+// Choice is an action of a window, chosen.
+type Choice struct {
+	Window string `json:"window"`
+	Action string `json:"action"`
 }

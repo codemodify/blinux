@@ -70,6 +70,8 @@ type Screen struct {
 	placing              string             // the window moved and sized by keys (Shift+F5); "" for none
 	dialog               *widgets.Dialog
 	overlay              *ui.Layer // a chooser or a file picker over the desk
+	noticed              int64     // the last notice shown
+	actions              []string  // the commands of the focused window's actions
 	connected, terminald bool
 }
 
@@ -124,6 +126,7 @@ var commands = []command{
 	{"ws.send", "Send the window to the next workspace", "", (*Screen).sendNext},
 	{"ws.project", "Open a project…", "", (*Screen).pickProject},
 	{"ws.launch", "Open an app…", "", (*Screen).pickApp},
+	{"ws.notices", "Notices…", "", (*Screen).pickNotice},
 	{"ws.layout.save", "Save the layout…", "", (*Screen).saveLayout},
 	{"ws.layout.open", "Open a saved layout…", "", (*Screen).pickLayout},
 }
@@ -269,7 +272,7 @@ func (thisRef *Screen) buildMenus() {
 	layouts = append(layouts, separator, item("&Next layout", "ws.layout"))
 	thisRef.menus.AddMenu("&Layout", layouts)
 	thisRef.menus.AddMenu("&Help", []widgets.MenuItem{item("&Commands", "ws.commands"),
-		item("&Keys", "ws.keys")})
+		item("&Keys", "ws.keys"), item("&Notices…", "ws.notices")})
 }
 
 // SetConnected is the daemon's connection coming (true) or going. Run on
@@ -316,10 +319,13 @@ func (thisRef *Screen) SetSessions(list []termapi.Session) {
 
 // SetState is the daemon's desk. Run on the app's goroutine.
 func (thisRef *Screen) SetState(state wsapi.State) {
+	first := !thisRef.haveState
 	thisRef.state = state
 	thisRef.haveState = true
+	thisRef.showNotices(first)
 	thisRef.openFirst()
 	thisRef.sync()
+	thisRef.syncActions()
 }
 
 // openFirst opens a shell on a first start, once the desk and terminald

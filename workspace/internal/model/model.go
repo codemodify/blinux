@@ -38,6 +38,11 @@ type Options struct {
 	Errorf func(format string, args ...any)
 	// Projects are the projects and the saved layouts; nil: none.
 	Projects *projects.Store
+	// Address is the daemon's, given to each window's program
+	// (wsapi.EnvAddress); "": none given.
+	Address string
+	// Chosen is told each action chosen, to publish as wsapi.ChosenState.
+	Chosen func(wsapi.Chosen)
 }
 
 // Model is the desk.
@@ -49,6 +54,8 @@ type Model struct {
 	pending  map[string]bool            // sessions opened here, not in a list yet
 	renewing map[string]bool            // windows whose session is being opened again
 	sessions map[string]termapi.Session // terminald's last list, by ID
+	notices  int64                      // the last notice's ID
+	chosen   int64                      // actions chosen
 }
 
 // timeout bounds each call to terminald.
@@ -64,9 +71,15 @@ func New(options Options) *Model {
 	if options.Errorf == nil {
 		options.Errorf = func(string, ...any) {}
 	}
+	if options.Chosen == nil {
+		options.Chosen = func(wsapi.Chosen) {}
+	}
 	thisRef := &Model{options: options, state: clone(options.Initial), pending: map[string]bool{},
 		renewing: map[string]bool{}}
 	thisRef.normalise()
+	for _, notice := range thisRef.state.Notices { // the IDs go on rising after a restart
+		thisRef.notices = max(thisRef.notices, notice.ID)
+	}
 	return thisRef
 }
 
@@ -129,6 +142,7 @@ func clone(state wsapi.State) wsapi.State {
 	for i := range state.Workspaces {
 		state.Workspaces[i].Windows = slices.Clone(state.Workspaces[i].Windows)
 	}
+	state.Notices = slices.Clone(state.Notices)
 	return state
 }
 
@@ -251,8 +265,9 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 	thisRef.lock.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	id := newID("w")
 	session, err := thisRef.openSession(ctx, termapi.OpenRequest{Command: request.Command,
-		Folder: request.Folder, Name: request.Name, Columns: request.Columns, Rows: request.Rows})
+		Folder: request.Folder, Name: request.Name, Columns: request.Columns, Rows: request.Rows, Env: thisRef.env(id)})
 	if err != nil {
 		return wsapi.Window{}, fmt.Errorf("terminald: %w", err)
 	}
@@ -263,7 +278,7 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 	if err != nil { // closed meanwhile: the current one
 		workspace, _ = thisRef.workspace("")
 	}
-	window := wsapi.Window{ID: newID("w"), Session: session.ID, Floating: request.Floating || request.Scratch,
+	window := wsapi.Window{ID: id, Session: session.ID, Floating: request.Floating || request.Scratch,
 		Rect: request.Rect, Scratch: request.Scratch, Command: request.Command}
 	if window.Scratch {
 		for i := range thisRef.state.Workspaces {
@@ -277,6 +292,15 @@ func (thisRef *Model) Open(ctx context.Context, request wsapi.Open) (wsapi.Windo
 	thisRef.state.Current = workspace.ID
 	thisRef.changed()
 	return window, nil
+}
+
+// env is what a window's program is told of the workspace: the daemon's
+// address and its window.
+func (thisRef *Model) env(window string) []string {
+	if thisRef.options.Address == "" {
+		return nil
+	}
+	return []string{wsapi.EnvAddress + "=" + thisRef.options.Address, wsapi.EnvWindow + "=" + window}
 }
 
 // openSession opens a session at terminald, trying again until ctx ends
@@ -516,7 +540,7 @@ func (thisRef *Model) renew(id string, old termapi.Session, known bool) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	request := termapi.OpenRequest{Name: old.Name, Folder: old.Folder, Columns: old.Columns, Rows: old.Rows}
+	request := termapi.OpenRequest{Name: old.Name, Folder: old.Folder, Columns: old.Columns, Rows: old.Rows, Env: thisRef.env(id)}
 	if len(old.Command) > 0 {
 		request.Command = old.Command
 	}

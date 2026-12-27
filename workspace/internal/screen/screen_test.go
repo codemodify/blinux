@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -326,4 +327,40 @@ func TestOpenAnApp(t *testing.T) {
 	if len(list) != 2 || !slices.Equal(list[1].Command, []string{"system-config-tui"}) || list[1].Name != "Settings" {
 		t.Fatalf("opened %+v", list)
 	}
+}
+
+// TestProgramsActionsAndNotices: a window's program offers an action, which
+// the palette lists and runs; its notice is shown, and listed later.
+func TestProgramsActionsAndNotices(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	window := f.workspace().Windows[0]
+	var chosen []wsapi.Chosen
+	var lock sync.Mutex
+	f.desk.SetChosen(func(c wsapi.Chosen) { lock.Lock(); chosen = append(chosen, c); lock.Unlock() })
+	programs := f.desk.Programs()
+	if err := programs.SetActions(context.Background(), wsapi.Actions{Window: window.ID,
+		Actions: []wsapi.Action{{ID: "fetch", Title: "Fetch the mail"}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.wait("the action", func() bool { w := f.workspace(); return len(w.Windows) == 1 && len(w.Windows[0].Actions) == 1 })
+	f.driver.Press("f1")
+	f.wait("the palette", f.has("Type a command"))
+	f.driver.Type("fetch the mail")
+	f.wait("the action listed", f.has("Fetch the mail"))
+	f.driver.Press("enter")
+	f.wait("chosen", func() bool {
+		lock.Lock()
+		defer lock.Unlock()
+		return len(chosen) == 1 && chosen[0].Action == "fetch" && chosen[0].Window == window.ID
+	})
+	programs.Notify(context.Background(), wsapi.Notice{Window: window.ID, Text: "3 new mails", Level: wsapi.Success})
+	f.wait("the notice shown", f.has("3 new mails"))
+	// the actions go when the window loses the focus to one without
+	f.driver.Press("f2")
+	f.wait("a second window", func() bool { return len(f.workspace().Windows) == 2 })
+	f.wait("its action gone from the commands", func() bool {
+		_, ok := f.driver.App.Command("ws.do.0")
+		return !ok
+	})
 }

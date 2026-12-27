@@ -8,6 +8,7 @@
 //	terminal-workspace-environment
 //	terminal-workspace-environment --at-login on|off   # start it at each login on a text console
 //	terminal-workspace-environment --help-layout                # the words of a layout file
+//	terminal-workspace-environment --notify TEXT [--level L]   # from a window's program: a notice on the screen
 //	terminal-workspace-environment --version
 package main
 
@@ -22,6 +23,7 @@ import (
 	"github.com/codemodify/blinux/workspace/internal/wslink"
 	"github.com/codemodify/blinux/workspace/layoutfile"
 	"github.com/codemodify/blinux/workspace/wsapi"
+	"github.com/codemodify/blinux/workspace/wsprog"
 	"github.com/codemodify/terminal/link"
 	"github.com/codemodify/terminal/termapi"
 	ui "goframework.io/terminal-ui"
@@ -35,6 +37,8 @@ func main() {
 	flags := flag.NewFlagSet(wsapi.Name, flag.ContinueOnError)
 	version := flags.Bool("version", false, "print the version and exit")
 	helpLayout := flags.Bool("help-layout", false, "tell the words of a layout file and exit")
+	notify := flags.String("notify", "", "from a program in a workspace window: show this notice on the workspace's screen")
+	level := flags.String("level", "info", "the notice's level: info, success, warning or failure")
 	atLogin := flags.String("at-login", "", "on: start the workspace at each login on a text console; off: the plain shell again")
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
@@ -45,6 +49,18 @@ func main() {
 	}
 	if *helpLayout {
 		fmt.Print(layoutfile.Help)
+		return
+	}
+	if *notify != "" {
+		ws, err := wsprog.FromEnv(wsapi.Name, Version)
+		if err == nil {
+			err = ws.Notify(*notify, wsapi.Level(*level))
+			ws.Close()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, wsapi.Name+":", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if *atLogin != "" {

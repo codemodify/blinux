@@ -25,6 +25,7 @@ func init() {
 	protocol.RegisterMethods[Workspaces](
 		protocol.Method{Name: "AddWorkspace", Func: Workspaces.AddWorkspace},
 		protocol.Method{Name: "Arrange", Func: Workspaces.Arrange},
+		protocol.Method{Name: "Choose", Func: Workspaces.Choose},
 		protocol.Method{Name: "Close", Func: Workspaces.Close},
 		protocol.Method{Name: "CloseWorkspace", Func: Workspaces.CloseWorkspace},
 		protocol.Method{Name: "Float", Func: Workspaces.Float},
@@ -130,4 +131,8 @@ func (thisRef workspacesStub) LoadLayout(ctx context.Context, in string) (Worksp
 	var out Workspace
 	err := thisRef.caller.Invoke(ctx, workspacesAPI+".LoadLayout", in, &out)
 	return out, err
+}
+
+func (thisRef workspacesStub) Choose(ctx context.Context, in Choice) error {
+	return thisRef.caller.Invoke(ctx, workspacesAPI+".Choose", in, nil)
 }

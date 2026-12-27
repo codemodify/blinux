@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,7 +124,21 @@ func main() {
 			}
 			store := projects.New(projects.Options{Home: home, Roots: config.ProjectFolders,
 				State: filepath.Join(places.State, projectsName), Layouts: filepath.Join(places.Config, "layouts")})
-			desk = model.New(model.Options{Sessions: terminald.API, Initial: saved, Projects: store,
+			address := ""
+			for _, each := range config.Listen {
+				if strings.HasPrefix(each, "unix://") {
+					address = each
+					break
+				}
+			}
+			desk = model.New(model.Options{Sessions: terminald.API, Initial: saved, Projects: store, Address: address,
+				Chosen: func(chosen wsapi.Chosen) {
+					if clients != nil {
+						if _, err := clients.SetState(wsapi.ChosenState, chosen); err != nil {
+							a.Log.Errorf("telling the programs: %v", err)
+						}
+					}
+				},
 				Changed: func(state wsapi.State) {
 					latestLock.Lock()
 					latest = state
@@ -141,8 +156,11 @@ func main() {
 			clients = app.NewClients(app.ClientsConfig{
 				Listen:       config.Listen,
 				LocalSockets: true, // the socket's folder is the user's alone
-			}, app.Implement[wsapi.Workspaces](desk, wsapi.Version))
+			}, app.Implement[wsapi.Workspaces](desk, wsapi.Version), app.Implement[wsapi.Programs](desk.Programs(), wsapi.Version))
 			if _, err := clients.SetState(wsapi.WorkspacesState, first); err != nil {
+				return err
+			}
+			if _, err := clients.SetState(wsapi.ChosenState, wsapi.Chosen{}); err != nil {
 				return err
 			}
 			if err := clients.Start(ctx, app.Info{Name: a.Name, Version: a.Version}, a.LogPipe()); err != nil {

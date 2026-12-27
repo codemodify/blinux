@@ -47,14 +47,15 @@ func (thisRef *Model) Apply(ctx context.Context, file layoutfile.File, base, fol
 	opened := make([]string, len(file.Windows)) // window IDs, by the file's order
 	for i, each := range file.Windows {
 		openCtx, cancel := context.WithTimeout(ctx, timeout)
+		windowID := newID("w")
 		session, err := thisRef.openSession(openCtx, termapi.OpenRequest{Command: each.Command,
-			Folder: layoutfile.Folder(each.Folder, base, home), Name: each.Name})
+			Folder: layoutfile.Folder(each.Folder, base, home), Name: each.Name, Env: thisRef.env(windowID)})
 		cancel()
 		if err != nil {
 			failed = fmt.Errorf("terminald: %w", err)
 			break
 		}
-		window := wsapi.Window{ID: newID("w"), Session: session.ID, Floating: each.Floating, Rect: each.Rect,
+		window := wsapi.Window{ID: windowID, Session: session.ID, Floating: each.Floating, Rect: each.Rect,
 			Minimised: each.Minimised, Command: each.Command, Run: each.Run}
 		thisRef.lock.Lock()
 		thisRef.pending[session.ID] = true

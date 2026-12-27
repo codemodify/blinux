@@ -186,6 +186,23 @@ opened again, and the tiles sharing their borders on the kernel console.
   (system-apps), which clinux's shell needs too. Checked in the console VM test
   (33 pictures: a test entry and Settings listed, the entry opened).
 
+- **The programs' channel** (opt-in, on the daemon's socket, wsapi.Programs):
+  each window's program gets TERMINAL_WORKSPACE (the daemon's address) and
+  TERMINAL_WORKSPACE_WINDOW (its window) in its environment, through terminald's
+  new OpenRequest.Env (terminal 13f7db9 on dev; blinux pins 76b0f4c, branch
+  workspace-env: the old pin 4810b5c with that commit alone, so no other change
+  of the Terminal ships with it). With them a program adds its own actions to
+  the command palette (named after its window; chosen, the program is told
+  through the state workspace.chosen), sends a notice (shown at once as a
+  toast naming its window, kept in Help ▸ Notices, the last 50), and opens a
+  window beside its own. Go programs use the small client wsprog
+  (FromEnv, SetActions, Notify, OpenBeside); a shell script uses
+  `terminal-workspace-environment --notify TEXT [--level success]`. Checked:
+  unit tests (the model; wsprog against a daemon served on a real socket; the
+  screen listing and running an action, showing a notice) and the console VM
+  test (35 pictures: the window's ID in a shell's environment, a script's
+  notice shown and listed).
+
 The filtered lists (projects, layouts, apps) are the framework's picker,
 widgets.OpenPicker (R1030, terminal-ui-widgets 97e98cd), adopted the same
 evening in place of the workspace's own.

@@ -24,7 +24,8 @@ type fake struct {
 	next     int
 	sessions []termapi.Session
 	closed   []string
-	typed    map[string]string // by session
+	typed    map[string]string   // by session
+	env      map[string][]string // by session
 }
 
 func (thisRef *fake) Write(_ context.Context, input termapi.Input) error {
@@ -49,6 +50,10 @@ func (thisRef *fake) Open(_ context.Context, request termapi.OpenRequest) (terma
 	thisRef.next++
 	session := termapi.Session{ID: fmt.Sprint("t", thisRef.next), Name: request.Name, Command: request.Command,
 		Folder: request.Folder, Running: true}
+	if thisRef.env == nil {
+		thisRef.env = map[string][]string{}
+	}
+	thisRef.env[session.ID] = request.Env
 	thisRef.sessions = append(thisRef.sessions, session)
 	return session, nil
 }

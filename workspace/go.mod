@@ -8,6 +8,7 @@ require (
 	goframework.io/app-plugin v0.0.7
 	goframework.io/app-spec v0.0.7
 	goframework.io/logging-config v0.0.7
+	goframework.io/logging-spec v0.0.7
 	goframework.io/terminal v0.0.7
 	goframework.io/terminal-ui v0.0.7
 	goframework.io/terminal-ui-widgets v0.0.7
