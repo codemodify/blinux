@@ -1,0 +1,253 @@
+#!/usr/bin/env gos
+
+// The Terminal Workspace's own console on two monitors (E3), in a virtual
+// machine whose graphics card has two outputs: the alinux installer image's live
+// system, with terminald and the workspace's programs copied in. A user logs in on
+// a text console and starts terminal-workspace-console: a screen of the desk on
+// each monitor. Alt+Tab gives the keys to the other monitor; a workspace made there
+// is shown there alone, the first monitor keeping its own, which becomes the desk's
+// current one again as soon as the first monitor is used. A picture of each
+// monitor at each step.
+//
+//	../alinux/scripts/gos.sh scripts/qemu-workspace-monitors-test.gos --iso ../alinux/build/out/alinux-*.iso \
+//	    --bin <folder with terminald, terminal-workspace-environment(d), terminal-workspace-console> --out build/monitors
+//
+// Needs KVM; one VM, 2 GiB of memory.
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../../alinux/tests/vm"
+)
+
+var (
+	iso         = flag.String("iso", "", "the alinux installer image")
+	bin         = flag.String("bin", "", "a folder with terminald, terminal-workspace-environment(d) and terminal-workspace-console")
+	out         = flag.String("out", "", "a new folder")
+	bootTimeout = flag.Duration("boot-timeout", 420*time.Second, "")
+	keep        = flag.Bool("keep", false, "leave the VM running, also after a failure")
+)
+
+const user = "ws"
+
+// desk is the daemon's saved desk.
+const desk = "/home/" + user + "/.data/terminal-workspace-environment/desk.json"
+
+func main() {
+	flag.Parse()
+	if *iso == "" || *out == "" || *bin == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	script, _ := filepath.Abs(os.Args[0])
+	alinux := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(script))), "alinux")
+	machine, err := vm.New(*out, alinux)
+	if err != nil {
+		fail(err)
+	}
+	t := &test{vm: machine, out: machine.Out}
+	err = t.run()
+	if !*keep {
+		machine.Stop()
+	}
+	if err != nil {
+		fail(err)
+	}
+	note("passed; the pictures are in " + machine.Out)
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "monitors-test:", err)
+	os.Exit(1)
+}
+
+func note(text string) { fmt.Println("monitors-test:", text) }
+
+type test struct {
+	vm    *vm.VM
+	out   string
+	shots int
+}
+
+func (t *test) guest(script string) (string, error) { return t.vm.Guest(script, nil, 2*time.Minute) }
+
+// shots2 keeps a picture of each monitor (the card's heads 0 and 1).
+func (t *test) shots2(name string) error {
+	time.Sleep(2 * time.Second)
+	t.shots++
+	for head := range 2 {
+		path := filepath.Join(t.out, fmt.Sprintf("%02d-%s-monitor-%d.png", t.shots, name, head+1))
+		note("picture " + filepath.Base(path))
+		if _, err := t.vm.QMP("screendump", map[string]any{"filename": path, "format": "png", "device": "video", "head": head}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// until waits for a guest script to succeed.
+func (t *test) until(what, script string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		if _, err := t.guest(script); err == nil {
+			return nil
+		} else if time.Now().After(deadline) {
+			said, _ := t.guest("cat /tmp/console.err 2>/dev/null; cat " + desk + " 2>/dev/null | head -c 2000")
+			return fmt.Errorf("waited for %s: %v\n%s", what, err, said)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// keys presses each key in turn ("f2", "shift+f2", "alt+tab").
+func (t *test) keys(names ...string) error {
+	for _, name := range names {
+		if err := t.vm.Keys(strings.Split(name, "+")...); err != nil {
+			return err
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return nil
+}
+
+// workspace is the guest's shell words for the ID of the desk's workspace
+// number n (1 the first): workspaces' IDs start with s, windows' with w.
+func workspace(n int) string {
+	return fmt.Sprintf("$(grep -o '\"id\":\"s[0-9a-f]*\"' %s | sed -n %dp | cut -d'\"' -f4)", desk, n)
+}
+
+// current is the guest's check that the desk's current workspace is the nth.
+func current(n int) string {
+	return fmt.Sprintf("id=%s; test -n \"$id\" && grep -q \"\\\"current\\\":\\\"$id\\\"\" %s", workspace(n), desk)
+}
+
+func (t *test) run() error {
+	secret := make([]byte, 12)
+	rand.Read(secret)
+	password := base64.RawURLEncoding.EncodeToString(secret)
+
+	note("start the live system, then again with a card of two outputs")
+	if err := t.vm.Create(*iso, "8G", "2G", 2); err != nil {
+		return err
+	}
+	if err := t.vm.Wait(*bootTimeout); err != nil {
+		return err
+	}
+	if err := t.vm.Stop(); err != nil {
+		return err
+	}
+	c, err := t.vm.Config()
+	if err != nil {
+		return err
+	}
+	c.Video = "virtio-vga,id=video,max_outputs=2,xres=1280,yres=800"
+	if err := t.vm.SetConfig(c); err != nil {
+		return err
+	}
+	if err := t.vm.Start(true); err != nil {
+		return err
+	}
+	if err := t.vm.Wait(*bootTimeout); err != nil {
+		return err
+	}
+	for _, name := range []string{"terminald", "terminal-workspace-environment", "terminal-workspace-environmentd", "terminal-workspace-console"} {
+		if err := t.vm.Upload(filepath.Join(*bin, name), "/usr/local/bin/"+name); err != nil {
+			return err
+		}
+	}
+	if _, err := t.guest("chmod 755 /usr/local/bin/terminal* && useradd -m -s /bin/bash " + user +
+		" && echo '" + user + ":" + password + "' | chpasswd"); err != nil {
+		return err
+	}
+	// The second output plugged in, as a second monitor's cable.
+	if _, err := t.guest("for s in /sys/class/drm/card*-Virtual-2/status; do echo on > $s; done; cat /sys/class/drm/card*-Virtual-*/status"); err != nil {
+		return err
+	}
+
+	note("log in on the third console, start the console on both monitors")
+	if _, err := t.guest("chvt 3"); err != nil {
+		return err
+	}
+	if err := t.until("a login prompt on tty3", "pgrep -t tty3 agetty || pgrep -t tty3 login", 30*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(time.Second)
+	if err := t.vm.Type(user + "\n"); err != nil {
+		return err
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if err := t.vm.Type(password + "\n"); err != nil {
+		return err
+	}
+	if err := t.until("the shell", "pgrep -u "+user+" -t tty3 bash", 30*time.Second); err != nil {
+		return err
+	}
+	if err := t.vm.Type("terminal-workspace-console 2>/tmp/console.err; echo console-ended:$? > /tmp/console-ended\n"); err != nil {
+		return err
+	}
+	if err := t.until("a screen of the desk on each monitor",
+		"test $(grep -l TERMINAL_WORKSPACE_MONITOR= /proc/[0-9]*/environ 2>/dev/null | wc -l) -ge 2", 60*time.Second); err != nil {
+		return err
+	}
+	if err := t.until("the desk saved, a window on it", "grep -q '\"session\"' "+desk, 30*time.Second); err != nil {
+		return err
+	}
+	if err := t.shots2("both"); err != nil {
+		return err
+	}
+
+	note("Alt+Tab: the keys to the second monitor; a workspace made there, shown there alone")
+	if err := t.keys("alt+tab", "shift+f2"); err != nil {
+		return err
+	}
+	if err := t.until("a second workspace, the desk's current one", current(2), 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("f2"); err != nil { // a window on it
+		return err
+	}
+	time.Sleep(2 * time.Second)
+	if err := t.vm.Type("echo on-monitor-2 > /tmp/monitor-2\n"); err != nil {
+		return err
+	}
+	if err := t.until("typed on the second monitor's window", "test -s /tmp/monitor-2", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shots2("second-own-workspace"); err != nil {
+		return err
+	}
+
+	note("Alt+Tab back: typed on the first monitor, its own workspace is the desk's current one again")
+	if err := t.keys("alt+tab"); err != nil {
+		return err
+	}
+	if err := t.vm.Type("echo on-monitor-1 > /tmp/monitor-1\n"); err != nil {
+		return err
+	}
+	if err := t.until("typed on the first monitor's window", "test -s /tmp/monitor-1", 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.until("the first monitor's workspace the current one", current(1), 20*time.Second); err != nil {
+		return err
+	}
+	if err := t.shots2("first-used-again"); err != nil {
+		return err
+	}
+
+	note("leave from the first monitor: the console ends, the text console is back")
+	if err := t.keys("shift+f8"); err != nil {
+		return err
+	}
+	if err := t.until("the console ended", "grep -q console-ended:0 /tmp/console-ended", 30*time.Second); err != nil {
+		return err
+	}
+	return nil
+}

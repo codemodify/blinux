@@ -216,6 +216,12 @@ func (thisRef *Screen) showSettings() {
 				thisRef.setSettings(func(s *wsapi.Settings) { s.ProjectFolders = list })
 			})
 		})
+	tags := widgets.NewSwitchField("Tag lines on their borders")
+	tags.SetValue(!settings.HideTags)
+	form.AddField("tags", "Windows", tags).OnChange(func(value any) {
+		hide := value != true
+		thisRef.setSettings(func(s *wsapi.Settings) { s.HideTags = hide })
+	})
 	form.AddText("Changes apply at once. The file " + filepath.Join("~/.config", wsapi.Name, wsapi.SettingsFile) +
 		" holds them, and the colours' file " + wsapi.ThemeFile + " beside it: edited by hand, they apply at once too.")
 

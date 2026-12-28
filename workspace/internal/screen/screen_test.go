@@ -24,6 +24,7 @@ import (
 	"github.com/codemodify/terminal/termapi"
 	look "goframework.io/desktop-look"
 	ui "goframework.io/terminal-ui"
+	"goframework.io/terminal/input"
 	"goframework.io/terminal-ui/desktoplook"
 	"goframework.io/terminal-ui/uitest"
 )
@@ -40,6 +41,9 @@ type fixture struct {
 	lock      sync.Mutex
 	others    []func(wsapi.State) // more screens told the desk
 }
+
+// ownWorkspace starts the fixture's screen as one of several monitors'.
+var ownWorkspace bool
 
 func start(t *testing.T) *fixture {
 	t.Helper()
@@ -85,6 +89,7 @@ func startFull(t *testing.T, store *projects.Store, config string) *fixture {
 		})
 	}
 	f.screen = New(f.driver.App, Options{Workspaces: f.desk, Sessions: f.terminald, Leave: func() { f.left = true }, Config: config,
+		OwnWorkspace: ownWorkspace,
 		Who: "ws", CheckPassword: func(password []byte) (string, error) {
 			if string(password) == "right" {
 				return "", nil
@@ -502,6 +507,71 @@ func TestTwoScreens(t *testing.T) {
 	})
 }
 
+// TestMonitors: two monitors' screens (OwnWorkspace) each show their own
+// workspace; the one used sets the desk's current workspace, the other
+// keeps its own; used again, a screen makes its workspace the current one
+// (E3).
+func TestMonitors(t *testing.T) {
+	ownWorkspace = true
+	t.Cleanup(func() { ownWorkspace = false })
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Press("shift+f2")
+	f.wait("a second workspace, shown", func() bool { return f.screen.current().Name == "2" })
+	f.driver.Press("f2")
+	f.wait("its window", func() bool { return len(f.screen.current().Windows) == 1 })
+	other := uitest.NewDriver(t, uitest.Size(120, 32), uitest.Unchecked())
+	second := New(other.App, Options{Workspaces: f.desk, Sessions: f.terminald, OwnWorkspace: true})
+	other.Start(second.Root())
+	second.SetConnected(true)
+	second.SetTerminald(true)
+	f.lock.Lock()
+	f.others = append(f.others, func(state wsapi.State) { other.App.Do(func() { second.SetState(state) }) })
+	f.lock.Unlock()
+	sessions, _ := f.terminald.List(context.Background())
+	second.SetSessions(sessions)
+	state, _ := f.desk.Get(context.Background())
+	second.SetState(state)
+	shown := func(s *Screen, d *uitest.Driver) string {
+		var name string
+		d.App.Do(func() { name = s.current().Name })
+		d.Settle()
+		return name
+	}
+	current := func() string {
+		state, _ := f.desk.Get(context.Background())
+		workspace, _ := state.Workspace(state.Current)
+		return workspace.Name
+	}
+	settle := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("waited for %s: the first shows %s, the second %s, the desk's current %s", what,
+					shown(f.screen, f.driver), shown(second, other), current())
+			}
+			time.Sleep(5 * time.Millisecond)
+			f.driver.Settle()
+			other.Settle()
+		}
+	}
+	settle("the second monitor started on the desk's workspace", func() bool { return shown(second, other) == "2" })
+	other.Press("alt+1")
+	settle("workspace 1 on the second monitor, 2 kept on the first", func() bool {
+		return shown(second, other) == "1" && shown(f.screen, f.driver) == "2" && current() == "1"
+	})
+	if strings.Contains(f.driver.Lines()[0], "sized by another screen") {
+		t.Fatal("the first monitor says its windows are sized by the other, which shows other windows")
+	}
+	f.driver.Type("x") // the first monitor used again
+	settle("its workspace the desk's current one, the second keeping 1", func() bool {
+		return current() == "2" && shown(f.screen, f.driver) == "2" && shown(second, other) == "1"
+	})
+	other.Press("alt+2") // the same workspace on both
+	settle("2 on both", func() bool { return shown(second, other) == "2" && shown(f.screen, f.driver) == "2" })
+}
+
 // TestClipboard: a program's copy (OSC 52) reaches the workspace's
 // clipboard, which goes on to the terminal the workspace is in.
 func TestClipboard(t *testing.T) {
@@ -687,6 +757,37 @@ func TestActivityMark(t *testing.T) {
 	f.wait("looked at", func() bool { return !strings.Contains(f.driver.Lines()[0], "#") })
 	f.terminald.Report("t2", func(s *termapi.Session) { s.Bell = time.Now() })
 	f.wait("a bell", func() bool { return strings.Contains(f.driver.Lines()[0], "!sh") })
+}
+
+// TestOverview: Alt+0 shows every workspace's windows as tiles with their
+// text; Enter goes to the one chosen; Alt+N shows workspace N (B10).
+func TestOverview(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	first := f.workspace().Windows[0]
+	f.driver.Press("shift+f2")
+	f.wait("a second workspace", func() bool { return len(f.screen.state.Workspaces) == 2 && f.screen.current().Name == "2" })
+	f.driver.Press("f2")
+	f.wait("its window", func() bool { return len(f.workspace().Windows) == 1 })
+	f.driver.Press("alt+0")
+	f.wait("the overview", f.has("1 · sh"))
+	f.wait("both tiles", f.has("2 · sh"))
+	f.wait("the hint", f.has("Enter goes to the window"))
+	f.driver.Press("left")
+	f.driver.Press("enter")
+	f.wait("the first window, on workspace 1", func() bool {
+		return f.screen.current().Name == "1" && f.workspace().Focus == first.ID && !f.screen.overview
+	})
+	f.driver.Press("alt+2")
+	f.wait("workspace 2", func() bool { return f.screen.current().Name == "2" })
+	f.driver.Press("alt+1")
+	f.wait("workspace 1", func() bool { return f.screen.current().Name == "1" })
+	f.driver.Press("alt+7")
+	f.wait("told", f.has("No workspace 7"))
+	f.driver.Press("alt+0")
+	f.wait("the overview again", f.has("Enter goes to the window"))
+	f.driver.Press("escape")
+	f.wait("gone", func() bool { return !f.screen.overview && !f.has("Enter goes to the window")() })
 }
 
 // TestFKeys: a window given the F-keys gets F2 (no new window), until
@@ -971,6 +1072,71 @@ func TestPlumb(t *testing.T) {
 		windows := f.workspace().Windows
 		return len(windows) == 3 && slices.Equal(windows[2].Command, []string{"viewer", filepath.Join(home, "shot.png")})
 	})
+}
+
+// TestRightClick: a right click on a word in a window opens it, as Open
+// from the screen does (G2).
+func TestRightClick(t *testing.T) {
+	home := t.TempDir()
+	homeDir = func() (string, error) { return home, nil }
+	t.Cleanup(func() { homeDir = os.UserHomeDir })
+	os.WriteFile(filepath.Join(home, "main.go"), nil, 0o600)
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.driver.Type("see (main.go:7), then")
+	f.wait("on the screen", f.has("main.go:7"))
+	x, y := -1, -1
+	for row, line := range f.driver.Lines() {
+		if i := strings.Index(line, "main.go:7"); i >= 0 && row > 0 {
+			x, y = len([]rune(line[:i]))+3, row
+		}
+	}
+	f.driver.Feed(input.Mouse{Column: x, Row: y, Button: input.MouseRight, Action: input.MousePress},
+		input.Mouse{Column: x, Row: y, Button: input.MouseRight, Action: input.MouseRelease})
+	f.wait("opened in the editor", func() bool {
+		windows := f.workspace().Windows
+		return len(windows) == 2 && slices.Contains(windows[1].Command, "+7") &&
+			slices.Contains(windows[1].Command, filepath.Join(home, "main.go"))
+	})
+	for _, c := range []struct {
+		line   string
+		column int
+		want   string
+	}{{"see (main.go:7), then", 6, "main.go:7"}, {"a  b", 2, ""}, {"'https://x.org/a.'", 5, "https://x.org/a"}, {"中文 x", 2, "中文"}, {"ab", 9, ""}} {
+		if got := wordAt(c.line, c.column); got != c.want {
+			t.Errorf("wordAt(%q, %d) = %q, want %q", c.line, c.column, got, c.want)
+		}
+	}
+}
+
+// TestTagLine: a window's tag line is on its border; a click on a command
+// word runs it on that window, another word is typed in it as a command
+// line; the tag line is edited, and turned off in the settings (G3).
+func TestTagLine(t *testing.T) {
+	f := start(t)
+	f.wait("a first window", f.has("session t1"))
+	f.wait("the tag line", f.has("[Zoom] [Float] [Close]"))
+	click := func(word string) {
+		for row, line := range f.driver.Lines() {
+			if i := strings.Index(line, "["+word+"]"); i >= 0 && row > 0 {
+				f.driver.Click(len([]rune(line[:i]))+1, row)
+				return
+			}
+		}
+		t.Fatalf("no [%s] on the screen", word)
+	}
+	click("Zoom")
+	f.wait("zoomed", func() bool { return f.workspace().Zoomed })
+	window := f.workspace().Windows[0]
+	f.desk.SetTag(context.Background(), wsapi.Tagging{Window: window.ID, Tag: "make Close"})
+	f.wait("its own tag line", f.has("[make] [Close]"))
+	click("make")
+	f.wait("typed as a command line", func() bool { return strings.Contains(f.terminald.Written("t1"), "make\r") })
+	f.terminald.SetBusy("t1", true)
+	click("make")
+	f.wait("not typed while a program runs", f.has("make is not typed"))
+	f.driver.App.Do(func() { f.screen.setSettings(func(s *wsapi.Settings) { s.HideTags = true }) })
+	f.wait("tag lines off", func() bool { return !f.has("[Close]")() })
 }
 
 // TestSpark: percents as bars, unknown ones blank; the Load tile from the

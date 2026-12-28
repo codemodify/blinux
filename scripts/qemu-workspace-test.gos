@@ -1107,6 +1107,35 @@ func (t *test) run() error {
 		}
 	}
 
+	note("the overview (Alt+0): every workspace's windows as tiles; Alt+N shows workspace N")
+	if err := t.keys("alt+0"); err != nil {
+		return err
+	}
+	if err := t.shows("the overview", "Enter goes to the window", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.shot("overview"); err != nil {
+		return err
+	}
+	if err := t.keys("esc"); err != nil {
+		return err
+	}
+	if err := t.hides("the overview gone", "Enter goes to the window", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("alt+1"); err != nil {
+		return err
+	}
+	if err := t.shows("workspace 1 shown", "[1]", 10*time.Second); err != nil {
+		return err
+	}
+	if err := t.keys("alt+3"); err != nil { // the project's, shown before
+		return err
+	}
+	if err := t.shows("the project's workspace shown again", "[demo]", 10*time.Second); err != nil {
+		return err
+	}
+
 	note("the project's desk saved as a layout of the user's, and opened again")
 	if err := t.command("save the layout"); err != nil {
 		return err

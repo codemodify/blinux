@@ -38,8 +38,8 @@ func (thisRef *Screen) toggleHome() {
 
 // leaveHome shows the windows again, as a window is opened or focused.
 func (thisRef *Screen) leaveHome() {
-	if thisRef.home {
-		thisRef.home = false
+	if thisRef.home || thisRef.overview {
+		thisRef.home, thisRef.overview = false, false
 		thisRef.sync()
 	}
 }
@@ -67,7 +67,7 @@ func (thisRef *Screen) homeTiles() []homeTile {
 	var spaces []string
 	for _, workspace := range thisRef.state.Workspaces {
 		mark := "  "
-		if workspace.ID == thisRef.state.Current {
+		if workspace.ID == thisRef.shownID() {
 			mark = "▸ "
 		}
 		count := fmt.Sprintf("%d windows", len(workspace.Windows))

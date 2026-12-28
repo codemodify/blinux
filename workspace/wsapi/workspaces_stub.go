@@ -44,6 +44,7 @@ func init() {
 		protocol.Method{Name: "RenameWorkspace", Func: Workspaces.RenameWorkspace},
 		protocol.Method{Name: "SaveLayout", Func: Workspaces.SaveLayout},
 		protocol.Method{Name: "SetSettings", Func: Workspaces.SetSettings},
+		protocol.Method{Name: "SetTag", Func: Workspaces.SetTag},
 		protocol.Method{Name: "Show", Func: Workspaces.Show},
 		protocol.Method{Name: "Watch", Func: Workspaces.Watch},
 	)
@@ -101,6 +102,10 @@ func (thisRef workspacesStub) Minimise(ctx context.Context, in Minimise) error {
 
 func (thisRef workspacesStub) Watch(ctx context.Context, in Watching) error {
 	return thisRef.caller.Invoke(ctx, workspacesAPI+".Watch", in, nil)
+}
+
+func (thisRef workspacesStub) SetTag(ctx context.Context, in Tagging) error {
+	return thisRef.caller.Invoke(ctx, workspacesAPI+".SetTag", in, nil)
 }
 
 func (thisRef workspacesStub) Move(ctx context.Context, in Move) error {

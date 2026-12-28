@@ -53,6 +53,11 @@ type Options struct {
 	// Config is the workspace's configuration folder: its colours' file
 	// (followed), the start at login; "": none (tests).
 	Config string
+	// OwnWorkspace makes the screen show a workspace of its own while
+	// another screen is the one used: one of several monitors of the
+	// graphics card's console (E3). Off, every screen shows the desk's
+	// current workspace, as tmux's clients of a session do.
+	OwnWorkspace bool
 	// CheckPassword checks the password typed at the lock: said is what
 	// the check had to say. nil: the workspace does not lock.
 	CheckPassword func(password []byte) (said string, err error)
@@ -99,9 +104,15 @@ type Screen struct {
 	actions              []string // the commands of the focused window's actions
 	home                 bool     // the home screen is shown in place of the windows
 	homeSelected         int      // the home screen's tile chosen
+	overview             bool     // every window as a tile, in place of the desk (Alt+0)
+	afterFocus           *pendingCommand // a tag line's command waiting for its window's focus
+	overviewSelected     int      // the overview's tile chosen
 	connected, terminald bool
 	id                   string                   // this screen's, to the daemon
 	active               atomic.Bool              // this screen sizes the windows (isActive), for sizing
+	own                  string                   // the workspace it shows (OwnWorkspace)
+	pushing              string                   // its workspace told to the daemon, not there yet (OwnWorkspace)
+	calls                chan func()              // the calls to the daemon, in order (OwnWorkspace)
 	activating           bool                     // Activate asked, its state not come yet
 	lockPage             *lockPage                // the lock shown; nil when not locked
 	relock               bool                     // the daemon's connection went while locked
@@ -169,6 +180,16 @@ var commands = []command{
 	{"ws.layout.save", "Save the layout…", "", (*Screen).saveLayout},
 	{"ws.layout.open", "Open a saved layout…", "", (*Screen).pickLayout},
 	{"ws.home", "Home", "", (*Screen).toggleHome},
+	{"ws.overview", "Overview of every window", "alt+0", (*Screen).toggleOverview},
+	{"ws.desk.1", "Workspace 1", "alt+1", func(s *Screen) { s.showWorkspace(1) }},
+	{"ws.desk.2", "Workspace 2", "alt+2", func(s *Screen) { s.showWorkspace(2) }},
+	{"ws.desk.3", "Workspace 3", "alt+3", func(s *Screen) { s.showWorkspace(3) }},
+	{"ws.desk.4", "Workspace 4", "alt+4", func(s *Screen) { s.showWorkspace(4) }},
+	{"ws.desk.5", "Workspace 5", "alt+5", func(s *Screen) { s.showWorkspace(5) }},
+	{"ws.desk.6", "Workspace 6", "alt+6", func(s *Screen) { s.showWorkspace(6) }},
+	{"ws.desk.7", "Workspace 7", "alt+7", func(s *Screen) { s.showWorkspace(7) }},
+	{"ws.desk.8", "Workspace 8", "alt+8", func(s *Screen) { s.showWorkspace(8) }},
+	{"ws.desk.9", "Workspace 9", "alt+9", func(s *Screen) { s.showWorkspace(9) }},
 	{"ws.settings", "Settings…", "", (*Screen).showSettings},
 	{"ws.lock", "Lock", "", (*Screen).lockDesk},
 	{"ws.goto", "Go to…", "", (*Screen).gotoAnything},
@@ -178,6 +199,7 @@ var commands = []command{
 	{"ws.pick", "Pick from the screen…", "", (*Screen).pickFromScreen},
 	{"ws.rail", "Side rail", "", (*Screen).toggleRail},
 	{"ws.watch", "Watch the window for activity or silence…", "", (*Screen).watchWindow},
+	{"ws.tag", "Edit the window's tag line…", "", (*Screen).editTag},
 	{"ws.plumb", "Open from the screen…", "", (*Screen).openFromScreen},
 	{"ws.record", "Record the window (again: stop)…", "", (*Screen).toggleRecording},
 	{"ws.play", "Play a recording…", "", (*Screen).playRecording},
@@ -234,6 +256,9 @@ func New(app *ui.App, options Options) *Screen {
 	thisRef := &Screen{app: app, options: options, online: attach.NewOnline(), sessions: map[string]termapi.Session{}, fkeys: map[string]bool{},
 		panes: map[string]*pane{}, swallow: map[input.Key]bool{}, id: newScreenID()}
 	thisRef.active.Store(true)
+	if options.OwnWorkspace {
+		thisRef.startCalls()
+	}
 	// The program's keys stay the program's: Ctrl+C, Tab, Ctrl+L, Ctrl+Z
 	// are no commands of the workspace. Tab and Shift+Tab still move
 	// between a dialog's fields and buttons: only a window's program does
@@ -325,7 +350,7 @@ func (thisRef *Screen) buildMenus() {
 	}
 	separator := widgets.MenuItem{Separator: true}
 	thisRef.menus.AddMenu("&Workspace", []widgets.MenuItem{
-		item("&Home", "ws.home"), separator,
+		item("&Home", "ws.home"), item("O&verview of every window", "ws.overview"), separator,
 		item("&Open a project…", "ws.project"), item("&Save the layout…", "ws.layout.save"),
 		item("Open a saved l&ayout…", "ws.layout.open"), separator,
 		item("&New workspace", "ws.desk.new"), item("&Rename the workspace…", "ws.desk.rename"),
@@ -339,7 +364,7 @@ func (thisRef *Screen) buildMenus() {
 		item("Fin&d…", "ws.find"), item("&Type into every window", "ws.together"),
 		item("Paste a cop&y…", "ws.clips"), item("Pick from t&he screen…", "ws.pick"), item("Open from the screen…", "ws.plumb"), item("Comp&ose…", "ws.compose"), item("Sa&ve the text…", "ws.savetext"),
 		item("Record th&e window…", "ws.record"), item("P&lay a recording…", "ws.play"),
-		item("Give the F-&keys to the window", "ws.fkeys"), item("Watch for activity or silence…", "ws.watch"), separator,
+		item("Give the F-&keys to the window", "ws.fkeys"), item("Watch for activity or silence…", "ws.watch"), item("Edit the tag line…", "ws.tag"), separator,
 		item("&Float or tile", "ws.float"), item("&Move and size", "ws.place"), item("&Zoom", "ws.zoom"),
 		item("M&inimise", "ws.minimise"), separator,
 		item("&Previous window", "ws.prev"), item("Ne&xt window", "ws.next"),
@@ -422,6 +447,7 @@ func (thisRef *Screen) SetState(state wsapi.State) {
 	first := !thisRef.haveState
 	thisRef.state = state
 	thisRef.haveState = true
+	thisRef.followOwn()
 	thisRef.followActive()
 	if first {
 		thisRef.activate() // a screen started is the one being looked at
@@ -436,6 +462,7 @@ func (thisRef *Screen) SetState(state wsapi.State) {
 	thisRef.openFirst()
 	thisRef.sync()
 	thisRef.syncActions()
+	thisRef.runAfterFocus()
 }
 
 // openFirst opens a shell on a first start, once the desk and terminald
@@ -455,7 +482,7 @@ func (thisRef *Screen) openFirst() {
 
 // current returns the workspace shown.
 func (thisRef *Screen) current() wsapi.Workspace {
-	workspace, _ := thisRef.state.Workspace(thisRef.state.Current)
+	workspace, _ := thisRef.state.Workspace(thisRef.shownID())
 	return workspace
 }
 
@@ -508,13 +535,13 @@ func (thisRef *Screen) sync() {
 	}
 	workspace := thisRef.current()
 	placed := layout.Desk(workspace, 1000, 1000) // the order; Arrange places them
-	if thisRef.home {
+	if thisRef.home || thisRef.overview {
 		placed = nil
 	}
 	views := make([]ui.Widget, 0, len(placed))
 	for _, each := range placed {
 		p := thisRef.paneFor(each.Window)
-		p.view.SetBorder(true, thisRef.title(each.Window))
+		p.view.SetBorder(true, thisRef.title(each.Window)+thisRef.tagText(each.Window))
 		views = append(views, p.view)
 	}
 	if !slices.Equal(views, thisRef.desk.Children()) {
@@ -525,7 +552,7 @@ func (thisRef *Screen) sync() {
 	thisRef.bar.Invalidate()
 	thisRef.followTogether(workspace)
 	if thisRef.dialog == nil && thisRef.overlay == nil {
-		if window, ok := thisRef.focused(); ok && !window.Minimised && !thisRef.home {
+		if window, ok := thisRef.focused(); ok && !window.Minimised && !thisRef.home && !thisRef.overview {
 			p := thisRef.panes[window.Session]
 			if !p.view.HasFocus() {
 				p.view.Focus()
@@ -619,18 +646,27 @@ func (thisRef *Screen) filter(key ui.Key) bool {
 // call runs a call to the daemon off the UI goroutine; a failure is told
 // as a toast.
 func (thisRef *Screen) call(work func(ctx context.Context) error) {
-	go func() {
+	run := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
+		if err := thisRef.beforeCall(ctx); err != nil {
+			thisRef.options.Logf("%v", err)
+		}
 		if err := work(ctx); err != nil {
 			thisRef.options.Logf("%v", err)
 			thisRef.app.Do(func() { widgets.Notify(thisRef.app, err.Error(), widgets.Failure) })
 		}
-	}()
+	}
+	if thisRef.calls != nil {
+		thisRef.calls <- run
+		return
+	}
+	go run()
 }
 
 func (thisRef *Screen) focus(id string) {
 	thisRef.leaveHome()
+	thisRef.ownFor(id)
 	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.Focus(ctx, id) })
 }
 
@@ -690,12 +726,12 @@ func (thisRef *Screen) step(by int) {
 
 func (thisRef *Screen) stepWorkspace(by int) {
 	workspaces := thisRef.state.Workspaces
-	at := slices.IndexFunc(workspaces, func(w wsapi.Workspace) bool { return w.ID == thisRef.state.Current })
+	at := slices.IndexFunc(workspaces, func(w wsapi.Workspace) bool { return w.ID == thisRef.shownID() })
 	if len(workspaces) < 2 || at < 0 {
 		return
 	}
 	id := workspaces[(at+by+len(workspaces))%len(workspaces)].ID
-	thisRef.call(func(ctx context.Context) error { return thisRef.options.Workspaces.Show(ctx, id) })
+	thisRef.showOn(id)
 }
 
 // shift moves the focused window back or forward in its workspace's order.
@@ -718,7 +754,7 @@ func (thisRef *Screen) shift(by int) {
 func (thisRef *Screen) sendNext() {
 	window, ok := thisRef.focused()
 	workspaces := thisRef.state.Workspaces
-	at := slices.IndexFunc(workspaces, func(w wsapi.Workspace) bool { return w.ID == thisRef.state.Current })
+	at := slices.IndexFunc(workspaces, func(w wsapi.Workspace) bool { return w.ID == thisRef.shownID() })
 	if !ok || len(workspaces) < 2 {
 		widgets.Notify(thisRef.app, "There is no other workspace: Shift+F2 adds one.", widgets.Info)
 		return
@@ -753,7 +789,7 @@ func (thisRef *Screen) toggleZoom() {
 // is told after, and its desk is the one kept.
 func (thisRef *Screen) arrangeLocally(change func(*wsapi.Workspace)) wsapi.Workspace {
 	for i := range thisRef.state.Workspaces {
-		if workspace := &thisRef.state.Workspaces[i]; workspace.ID == thisRef.state.Current {
+		if workspace := &thisRef.state.Workspaces[i]; workspace.ID == thisRef.shownID() {
 			change(workspace)
 			thisRef.sync()
 			return *workspace
@@ -795,12 +831,12 @@ func (thisRef *Screen) scratch() {
 			}
 			id := window.ID
 			switch {
-			case workspace.ID == thisRef.state.Current && workspace.Focus == id && !window.Minimised:
+			case workspace.ID == thisRef.shownID() && workspace.Focus == id && !window.Minimised:
 				thisRef.call(func(ctx context.Context) error {
 					return thisRef.options.Workspaces.Minimise(ctx, wsapi.Minimise{Window: id, Minimised: true})
 				})
-			case workspace.ID != thisRef.state.Current:
-				current := thisRef.state.Current
+			case workspace.ID != thisRef.shownID():
+				current := thisRef.shownID()
 				thisRef.call(func(ctx context.Context) error {
 					if err := thisRef.options.Workspaces.Move(ctx, wsapi.Move{Window: id, Workspace: current, Index: -1}); err != nil {
 						return err

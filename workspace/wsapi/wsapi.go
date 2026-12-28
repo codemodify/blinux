@@ -25,7 +25,7 @@ import (
 //go:generate go run goframework.io/app-plugin/stub Workspaces
 
 // Version is the API's version.
-const Version = "1.10.0"
+const Version = "1.11.0"
 
 // Name is the application's name, which its folders are named after
 // (vfs-source-disk's UserPlaces).
@@ -134,6 +134,20 @@ type Window struct {
 	// watched for, or a bell. Looking at it (its workspace shown, it
 	// focused) takes the mark away.
 	Mark Mark `json:"mark,omitempty"`
+	// Tag is its tag line, words on its top border that a click runs (as
+	// acme's): a command of the workspace's for the window (Zoom, Close,
+	// Find…), else the word typed in the window as a command line. "":
+	// DefaultTag.
+	Tag string `json:"tag,omitempty"`
+}
+
+// DefaultTag is a window's tag line until it is given its own.
+const DefaultTag = "Zoom Float Close"
+
+// Tagging gives a window its tag line; "": DefaultTag again.
+type Tagging struct {
+	Window string `json:"window"`
+	Tag    string `json:"tag,omitempty"`
 }
 
 // Watch is what a window is watched for, besides the bell, which always
@@ -236,6 +250,8 @@ type Settings struct {
 	// ShowRail shows the side rail: the workspaces, their windows, the
 	// git branch, the projects.
 	ShowRail bool `json:"showRail,omitempty"`
+	// HideTags leaves the windows' tag lines off their borders.
+	HideTags bool `json:"hideTags,omitempty"`
 }
 
 // Workspace returns the workspace with this ID.
@@ -399,6 +415,8 @@ type Workspaces interface {
 	Minimise(ctx context.Context, request Minimise) error
 	// Watch watches a window for activity or for silence, or for neither.
 	Watch(ctx context.Context, request Watching) error
+	// SetTag gives a window its tag line.
+	SetTag(ctx context.Context, request Tagging) error
 	// Move reorders a window, or sends it to another workspace.
 	Move(ctx context.Context, request Move) error
 	// Arrange sets a workspace's layout and zoom.

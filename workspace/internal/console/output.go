@@ -36,30 +36,58 @@ func (thisRef rect) empty() bool { return thisRef.x1 <= thisRef.x0 || thisRef.y1
 // NewOutput shows pictures on screen, of card; active tells whether the
 // session is in front now.
 func NewOutput(card *kms.Card, screen *kms.Screen, active bool) (*Output, error) {
-	o := &Output{card: card, screen: screen, active: active, flipped: make(chan struct{}, 4), Broken: make(chan error, 1)}
-	width, height := o.Size()
-	for i := range o.pictures {
-		picture, err := card.NewPicture(width, height)
-		if err != nil {
-			o.Close()
-			return nil, err
+	outputs, err := NewOutputs(card, []*kms.Screen{screen}, active)
+	if err != nil {
+		return nil, err
+	}
+	return outputs[0], nil
+}
+
+// NewOutputs shows pictures on each of card's screens, an Output each: one
+// reader of the card's flips tells each output its own.
+func NewOutputs(card *kms.Card, screens []*kms.Screen, active bool) ([]*Output, error) {
+	var outputs []*Output
+	for _, screen := range screens {
+		o := &Output{card: card, screen: screen, active: active, flipped: make(chan struct{}, 4), Broken: make(chan error, 1)}
+		outputs = append(outputs, o)
+		width, height := o.Size()
+		for i := range o.pictures {
+			picture, err := card.NewPicture(width, height)
+			if err != nil {
+				for _, each := range outputs {
+					each.Close()
+				}
+				return nil, err
+			}
+			o.pictures[i] = picture
+			o.stale[i] = []rect{{0, 0, width, height}}
 		}
-		o.pictures[i] = picture
-		o.stale[i] = []rect{{0, 0, width, height}}
 	}
 	go func() {
 		for {
-			if _, err := card.Flips(); err != nil {
-				o.Broken <- err
+			flips, err := card.Flips()
+			if err != nil {
+				for _, o := range outputs {
+					select {
+					case o.Broken <- err:
+					default:
+					}
+				}
 				return
 			}
-			select {
-			case o.flipped <- struct{}{}:
-			default:
+			for _, flip := range flips {
+				for _, o := range outputs {
+					if flip.Is(o.screen) {
+						select {
+						case o.flipped <- struct{}{}:
+						default:
+						}
+					}
+				}
 			}
 		}
 	}()
-	return o, nil
+	return outputs, nil
 }
 
 // Size is the screen's, in pixels.

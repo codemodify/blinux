@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -482,6 +483,24 @@ func (thisRef *Model) Watch(_ context.Context, request wsapi.Watching) error {
 	if session, ok := thisRef.sessions[window.Session]; ok && request.Watch == wsapi.Silence && !session.Writing {
 		thisRef.hushed(window.ID, true)
 	}
+	thisRef.changed()
+	return nil
+}
+
+// SetTag gives a window its tag line; one that is DefaultTag is kept as
+// "", to follow the default.
+func (thisRef *Model) SetTag(_ context.Context, request wsapi.Tagging) error {
+	tag := strings.Join(strings.Fields(request.Tag), " ")
+	if tag == wsapi.DefaultTag {
+		tag = ""
+	}
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	window, _, _, err := thisRef.window(request.Window)
+	if err != nil {
+		return err
+	}
+	window.Tag = tag
 	thisRef.changed()
 	return nil
 }

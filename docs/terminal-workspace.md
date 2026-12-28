@@ -523,15 +523,38 @@ would notice them (the owner, 2026-12-27: "once 4 is done go ahead with 5").
   user's sessions as tabs. Typing in a tab types in the window, a tab
   renamed renames the window, a tab closed closes it. Checked in the VM
   test: a tab renamed in terminal-tui is named so on the workspace's rail.
-- **Left of the picks, and why** (2026-12-27): B10 overview and number keys
-  (the F-keys-only rule); B11 a desk larger than the screen and B15 a
-  workspace inside a window (a window running `ssh host
-  terminal-workspace-environment` already does the remote case); E3 several
-  monitors (a multi-head VM first); G2 click to act and G3 a tag line (the
-  plumber covers the keyboard way; a mouse way would fight programs that
-  take the mouse); G5 windows as files; J1/J3/J6 several machines and our
-  own protocol; K3 replaying what was done is a shell script of `--do` lines,
-  not a tape format of its own.
+- **Overview and number keys (B10).** Alt+0 shows every workspace's
+  windows as tiles, their last lines live, their marks and workspaces on
+  their titles; arrows choose, Enter or a click goes there, Escape goes
+  back. Alt+1 to Alt+9 show the workspaces by their place. The owner's
+  exception to F-keys only (2026-12-27); a program that needs Alt+digits
+  gets them with Give the F-keys to the window.
+- **A right click opens what is under it (G2).** The word there (a link, a
+  path, file:line) goes to the plumber, as Open from the screen. Where the
+  program has taken the mouse (vim, htop) the click is the program's;
+  Shift+right click is the workspace's (terminalview's rule).
+- **Tag lines (G3).** Each window's top border carries words, `[Zoom]
+  [Float] [Close]` by default, acme's tag: a click on a word of the
+  workspace's (Zoom, Float, Close, Minimise, Find, Rename, Record, Save,
+  Pick, Open, Watch, Compose) runs it on that window; any other word is
+  typed in the window as a command line (`[make]`, `[go test]`), unless a
+  program runs there. Window ▸ Edit the tag line…; Settings ▸ Windows turns
+  them off. The border is the workspace's, so a program's own mouse use is
+  never in the way.
+- **Several monitors (E3).** terminal-workspace-console shows a screen of
+  the desk on each monitor of the card, side by side for the pointer. Each
+  monitor shows its own workspace: the one used last is the desk's current
+  one (it sizes the windows, follows `--do`); the others keep theirs. The
+  keys go to the monitor clicked last; Alt+Tab gives them to the next one
+  (the pointer moves there to tell which). Monitors plugged in later wait
+  for the next start. Checked in a VM with a card of two outputs
+  (scripts/qemu-workspace-monitors-test.gos).
+- **Left of the picks, and why** (2026-12-27): B11 a desk larger than the
+  screen and B15 a workspace inside a window (a window running `ssh host
+  terminal-workspace-environment` already does the remote case); G5
+  windows as files; J1/J3/J6 several machines and our own protocol; K3
+  replaying what was done is a shell script of `--do` lines, not a tape
+  format of its own.
 
 ## What it needs from goframework (expected)
 - find in the scrollback (R928, already asked for);

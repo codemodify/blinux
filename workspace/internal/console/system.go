@@ -12,24 +12,33 @@ import (
 // Name is the window system's name, for desktop-ui's Options.Backend.
 const Name = "console"
 
-// System is the console's window system, for platform.Register: its first
-// window fills the screen and is shown on it; a window opened after it
-// (a menu, a tooltip) is drawn nowhere.
+// System is the console's window system, for platform.Register: each
+// window opened fills a screen, the first window the first output's, the
+// next the next's; a window opened past them (a menu, a tooltip) is drawn
+// nowhere.
 type System struct {
-	output *Output
-	shown  *Surface
+	outputs []*Output
+	shown   []*Surface
 }
 
-// NewSystem is the window system of output.
-func NewSystem(output *Output) *System { return &System{output: output} }
+// NewSystem is the window system of outputs, a screen each.
+func NewSystem(outputs ...*Output) *System { return &System{outputs: outputs} }
 
 func (thisRef *System) Name() string              { return Name }
 func (thisRef *System) Order() int                { return 1000 } // never chosen by itself
 func (thisRef *System) Auto() bool                { return false }
 func (thisRef *System) Backend() platform.Backend { return backend{thisRef} }
 
-// Window is the surface on the screen, nil before it is made.
-func (thisRef *System) Window() *Surface { return thisRef.shown }
+// Window is the surface on the first screen, nil before it is made.
+func (thisRef *System) Window() *Surface {
+	if len(thisRef.shown) == 0 {
+		return nil
+	}
+	return thisRef.shown[0]
+}
+
+// Windows are the surfaces on the screens, in the outputs' order.
+func (thisRef *System) Windows() []*Surface { return thisRef.shown }
 
 type backend struct{ system *System }
 
@@ -37,14 +46,16 @@ func (thisRef backend) Name() string               { return Name }
 func (thisRef backend) Caps() platform.BackendCaps { return 0 } // no desktop, nothing placed
 
 func (thisRef backend) NewSurface(options platform.WindowOptions) (platform.Surface, error) {
-	if thisRef.system.shown != nil || options.Popup {
+	system := thisRef.system
+	if len(system.shown) >= len(system.outputs) || options.Popup {
 		return platform.NewOffscreen(options), nil
 	}
-	width, height := thisRef.system.output.Size()
+	output := system.outputs[len(system.shown)]
+	width, height := output.Size()
 	options.Width, options.Height, options.Scale = width, height, 1
 	options.Decorations = platform.DecorationsNone
-	surface := &Surface{Offscreen: platform.NewOffscreen(options), output: thisRef.system.output, wake: make(chan struct{}, 1)}
-	thisRef.system.shown = surface
+	surface := &Surface{Offscreen: platform.NewOffscreen(options), output: output, wake: make(chan struct{}, 1)}
+	system.shown = append(system.shown, surface)
 	return surface, nil
 }
 

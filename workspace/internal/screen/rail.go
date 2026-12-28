@@ -49,12 +49,12 @@ func (thisRef *rail) build(theme *ui.Theme) []railLine {
 		id := workspace.ID
 		style := theme.Text
 		mark := "  "
-		if id == s.state.Current {
+		if id == s.shownID() {
 			style, mark = theme.ControlFocused, "▸ "
 		}
 		lines = append(lines, railLine{text: mark + workspace.Name, style: style, click: func() {
 			s.leaveHome()
-			s.call(func(ctx context.Context) error { return s.options.Workspaces.Show(ctx, id) })
+			s.showOn(id)
 		}})
 		for _, window := range workspace.Windows {
 			window := window
@@ -67,7 +67,7 @@ func (thisRef *rail) build(theme *ui.Theme) []railLine {
 				text = "   " + mark + strings.TrimPrefix(text, "    ")
 				style = markStyle
 			}
-			if window.ID == workspace.Focus && id == s.state.Current {
+			if window.ID == workspace.Focus && id == s.shownID() {
 				style = theme.SelectionFocused
 			}
 			lines = append(lines, railLine{text: text, style: style, click: func() { s.leaveHome(); s.focus(window.ID) }})

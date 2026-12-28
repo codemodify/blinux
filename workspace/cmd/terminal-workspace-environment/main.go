@@ -165,7 +165,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	s = screen.New(app, withLock(screen.Options{Sessions: terminald.API, Status: systemConfig, Config: places.Config, State: places.State}))
+	s = screen.New(app, withLock(screen.Options{Sessions: terminald.API, Status: systemConfig, Config: places.Config, State: places.State,
+		OwnWorkspace: os.Getenv("TERMINAL_WORKSPACE_MONITOR") != ""}))
 	daemon, err := wslink.Start(wslink.Options{Name: wsapi.Name, Version: Version,
 		State:     func(state wsapi.State) { app.Do(func() { s.SetState(state) }) },
 		Connected: func(up bool) { app.Do(func() { s.SetConnected(up) }) },

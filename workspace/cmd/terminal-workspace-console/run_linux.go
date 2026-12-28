@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/codemodify/blinux/display/kms"
@@ -65,38 +66,63 @@ func run(command []string) error {
 	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, tty.Fd(), kdSetKeyboardMode, keyboardUnicode); errno != 0 {
 		return fmt.Errorf("read the console's keys: %w", errno)
 	}
-	card, screen, major, minor, active, err := openCard(place)
+	card, screens, major, minor, active, err := openCard(place)
 	if err != nil {
 		return err
 	}
-	output, err := console.NewOutput(card, screen, active)
+	outputs, err := console.NewOutputs(card, screens, active)
 	if err != nil {
 		return err
 	}
-	defer output.Close()
-	system := console.NewSystem(output)
+	defer func() {
+		for _, output := range outputs {
+			output.Close()
+		}
+	}()
+	system := console.NewSystem(outputs...)
 	platform.Register(system)
-
 	app := ui.New(ui.Options{Backend: console.Name, Scale: 1, Look: style.DarkLook(), DisableLookWatch: true})
-	width, height := output.Size()
-	window, err := app.NewWindow(platform.WindowOptions{Title: name, Width: width, Height: height})
-	if err != nil {
-		return err
-	}
-	surface := system.Window()
-	if surface == nil {
-		return errors.New("the window is not on the screen")
-	}
 
-	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Env = append(terminalview.Env(os.Environ()), "TERMINAL_WORKSPACE_CONSOLE=1")
-	program, err := pty.Start(cmd, pty.Size{Columns: 80, Rows: 24})
-	if err != nil {
-		return err
+	// A monitor each screen: its window, and a screen of the workspace in
+	// it. With several, each is told its place (TERMINAL_WORKSPACE_MONITOR):
+	// it shows a workspace of its own (E3).
+	ended := make(chan struct{})
+	var once sync.Once
+	var monitors []*monitor
+	defer func() {
+		for _, m := range monitors {
+			m.program.Kill()
+		}
+	}()
+	left := 0
+	for i, output := range outputs {
+		width, height := output.Size()
+		window, err := app.NewWindow(platform.WindowOptions{Title: name, Width: width, Height: height})
+		if err != nil {
+			return err
+		}
+		surfaces := system.Windows()
+		if len(surfaces) <= i {
+			return errors.New("the window is not on the screen")
+		}
+		cmd := exec.Command(command[0], command[1:]...)
+		cmd.Env = append(terminalview.Env(os.Environ()), "TERMINAL_WORKSPACE_CONSOLE=1")
+		if len(outputs) > 1 {
+			cmd.Env = append(cmd.Env, fmt.Sprintf("TERMINAL_WORKSPACE_MONITOR=%d", i+1))
+		}
+		program, err := pty.Start(cmd, pty.Size{Columns: 80, Rows: 24})
+		if err != nil {
+			return err
+		}
+		view := terminalview.New(session{program})
+		view.SetFont("", fontSize(height, 0))
+		view.OnExit(func(int, error) { once.Do(func() { close(ended); app.Quit() }) })
+		window.SetContent(view)
+		window.RequestFocus(view)
+		monitors = append(monitors, &monitor{output: output, surface: surfaces[i], view: view, program: program,
+			left: left, width: width, height: height})
+		left += width
 	}
-	defer program.Close()
-	view := terminalview.New(session{program})
-	view.SetFont("", fontSize(height, 0))
 	// The text's size follows the workspace's settings (Console text).
 	if places, err := disk.UserPlaces(wsapi.Name); err == nil {
 		ctx, stop := context.WithCancel(context.Background())
@@ -106,22 +132,21 @@ func run(command []string) error {
 			app.Post(func() {
 				if settings.ConsoleTextSize != size {
 					size = settings.ConsoleTextSize
-					view.SetFont("", fontSize(height, size))
+					for _, m := range monitors {
+						m.view.SetFont("", fontSize(m.height, size))
+					}
 				}
 			})
 		}, func(string, ...any) {})
 	}
-	ended := make(chan struct{})
-	view.OnExit(func(int, error) { close(ended); app.Quit() })
-	window.SetContent(view)
-	window.RequestFocus(view)
 
 	state, err := terminal.MakeRaw(tty)
 	if err != nil {
 		return err
 	}
 	defer state.Restore()
-	go func() { // the keys, as the kernel's keymap gives them
+	pointer := &pointing{monitors: monitors}
+	go func() { // the keys, as the kernel's keymap gives them, to the monitor that has them
 		buffer := make([]byte, 4096)
 		for {
 			n, err := tty.Read(buffer)
@@ -129,11 +154,19 @@ func run(command []string) error {
 				return
 			}
 			typed := slices.Clone(buffer[:n])
-			app.Post(func() { output.Hide(); view.SendInput(console.Translate(typed)) })
+			app.Post(func() {
+				if len(monitors) > 1 && string(typed) == nextMonitor {
+					pointer.next()
+					return
+				}
+				for _, m := range monitors {
+					m.output.Hide()
+				}
+				monitors[pointer.keys].view.SendInput(console.Translate(typed))
+			})
 		}
 	}()
 
-	pointer := &pointing{output: output, surface: surface, width: width, height: height}
 	mice, err := mouse.Open(place)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, name+": no pointer:", err)
@@ -154,9 +187,13 @@ func run(command []string) error {
 				case event.Major == major && event.Minor == minor:
 					if event.File != nil {
 						event.File.Close() // the same open card as before
-						output.Resume()
+						for _, output := range outputs {
+							output.Resume()
+						}
 					} else {
-						output.Pause()
+						for _, output := range outputs {
+							output.Pause()
+						}
 					}
 				case mice != nil && mice.Has(event.Major, event.Minor):
 					mice.Lent(event.Major, event.Minor, event.File)
@@ -175,16 +212,29 @@ func run(command []string) error {
 	go func() {
 		select {
 		case <-stop:
-		case err := <-output.Broken:
+		case err := <-outputs[0].Broken:
 			fmt.Fprintln(os.Stderr, name+": the graphics card is gone:", err)
 		case <-ended:
 			return
 		}
 		app.Post(app.Quit)
 	}()
-	err = app.Run()
-	program.Kill()
-	return err
+	return app.Run()
+}
+
+// nextMonitor is Alt+Tab as the console's keymap sends it: the keys go to
+// the next monitor (with one monitor, to the program, as typed).
+const nextMonitor = "\x1b\t"
+
+// monitor is a screen of the card: its output, its window, the view of
+// the workspace's screen shown in it, and its place left to right.
+type monitor struct {
+	output        *console.Output
+	surface       *console.Surface
+	view          *terminalview.View
+	program       *pty.PTY
+	left          int // its first pixel, the monitors side by side
+	width, height int
 }
 
 // fontSize is the cells' size: the one chosen (Console text), else for a
@@ -197,9 +247,9 @@ func fontSize(height, chosen int) float32 {
 	return float32(max(16, height/45))
 }
 
-// openCard takes the graphics card with a screen connected, and that
-// screen.
-func openCard(place *seat.Seat) (*kms.Card, *kms.Screen, uint32, uint32, bool, error) {
+// openCard takes the graphics card with a screen connected, and its
+// screens.
+func openCard(place *seat.Seat) (*kms.Card, []*kms.Screen, uint32, uint32, bool, error) {
 	paths, _ := filepath.Glob("/dev/dri/card*")
 	reason := errors.New("this machine has no graphics card with a screen")
 	for _, path := range paths {
@@ -213,9 +263,10 @@ func openCard(place *seat.Seat) (*kms.Card, *kms.Screen, uint32, uint32, bool, e
 		if err == nil {
 			var screens []*kms.Screen
 			if screens, err = card.Screens(nil); err == nil && len(screens) > 0 {
-				screen := screens[0]
-				screen.Use(screen.Preferred)
-				return card, screen, major, minor, active, nil
+				for _, screen := range screens {
+					screen.Use(screen.Preferred)
+				}
+				return card, screens, major, minor, active, nil
 			}
 		}
 		if err != nil {
@@ -227,35 +278,77 @@ func openCard(place *seat.Seat) (*kms.Card, *kms.Screen, uint32, uint32, bool, e
 	return nil, nil, 0, 0, false, reason
 }
 
-// pointing turns the mice's reports into the pointer on the screen and the
-// window's mouse events.
+// pointing turns the mice's reports into the pointer on the monitors, side
+// by side, and their windows' mouse events; a click gives that monitor
+// the keys.
 type pointing struct {
-	output        *console.Output
-	surface       *console.Surface
-	width, height int
-	x, y          float64
+	monitors []*monitor
+	x, y     float64 // over all the monitors
+	keys     int     // the monitor the keys go to
+}
+
+// span is the monitors' width side by side, and the highest's height.
+func (thisRef *pointing) span() (width, height int) {
+	for _, m := range thisRef.monitors {
+		width, height = width+m.width, max(height, m.height)
+	}
+	return width, height
+}
+
+// at is the monitor at x, over all of them.
+func (thisRef *pointing) at(x int) int {
+	for i, m := range thisRef.monitors {
+		if x < m.left+m.width {
+			return i
+		}
+	}
+	return len(thisRef.monitors) - 1
 }
 
 func (thisRef *pointing) handle(event mouse.Event) {
+	width, height := thisRef.span()
 	if event.Absolute {
-		thisRef.x, thisRef.y = event.X*float64(thisRef.width-1), event.Y*float64(thisRef.height-1)
+		thisRef.x, thisRef.y = event.X*float64(width-1), event.Y*float64(height-1)
 	} else {
-		thisRef.x = min(max(thisRef.x+event.DX, 0), float64(thisRef.width-1))
-		thisRef.y = min(max(thisRef.y+event.DY, 0), float64(thisRef.height-1))
+		thisRef.x = min(max(thisRef.x+event.DX, 0), float64(width-1))
+		thisRef.y = min(max(thisRef.y+event.DY, 0), float64(height-1))
 	}
-	at := paint2d.Pt(float32(thisRef.x), float32(thisRef.y))
+	i := thisRef.at(int(thisRef.x))
+	m := thisRef.monitors[i]
+	x, y := int(thisRef.x)-m.left, min(int(thisRef.y), m.height-1)
+	at := paint2d.Pt(float32(x), float32(y))
 	switch {
 	case event.Button != 0:
 		kind := platform.EventMouseUp
 		if event.Pressed {
 			kind = platform.EventMouseDown
+			thisRef.keys = i
 		}
 		button := map[int]platform.MouseButton{1: platform.ButtonLeft, 2: platform.ButtonMiddle, 3: platform.ButtonRight}[event.Button]
-		thisRef.surface.Inject(platform.Event{Kind: kind, Pos: at, Button: button})
+		m.surface.Inject(platform.Event{Kind: kind, Pos: at, Button: button})
 	case event.Wheel != 0:
-		thisRef.surface.Inject(platform.Event{Kind: platform.EventScroll, Pos: at, Scroll: paint2d.Pt(0, float32(-event.Wheel))})
+		m.surface.Inject(platform.Event{Kind: platform.EventScroll, Pos: at, Scroll: paint2d.Pt(0, float32(-event.Wheel))})
 	default:
-		thisRef.surface.Inject(platform.Event{Kind: platform.EventMouseMove, Pos: at})
+		m.surface.Inject(platform.Event{Kind: platform.EventMouseMove, Pos: at})
 	}
-	thisRef.output.Point(int(thisRef.x), int(thisRef.y))
+	thisRef.show(i, x, y)
+}
+
+// show shows the pointer on monitor i at x, y, and on no other.
+func (thisRef *pointing) show(i, x, y int) {
+	for j, m := range thisRef.monitors {
+		if j != i {
+			m.output.Hide()
+		}
+	}
+	thisRef.monitors[i].output.Point(x, y)
+}
+
+// next gives the keys to the next monitor, the pointer put in its middle
+// to tell which.
+func (thisRef *pointing) next() {
+	thisRef.keys = (thisRef.keys + 1) % len(thisRef.monitors)
+	m := thisRef.monitors[thisRef.keys]
+	thisRef.x, thisRef.y = float64(m.left+m.width/2), float64(m.height/2)
+	thisRef.show(thisRef.keys, m.width/2, m.height/2)
 }

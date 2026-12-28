@@ -1,7 +1,6 @@
 package screen
 
 import (
-	"context"
 	"strings"
 	"time"
 
@@ -68,7 +67,10 @@ func (thisRef *desk) Arrange(content ui.Rect) {
 // Paint draws the home screen, when the desk shows no window, and the
 // rectangle being swept.
 func (thisRef *desk) Paint(painter *ui.Painter) {
-	if len(thisRef.placed) == 0 {
+	switch {
+	case thisRef.screen.overview:
+		thisRef.paintOverview(painter)
+	case len(thisRef.placed) == 0:
 		thisRef.paintHome(painter)
 	}
 	if thisRef.sweep != nil {
@@ -97,6 +99,9 @@ func (thisRef *desk) at(point ui.Point) (layout.Placed, bool) {
 }
 
 func (thisRef *desk) Handle(event ui.Event) bool {
+	if key, ok := event.(ui.Key); ok && thisRef.screen.overview {
+		return thisRef.overviewKey(key)
+	}
 	if key, ok := event.(ui.Key); ok && len(thisRef.placed) == 0 {
 		return thisRef.homeKey(key)
 	}
@@ -104,12 +109,31 @@ func (thisRef *desk) Handle(event ui.Event) bool {
 	if !ok {
 		return false
 	}
+	if thisRef.screen.overview {
+		if mouse.Action == ui.MousePress && mouse.Button == ui.MouseLeft {
+			thisRef.overviewClick(mouse.Point)
+		}
+		return true
+	}
 	switch mouse.Action {
 	case ui.MousePress:
+		if mouse.Button == ui.MouseRight { // the program did not take it: open what is there
+			if placed, ok := thisRef.at(mouse.Point); ok && !thisRef.screen.home {
+				thisRef.screen.openAt(placed.Window, placed.Rect, mouse.Point)
+				return true
+			}
+			return false
+		}
 		if mouse.Button != ui.MouseLeft {
 			return false
 		}
 		placed, ok := thisRef.at(mouse.Point)
+		if ok && mouse.Point.Y == placed.Rect.Y && !thisRef.screen.home {
+			if word := thisRef.screen.tagAt(placed.Window, placed.Rect, mouse.Point.X); word != "" {
+				thisRef.screen.runTag(placed.Window, word)
+				return true
+			}
+		}
 		if !ok {
 			if !thisRef.screen.home && !thisRef.screen.locked() {
 				thisRef.sweep = &sweep{from: mouse.Point, to: mouse.Point}
@@ -263,7 +287,7 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 	for _, workspace := range s.state.Workspaces {
 		style := theme.Control
 		text := " " + workspace.Name + " "
-		if workspace.ID == s.state.Current {
+		if workspace.ID == s.shownID() {
 			style = theme.ControlFocused
 			text = "[" + workspace.Name + "]"
 		}
@@ -276,7 +300,7 @@ func (thisRef *bar) Paint(painter *ui.Painter) {
 	}
 	workspace := s.current()
 	put(" │ "+string(workspace.Layout)+" │", theme.Control, barSpan{})
-	if !s.isActive() {
+	if !s.isActive() && s.shownID() == s.state.Current { // its windows on the other screen too
 		put(" sized by another screen │", theme.Control, barSpan{})
 	}
 	if s.notice != "" {
@@ -328,7 +352,7 @@ func (thisRef *bar) Handle(event ui.Event) bool {
 		switch {
 		case span.workspace != "":
 			id := span.workspace
-			s.call(func(ctx context.Context) error { return s.options.Workspaces.Show(ctx, id) })
+			s.showOn(id)
 		case span.window != "":
 			s.focus(span.window)
 		}
