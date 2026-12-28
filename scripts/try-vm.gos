@@ -1,0 +1,225 @@
+#!/usr/bin/env gos
+
+// Try blinux by hand in a virtual machine with a window: the text consoles, the
+// Terminal Workspace (terminal-workspace-environment, or on the graphics card
+// terminal-workspace-console), system-config's text pages.
+//
+//	../alinux/scripts/gos.sh scripts/try-vm.gos new DISK_FOLDER   start from the installed disk of a test
+//	../alinux/scripts/gos.sh scripts/try-vm.gos start | stop      the machine keeps its disk in build/try
+//	../alinux/scripts/gos.sh scripts/try-vm.gos shot FILE.png     a picture of its first screen
+//	../alinux/scripts/gos.sh scripts/try-vm.gos change            build terminald and the workspace and put them in
+//
+// `change` lays the new files over /usr as a system extension, which survives the
+// machine's restarts; the system below stays as it was installed. Screens of the
+// workspace open then go on with the old program until started again.
+//
+// DISK_FOLDER is where alinux's qemu-generation-e2e.gos kept a blinux machine
+// (its --out, with disk.qcow2, OVMF_VARS.fd and vm.json). `new` copies it, so the
+// test's folder stays as it was, and gives the machine the easy login: the account
+// is "user" with the password 1 (an encrypted disk keeps the test's password).
+//
+// The machine's card has two outputs: the second monitor is plugged in with
+// `echo on > /sys/class/drm/card0-Virtual-2/status` as root, and QEMU's window
+// shows it under View. TRY names another folder than build/try. With HIDDEN=1 the
+// machine starts without its window. It is for trying only, never for real use.
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../../alinux/tests/vm"
+)
+
+const usage = `usage: try-vm.gos new DISK_FOLDER | start | stop | shot FILE.png | change`
+
+// apply runs in the machine: the new files laid over /usr (systemd-sysext).
+const apply = `
+set -e
+tree=/var/lib/extensions/blinux-try
+rm -rf $tree.new; mkdir -p $tree.new/usr/lib/extension-release.d
+tar -xf /run/blinux-try.tar -C $tree.new usr; rm /run/blinux-try.tar
+echo ID=_any > $tree.new/usr/lib/extension-release.d/extension-release.blinux-try
+rm -rf $tree; mv $tree.new $tree
+systemd-sysext unmerge 2>&1; systemd-sysext merge 2>&1
+systemctl enable systemd-sysext.service 2>&1
+systemctl daemon-reload
+pkill -f '^terminal-workspace-environmentd' || true
+`
+
+// simple gives the machine the easy login: the test's account renamed
+// "user", the password 1.
+const simple = `
+set -e
+old=$(awk -F: '$3 >= 1000 && $3 < 60000 { print $1; exit }' /etc/passwd)
+if [ -n "$old" ] && [ "$old" != user ]; then
+    loginctl terminate-user "$old" 2>/dev/null || true
+    for i in $(seq 20); do pgrep -u "$old" >/dev/null || break; sleep 0.5; done
+    pkill -9 -u "$old" || true; sleep 1
+    usermod -l user -d /home/user -m -c user "$old"
+    groupmod -n user "$old"
+    sed -i "s/^$old:/user:/" /etc/subuid /etc/subgid
+fi
+id user >/dev/null 2>&1 || useradd -m -s /bin/bash user
+echo user:1 | chpasswd
+echo "The account is user, password 1."
+`
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "try-vm:", err)
+		os.Exit(1)
+	}
+}
+
+func env(name, otherwise string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return otherwise
+}
+
+// window gives the machine its window and a card of two outputs.
+func window(c *vm.Config) {
+	c.Display = "gtk,zoom-to-fit=on,grab-on-hover=on,show-menubar=on"
+	if os.Getenv("HIDDEN") != "" {
+		c.Display = "none"
+	}
+	c.Video = "virtio-vga,id=video,max_outputs=2,xres=1280,yres=800"
+	c.Devices = []string{"-device", "virtio-tablet-pci,addr=0x10", "-name", filepath.Base(env("TRY", "build/try"))}
+}
+
+func run(args []string) error {
+	script, _ := filepath.Abs(os.Args[0])
+	root := filepath.Dir(filepath.Dir(script))
+	out := filepath.Join(root, env("TRY", "build/try"))
+	if len(args) < 1 {
+		return fmt.Errorf("%s", usage)
+	}
+	machine, err := vm.New(out, filepath.Join(filepath.Dir(root), "alinux"))
+	if err != nil {
+		return err
+	}
+	machine.BeforeStart = window
+	switch args[0] {
+	case "new":
+		if len(args) != 2 {
+			return fmt.Errorf("%s", usage)
+		}
+		if _, err := os.Lstat(out); err == nil {
+			return fmt.Errorf("%s exists: stop the machine and remove the folder first", out)
+		}
+		source, err := filepath.Abs(args[1])
+		if err != nil {
+			return err
+		}
+		if err := os.Mkdir(out, 0o700); err != nil {
+			return err
+		}
+		for _, name := range []string{"disk.qcow2", "OVMF_VARS.fd", "vm.json"} {
+			c := exec.Command("cp", "--reflink=auto", filepath.Join(source, name), filepath.Join(out, name))
+			c.Stdout, c.Stderr = os.Stdout, os.Stderr
+			if err := c.Run(); err != nil {
+				return fmt.Errorf("copy %s: %w", name, err)
+			}
+		}
+		runtime, err := os.MkdirTemp("", "blinux-try-")
+		if err != nil {
+			return err
+		}
+		c, err := machine.Config()
+		if err != nil {
+			return err
+		}
+		c.Runtime, c.QGA, c.QMP, c.CPUs = runtime, filepath.Join(runtime, "qga.sock"), filepath.Join(runtime, "qmp.sock"), 4
+		if err := machine.SetConfig(c); err != nil {
+			return err
+		}
+		if err := machine.Start(false); err != nil {
+			return err
+		}
+		if err := machine.Wait(4 * time.Minute); err != nil {
+			return err
+		}
+		r, err := machine.Execute([]string{"/bin/bash", "-c", simple}, nil, 5*time.Minute)
+		if err != nil {
+			return err
+		}
+		fmt.Println(strings.TrimSpace(string(append(r.Stdout, r.Stderr...))))
+		if r.Code != 0 {
+			return fmt.Errorf("the easy login was not set up (%d)", r.Code)
+		}
+		return nil
+	case "start":
+		c, err := machine.Config()
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(c.Runtime, 0o700); err != nil {
+			return err
+		}
+		return machine.Start(false)
+	case "stop":
+		return machine.Stop()
+	case "change":
+		if err := run2(root, filepath.Join(filepath.Dir(root), "alinux/scripts/gos.sh"), filepath.Join(root, "scripts/build-packages.gos")); err != nil {
+			return err
+		}
+		files, archive := filepath.Join(out, "files"), filepath.Join(out, "files.tar")
+		if err := os.RemoveAll(files); err != nil {
+			return err
+		}
+		if err := os.Mkdir(files, 0o755); err != nil {
+			return err
+		}
+		var mine []string
+		for _, prefix := range []string{"terminald-", "terminal-workspace-environment-"} {
+			found, _ := filepath.Glob(filepath.Join(root, "build/repository", prefix+"[0-9]*.pkg.tar.zst"))
+			mine = append(mine, found...)
+		}
+		if len(mine) == 0 {
+			return fmt.Errorf("no terminald or workspace package in build/repository")
+		}
+		for _, p := range mine {
+			if err := run2("", "tar", "-xf", p, "-C", files, "usr"); err != nil {
+				return err
+			}
+		}
+		if err := run2("", "tar", "-cf", archive, "--owner=0", "--group=0", "-C", files, "usr"); err != nil {
+			return err
+		}
+		if err := machine.Upload(archive, "/run/blinux-try.tar"); err != nil {
+			return err
+		}
+		r, err := machine.Execute([]string{"/bin/bash", "-c", apply}, nil, 10*time.Minute)
+		if err != nil {
+			return err
+		}
+		fmt.Println(strings.TrimSpace(string(append(r.Stdout, r.Stderr...))))
+		if r.Code != 0 {
+			return fmt.Errorf("the new files were not put in (%d)", r.Code)
+		}
+		fmt.Println("The new files are in: start the workspace again to use them.")
+		return nil
+	case "shot":
+		if len(args) != 2 {
+			return fmt.Errorf("%s", usage)
+		}
+		return machine.Screenshot(args[1])
+	}
+	return fmt.Errorf("%s", usage)
+}
+
+// run2 runs a program in dir, its output shown.
+func run2(dir, name string, args ...string) error {
+	c := exec.Command(name, args...)
+	c.Dir, c.Stdout, c.Stderr = dir, os.Stdout, os.Stderr
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
