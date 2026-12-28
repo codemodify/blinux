@@ -40,6 +40,7 @@ alinux is expected next to this repository, or where `ALINUX` says.
 ../alinux/scripts/gos.sh scripts/build-packages.gos   # build/repository: alinux's and blinux's packages
 ../alinux/scripts/gos.sh scripts/build-iso.gos        # build/out/*.iso, an image that installs blinux
 sandbox/tests/qemu-e2e.gos --iso build/out/*.iso --out build/sandbox-e2e   # Go Script, gos 85adf96 or later
+../alinux/scripts/gos.sh scripts/try-vm.gos new DISK_FOLDER   # try it by hand in a window: see the script
 ```
 
 Both scripts take alinux's options (`--distro FILE`, `--packages DIR`, `--version`,
