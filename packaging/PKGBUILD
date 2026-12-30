@@ -30,6 +30,10 @@ package_blinux() {
   depends+=(alinux system-sandbox gos terminald terminal-workspace-environment)
   # system-update reads which layer this system is.
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/system-update/layer" <<<blinux
+  # A release names blinux's update channel (alinux's scripts/release.gos --layer blinux).
+  if [[ -n ${BLINUX_CHANNEL_FILE:-} ]]; then
+    install -Dm644 "$BLINUX_CHANNEL_FILE" "$pkgdir/usr/lib/system-update/source-blinux.json"
+  fi
 }
 
 package_gos() {

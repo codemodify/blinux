@@ -1,0 +1,30 @@
+#!/usr/bin/env gos
+
+// Makes a release of blinux with alinux's scripts/release.gos: it takes the same
+// arguments, see there. Output: build/release/VERSION.
+//
+//	../alinux/scripts/gos.sh scripts/release.gos VERSION CHANNEL_URL
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+)
+
+func main() {
+	script, _ := filepath.Abs(os.Args[0])
+	root := filepath.Dir(filepath.Dir(script))
+	alinux := os.Getenv("ALINUX")
+	if alinux == "" {
+		alinux = filepath.Join(root, "../alinux")
+	}
+	c := exec.Command(filepath.Join(alinux, "scripts/gos.sh"), append([]string{filepath.Join(alinux, "scripts/release.gos"), "--layer", "blinux"}, os.Args[1:]...)...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	c.Env = append(os.Environ(), "BLINUX="+root)
+	if err := c.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "release:", err)
+		os.Exit(1)
+	}
+}
