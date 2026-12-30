@@ -330,7 +330,7 @@ func (m *Manager) add(name string, access []string) error {
 	if profile.Limits != nil {
 		limits = *profile.Limits
 	}
-	return m.change(name, "new", profile.Packages, func(plan Plan, meta *Metadata) (string, error) {
+	return m.withAUR(name, "new", profile.Packages, func(plan Plan, meta *Metadata) (string, error) {
 		p, err := accessPermissions(access)
 		if err != nil {
 			return "", err

@@ -1,6 +1,7 @@
 # system-sandbox
 
-`system-sandbox` manages named environments containing official Arch packages. Each
+`system-sandbox` manages named environments containing Arch packages, official
+ones and, when asked for by name, the AUR's. Each
 name is a trust boundary: programs in the same environment share its software,
 private files and explicit permissions. Create separate names when programs
 should not trust one another. Management works from the terminal without blinux
@@ -95,6 +96,21 @@ what they need from Arch. It does not check who made them: the caller checks a
 file's signature first, as clinux's first-login script does for App Katalog.
 `import` copies a folder from outside into the sandbox's home, or into a folder
 there; the sandbox only reads the original.
+
+`add` and `install` also take packages that only the AUR has, as yay does. They
+never reach the system. For each, system-sandbox shows what the AUR says of it
+(maintainer, votes, last change, out of date or not) and its recipe (PKGBUILD),
+with those of the AUR packages it needs, and asks once. It then makes a sandbox for
+the build (`aur-build-…`, with the internet and nothing of yours), builds them
+there with makepkg, each after what it needs, and deletes it. Only the packages
+built go into the sandbox that asked, with what they need from Arch. The sandbox
+remembers which packages came from the AUR and their versions; `update` builds them
+again when the AUR has newer. The AUR is anyone's: read the recipe before saying yes.
+
+```
+system-sandbox add claude-desktop
+system-sandbox install tools yay-bin
+```
 
 `new` creates Bash and essential command-line tools, not the complete Arch `base`
 package set. `install` includes a coherent full upgrade against the official

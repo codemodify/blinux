@@ -51,6 +51,9 @@ type Metadata struct {
 	System bool `json:"system,omitempty"`
 	// Launchers are the files written for the desktop, below XDG_DATA_HOME.
 	Launchers []string `json:"launchers,omitempty"`
+	// AUR are the packages built from the AUR, with the version built: update
+	// builds them again when the AUR has newer.
+	AUR map[string]string `json:"aur,omitempty"`
 }
 type Manager struct {
 	Store      string

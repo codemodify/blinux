@@ -155,6 +155,15 @@ func cstring(s string) (*C.char, func()) {
 	p := C.CString(s)
 	return p, func() { C.free(unsafe.Pointer(p)) }
 }
+
+// vercmp compares two package versions as pacman does: below, at or above zero.
+func vercmp(a, b string) int {
+	ca, cb := C.CString(a), C.CString(b)
+	defer C.free(unsafe.Pointer(ca))
+	defer C.free(unsafe.Pointer(cb))
+	return int(C.alpm_pkg_vercmp(ca, cb))
+}
+
 func alpmError(h *C.alpm_handle_t, where string) error {
 	return fmt.Errorf("%s: %s", where, C.GoString(C.alpm_strerror(C.alpm_errno(h))))
 }

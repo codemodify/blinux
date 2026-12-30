@@ -142,10 +142,25 @@ func (m *Manager) showPlan(name string, p Plan) {
 }
 
 func (m *Manager) packageOperation(name, op string, pkgs []string) error {
-	return m.changeWith(name, op, pkgs, nil, func(plan Plan, _ *Metadata) (string, error) {
+	review := func(plan Plan, meta *Metadata) (string, error) {
+		if op == "remove" {
+			for _, p := range pkgs {
+				delete(meta.AUR, p)
+			}
+		}
 		m.showPlan(name, plan)
 		return "Apply this complete package plan?", nil
-	})
+	}
+	switch op {
+	case "install":
+		return m.withAUR(name, op, pkgs, review)
+	case "update":
+		if err := m.changeWith(name, op, pkgs, nil, review); err != nil {
+			return err
+		}
+		return m.updateAUR(name)
+	}
+	return m.changeWith(name, op, pkgs, nil, review)
 }
 
 // installFiles installs package files into a sandbox, with what they need from Arch.

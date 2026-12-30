@@ -40,7 +40,7 @@ Each package below is built from this repository.
 | Package | Program | What it does |
 |---|---|---|
 | `blinux` | | The complete blinux system: alinux's packages and the ones below, and the mark that makes alinux's tools use two system copies |
-| `system-sandbox` | `system-sandbox` | Makes sandboxes, installs Arch packages into them and runs their apps, apart from the system ([docs/sandbox.md](docs/sandbox.md)) |
+| `system-sandbox` | `system-sandbox` | Makes sandboxes, installs Arch packages (and the AUR's, built in a sandbox of their own) into them and runs their apps, apart from the system ([docs/sandbox.md](docs/sandbox.md)) |
 | | `system-sandbox-init` | The first process inside a sandbox |
 | `terminal-workspace-environment` | `terminal-workspace-environment` | The Terminal Workspace: workspaces of tiled and floating terminal windows, with menus, a launcher and a lock screen ([docs/terminal-workspace.md](docs/terminal-workspace.md)) |
 | | `terminal-workspace-environmentd` | The service that owns a person's workspaces, their windows and layouts, and brings them back after a logout or a restart |
