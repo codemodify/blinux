@@ -18,6 +18,12 @@ one before it:
 > Early version, for developers. It has been tested in virtual machines only. Do not
 > install it on a disk whose contents matter.
 
+## Download, install, update
+
+blinux is in **beta**. Get the installer image from the [latest release](https://github.com/codemodify/blinux/releases/latest): download all of its `.zip` parts into one folder and open the `.zip` with 7-Zip, Keka, The Unarchiver or `7z x`. Write the ISO to a USB stick and start the PC from it, with Secure Boot off (beta builds are signed with a development key). It installs from a text installer, with or without disk encryption. x86_64 PCs with UEFI.
+
+Installed machines update with `sudo system-update`, then a restart. Updates come from this repository's [update channel](https://github.com/codemodify/blinux/releases/tag/channel) and from Arch.
+
 ## What a blinux machine has, beyond alinux
 
 - **Two system copies** (`system-a`, `system-b`). An update builds the copy that is not
