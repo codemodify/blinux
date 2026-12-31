@@ -261,6 +261,9 @@ func (m *Manager) runWith(name string, args []string, background bool, importDir
 	c := userCommand("systemd-run", systemdArgs...)
 	c.Stdout = m.Out
 	c.Stderr = m.Out
+	if m.Err != nil {
+		c.Stderr = m.Err
+	}
 	if !background {
 		c.Stdin = m.In
 	}

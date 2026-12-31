@@ -69,7 +69,7 @@ func Main(args []string) error {
 	if err != nil {
 		return err
 	}
-	m := Manager{Store: filepath.Join(home, ".local/share/system-sandbox"), In: os.Stdin, Out: os.Stdout}
+	m := Manager{Store: filepath.Join(home, ".local/share/system-sandbox"), In: os.Stdin, Out: os.Stdout, Err: os.Stderr}
 	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
 		switch args[0] {
 		case "--help":

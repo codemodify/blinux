@@ -61,6 +61,9 @@ type Manager struct {
 	CopyGrants *bool
 	In         io.Reader
 	Out        io.Writer
+	// Err takes a program's errors when it runs in the foreground, apart from its
+	// output, so that its output can be read by another program; nil means Out.
+	Err io.Writer
 }
 
 func freshPermissions() Permissions { return Permissions{Network: "offline"} }
