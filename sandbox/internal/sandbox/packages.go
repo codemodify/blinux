@@ -285,6 +285,9 @@ func (m *Manager) changeWith(name, op string, pkgs, files []string, review func(
 	if err = os.MkdirAll(filepath.Join(root, hostFonts), 0755); err != nil {
 		return err
 	}
+	if err = linkOSRelease(root); err != nil {
+		return err
+	}
 	if op != "new" {
 		if err = m.ensureIdle(name); err != nil {
 			return err
@@ -386,4 +389,21 @@ func checkRoot(root string) error {
 		return fmt.Errorf("candidate execution check failed: %w: %s", err, out)
 	}
 	return nil
+}
+
+// linkOSRelease gives the sandbox's system its /etc/os-release, which programs read
+// to know what system they are on (App Katalog, to name the package a library comes
+// in). On Arch systemd-tmpfiles links it at boot; nothing boots a sandbox.
+func linkOSRelease(root string) error {
+	link := filepath.Join(root, "etc/os-release")
+	if _, err := os.Lstat(link); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(root, "usr/lib/os-release")); err != nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0755); err != nil {
+		return err
+	}
+	return os.Symlink("../usr/lib/os-release", link)
 }
